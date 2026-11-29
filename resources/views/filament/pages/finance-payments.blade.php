@@ -73,8 +73,8 @@
                 <div><dt>{{ __('Unpaid installments') }}</dt><dd>{{ $orders->sum('planned_count') }}</dd></div>
                 <div><dt>{{ __('Total POs found') }}</dt><dd>{{ $orders->total() }}</dd></div>
             </dl>
-            <div class="finance-overview-search"><x-scm.field model="search" label="{{ __('Search PO or PR/SR numbers') }}" :live="true" /></div>
-            <div class="scm-scroll" role="region" aria-label="{{ __('Purchase Order List') }}" tabindex="0"><table class="finance-overview-table"><thead><tr><th scope="col">PO / PR</th><th scope="col">Vendor</th><th scope="col">{{ __('Receipts & installments') }}</th><th scope="col">Grand Total</th><th scope="col">{{ __('It\'s paid for') }}</th><th scope="col">{{ __('Action') }}</th></tr></thead><tbody>
+            <div class="finance-overview-search ik-list-toolbar"><x-scm.field model="search" label="{{ __('Search PO or PR/SR numbers') }}" type="search" :live="true" /></div>
+            <div class="scm-scroll ik-list-table" role="region" aria-label="{{ __('Purchase Order List') }}" tabindex="0"><table class="finance-overview-table"><thead><tr><th scope="col">PO / PR</th><th scope="col">Vendor</th><th scope="col">{{ __('Receipts & installments') }}</th><th scope="col">Grand Total</th><th scope="col">{{ __('It\'s paid for') }}</th><th scope="col">{{ __('Action') }}</th></tr></thead><tbody>
                 @forelse($orders as $row)
                     @php
                         $currency = $row->snapshot['currency'] ?? 'IDR';

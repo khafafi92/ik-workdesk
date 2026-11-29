@@ -1068,10 +1068,11 @@ class ScmProcurement extends Page
             && $vendor->supportsRequestKind($record->kind) && ! $candidateCompanies->contains(VendorIdentity::companyKey($vendor->name))) : collect();
         $documents = $isScm ? VendorDocument::with(['documentType', 'attachments'])->when($record?->legalCase, fn ($q) => $q->where('vendor_id', $record->legalCase->vendor_id))->orderByDesc('id')->get() : collect();
         $duplicate = $isScm && filled($this->vendor['name'] ?? '') ? Vendor::where('id', '!=', $this->vendorId)->where(fn ($q) => $q->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($this->vendor['name']))])->when(filled($this->vendor['email'] ?? ''), fn ($q) => $q->orWhere('email', $this->vendor['email'])))->pluck('name') : collect();
-        $statuses = Workflow::STATUSES;
+        $statuses = Workflow::REQUEST_STATUS_LABELS;
         $processorLabel = ($record?->need_type ?? static::$processingNeedType) === 'HO' ? 'Purchasing Officer' : 'SCM';
-        $statuses['submitted'] = 'Menunggu penerimaan';
-        $statuses['sourcing'] = static::$requestKind !== null ? 'Diterima tim pengadaan' : 'Diterima '.$processorLabel;
+        if (static::$requestKind === null) {
+            $statuses['sourcing'] = 'Diterima '.$processorLabel;
+        }
         $statusOptions = static::$requestKind !== null ? $statuses : array_diff_key($statuses, ['draft' => true, 'approval' => true]);
         $recordStatus = $record ? match ($record->status) {
             'submitted' => 'Menunggu penerimaan '.$processorLabel,

@@ -1,4 +1,4 @@
-<section class="scm-panel" aria-label="{{ __('Inventory login') }}">
+<section class="scm-panel ik-record-panel" aria-label="{{ __('Inventory login') }}">
     @if($formMode === 'catalogue')
         <form wire:submit="saveItem">
             <h2>{{ $catalogueId ? __('Edit the Master of Things') : __('Add Master of Things') }}</h2>

@@ -66,13 +66,49 @@ class DashboardScmTrackingTest extends TestCase
             ->assertDontSeeText('PR-FINANCE')
             ->assertDontSeeText('Purchasing Officer');
 
-        Livewire::test(Dashboard::class)
+        $dashboard = Livewire::test(Dashboard::class)
             ->call('nextPage', 'pr-sr-page')
             ->assertSee('PR-PROJECT-1')
-            ->assertDontSee('PR-PROJECT-6')
-            ->set('scmCompany', 'APCA')
+            ->assertDontSee('PR-PROJECT-6');
+
+        $this->assertSame(['quotations' => 6], $dashboard->instance()->getDashboardData()['scmTracking']['statusCounts']->all());
+
+        $dashboard->set('scmCompany', 'APCA')
             ->assertSee('Tidak ada pengajuan PR/SR yang cocok dengan filter ini.')
             ->assertDontSee('PR-APCA');
+        $this->assertTrue($dashboard->instance()->getDashboardData()['scmTracking']['statusCounts']->isEmpty());
+    }
+
+    public function test_progress_counts_own_pr_and_sr_including_drafts_and_follows_the_dashboard_filters(): void
+    {
+        $requester = $this->actor('Engineering', 'scm.request');
+        $other = $this->actor('Operations', 'scm.request');
+        $this->request($requester, 'PR-MY-DRAFT', 'draft', ['company' => 'APCA', 'need_type' => 'HO']);
+        $this->request($requester, 'SR-MY-PROJECT', 'submitted', ['kind' => 'SR', 'company' => 'KPMOG', 'need_type' => 'PROJECT']);
+        $this->request($requester, 'PR-MY-HO', 'sourcing', ['company' => 'KPMOG', 'need_type' => 'HO']);
+        $this->request($other, 'PR-OTHER-DRAFT', 'draft', ['company' => 'APCA', 'need_type' => 'HO']);
+        $this->request($other, 'PR-OTHER-COMPLETE', 'completed', ['company' => 'KPMOG', 'need_type' => 'PROJECT']);
+
+        $this->actingAs($requester);
+        $dashboard = Livewire::test(Dashboard::class)
+            ->assertSee('Progres pengadaan')
+            ->assertSee('Diterima tim pengadaan')
+            ->assertSee('Penyusunan CBE')
+            ->assertSee('SR-MY-PROJECT')
+            ->assertDontSee('PR-MY-DRAFT')
+            ->assertDontSee('PR-OTHER-COMPLETE');
+        $counts = $dashboard->instance()->getDashboardData()['scmTracking']['statusCounts'];
+        $this->assertSame(['draft' => 1, 'sourcing' => 1, 'submitted' => 1], $counts->sortKeys()->all());
+
+        $dashboard->set('scmNeedType', 'PROJECT')
+            ->set('scmCompany', 'KPMOG')
+            ->assertSee('SR-MY-PROJECT')
+            ->assertDontSee('PR-MY-HO');
+        $this->assertSame(['submitted' => 1], $dashboard->instance()->getDashboardData()['scmTracking']['statusCounts']->all());
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $counts = app(Dashboard::class)->getDashboardData()['scmTracking']['statusCounts'];
+        $this->assertSame(['completed' => 1, 'draft' => 2, 'sourcing' => 1, 'submitted' => 1], $counts->sortKeys()->all());
     }
 
     public function test_tracking_combines_need_and_company_filters_and_shows_the_project_master(): void

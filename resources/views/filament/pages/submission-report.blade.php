@@ -1,16 +1,16 @@
 <x-filament-panels::page>
     @vite('resources/css/scm.css')
     <div class="scm-workspace">
-        <nav class="scm-actions submission-report-types" aria-label="Jenis laporan">
+        <nav class="scm-actions submission-report-types ik-list-tabs" aria-label="Jenis laporan">
             @foreach($types as $key => $label)
                 <a href="{{ \App\Filament\Pages\SubmissionReport::getUrl(['type' => $key]) }}" @if($type === $key) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
         </nav>
-        <section class="scm-panel" aria-labelledby="submission-report-title">
+        <section class="scm-panel ik-list-section" aria-labelledby="submission-report-title">
             <h2 id="submission-report-title">Laporan {{ $types[$type] }}</h2>
             <form class="submission-report-filters" method="get" action="{{ \App\Filament\Pages\SubmissionReport::getUrl() }}">
                 <input type="hidden" name="type" value="{{ $type }}">
-                <div class="scm-grid">
+                <div class="scm-grid ik-list-toolbar">
                     <div class="scm-field"><label for="report-company">Perusahaan</label><select name="company" id="report-company">
                         @if(count($companies) > 1)<option value="">Semua perusahaan</option>@endif
                         @foreach($companies as $company)<option value="{{ $company }}" @selected(($filters['company'] ?? null) === $company)>{{ $company }}</option>@endforeach
@@ -33,7 +33,7 @@
             @else
                 <p role="status" wire:loading.delay>Memuat laporan…</p>
                 @if($records->total())<p class="scm-help">{{ $records->total() }} dokumen</p>@endif
-                <div class="scm-scroll" role="region" aria-label="Daftar {{ $types[$type] }}" tabindex="0">
+                <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar {{ $types[$type] }}" tabindex="0">
                     <table class="submission-report-table">
                         <thead><tr>@foreach($columns as $column)<th scope="col">{{ $column }}</th>@endforeach</tr></thead>
                         <tbody>

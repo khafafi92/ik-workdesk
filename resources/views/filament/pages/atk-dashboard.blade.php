@@ -29,7 +29,7 @@
                 @endif
             </div>
 
-            <div class="ik-atk-table-wrap">
+            <div class="ik-atk-table-wrap ik-list-table" role="region" aria-labelledby="atk-request-queue-heading" tabindex="0">
                 <table class="ik-atk-table">
                         <thead>
                             <tr>
@@ -46,7 +46,7 @@
                         <tbody>
                             @forelse ($pendingRequests as $request)
                                 <tr>
-                                    <td>{{ $request->request_number }}</td>
+                                    <td><span class="ik-board-task-no">{{ $request->request_number }}</span></td>
                                     <td>{{ $request->request_date?->format('d M Y') ?? '-' }}</td>
                                     <td>
                                         <strong>{{ $request->requester?->name ?? '-' }}</strong>
@@ -54,7 +54,13 @@
                                     <td>{{ $request->department?->name ?? '-' }}</td>
                                     <td>{{ $request->company?->code ?? '-' }}</td>
                                     <td class="ik-atk-dashboard-progress"><x-atk-request-progress :request="$request" /></td>
-                                    <td><span class="ik-atk-status">{{ $this->requestStatusLabel($request->status) }}</span></td>
+                                    <td class="ik-list-state" data-state="{{ match ($request->status) {
+                                        'submitted' => 'waiting',
+                                        'processing', 'partially_fulfilled' => 'active',
+                                        'completed' => 'done',
+                                        'cancelled' => 'open',
+                                        default => 'neutral',
+                                    } }}">{{ $this->requestStatusLabel($request->status) }}</td>
                                     <td>{{ $request->purpose }}</td>
                                 </tr>
                             @empty

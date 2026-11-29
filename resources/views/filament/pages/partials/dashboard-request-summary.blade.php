@@ -7,12 +7,12 @@
     @if ($summary['rows']->isEmpty())
         <p class="ik-request-summary-empty">{{ $summary['empty'] }}</p>
     @else
-        <ul role="list" class="ik-request-summary-list">
+        <ul role="list" class="ik-request-summary-list ik-dashboard-list">
             @foreach ($summary['rows'] as $row)
                 <li>
                     <div>
                         @if ($row['url'])
-                            <a href="{{ $row['url'] }}" class="ik-record-link">{{ $row['number'] }}</a>
+                            <a href="{{ $row['url'] }}" class="ik-record-link"><span class="ik-board-task-no">{{ $row['number'] }}</span></a>
                         @else
                             <strong>{{ $row['number'] }}</strong>
                         @endif

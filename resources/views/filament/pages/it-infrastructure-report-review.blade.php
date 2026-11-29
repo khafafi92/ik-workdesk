@@ -34,7 +34,7 @@
         @if ($this->canViewReports() && $reportTab === 'latest')
             @php($records = $this->latestDevices())
             <section class="it-review-section" aria-label="{{ __('The last state of each object') }}">
-                <div class="it-review-table-wrap" role="region" aria-label="{{ __('Last condition') }}" tabindex="0">
+                <div class="it-review-table-wrap ik-list-table" role="region" aria-label="{{ __('Last condition') }}" tabindex="0">
                     <table class="it-infrastructure-table"><thead><tr><th scope="col">{{ __('Object') }}</th><th scope="col">{{ __('Owner/user unit') }}</th><th scope="col">{{ __('Last condition') }}</th><th scope="col">{{ __('Last final check') }}</th><th scope="col">{{ __('Time') }}</th></tr></thead>
                         <tbody>@forelse ($records as $device)
                             @php($condition = $device->last_condition ?? 'unchecked')
@@ -47,7 +47,7 @@
         @elseif ($this->canViewReports() && $reportTab === 'history')
             @php($records = $this->inspections())
             <section class="it-review-section" aria-label="{{ __('Check history') }}">
-                <div class="it-review-table-wrap" role="region" aria-label="{{ __('Inspection') }}" tabindex="0">
+                <div class="it-review-table-wrap ik-list-table" role="region" aria-label="{{ __('Inspection') }}" tabindex="0">
                     <table class="it-infrastructure-table"><thead><tr><th scope="col">{{ __('Number') }}</th><th scope="col">{{ __('Device Name') }}</th><th scope="col">{{ __('Owner/user unit') }}</th><th scope="col">{{ __('Time / officer') }}</th><th scope="col">{{ __('Documents') }}</th><th scope="col">{{ __('Condition') }}</th><th scope="col">{{ __('New check') }}</th></tr></thead>
                         <tbody>@forelse ($records as $inspection)
                             <tr><td><a class="it-review-link" href="{{ \App\Filament\Pages\ItInspectionSummaryPage::getUrl(['inspection' => $inspection->id]) }}">{{ $inspection->referenceNumber() }}</a></td><td>{{ $inspection->device_snapshot['name'] }}</td><td>{{ $inspection->assigneeLabel() }}</td><td>{{ $inspection->checked_at->format('d/m/Y H:i') }}<br>{{ $inspection->inspector_snapshot['name'] }}</td><td>{{ $inspection->status->label() }}</td><td>{{ $inspection->overall_condition->label() }}</td><td>@can('inspectDevice', [\App\Models\ItInspection::class, $inspection->device])<a class="it-review-link" href="{{ \App\Filament\Pages\ItInspectionPage::getUrl(['device' => $inspection->it_device_id]) }}">{{ __('Inspect again') }}</a>@endcan</td></tr>
@@ -60,7 +60,7 @@
             @php($records = $this->findings())
             <section class="it-review-section" aria-label="{{ __('Find and follow up') }}">
                 <p class="it-review-help">The follow-up is saved separately; the final result remains intact.</p>
-                <div class="it-review-table-wrap" role="region" aria-label="{{ __('Findings') }}" tabindex="0">
+                <div class="it-review-table-wrap ik-list-table" role="region" aria-label="{{ __('Findings') }}" tabindex="0">
                     <table class="it-infrastructure-table"><thead><tr><th scope="col">{{ __('Object / check') }}</th><th scope="col">{{ __('Findings') }}</th><th scope="col">{{ __('Follow-up') }}</th><th scope="col">{{ __('Finishing') }}</th></tr></thead>
                         <tbody>@forelse ($records as $finding)
                             <tr><td>{{ $finding->inspection->device_snapshot['name'] }}<br><a class="it-review-link" href="{{ \App\Filament\Pages\ItInspectionSummaryPage::getUrl(['inspection' => $finding->it_inspection_id]) }}">{{ $finding->inspection->referenceNumber() }}</a></td><td><span class="it-review-status" data-condition="{{ $finding->result->condition->value }}">{{ $finding->result->condition->label() }}</span><br>{{ __($finding->result->item_snapshot['label']) }}<br>{{ $finding->result->finding }}</td><td>{{ $finding->action_plan }}<br>{{ $finding->assignee->name }}</td>

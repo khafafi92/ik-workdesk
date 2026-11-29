@@ -36,7 +36,7 @@
                 <p class="ik-atk-requirement-count" aria-live="polite">{{ $requirementCount }} {{ __('items to monitor') }}</p>
             </header>
 
-            <div class="ik-atk-requirement-table-wrap">
+            <div class="ik-atk-requirement-table-wrap ik-list-table" role="region" aria-labelledby="atk-requirement-list-title" tabindex="0">
                 <table class="ik-atk-requirement-table">
                     <thead>
                         <tr>

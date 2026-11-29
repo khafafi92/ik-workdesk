@@ -1,7 +1,7 @@
 <x-filament-panels::page>
     <div class="scm-workspace">
         @if($errors->any())<div class="scm-error" role="alert"><h2>{{ __('Check the signature image') }}</h2><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-        <section class="scm-panel">
+        <section class="scm-panel ik-record-panel">
             <h2>TTD {{ auth()->user()->name }}</h2>
             <p>{{ __('Save your signature image for PR/SR. Each document will need you to sign at the stage that is your task by pressing the Signature button.') }}</p>
             @if($signature)

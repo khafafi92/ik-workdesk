@@ -33,6 +33,12 @@ class Workflow
 {
     public const STATUSES = ['draft' => 'Draft', 'approval' => 'Menunggu persetujuan', 'submitted' => 'Draft', 'sourcing' => 'Diterima SCM', 'quotations' => 'Pengumpulan penawaran', 'evaluation' => 'Penyusunan CBE', 'selected' => 'Vendor terpilih', 'legal' => 'Pengumpulan legalitas', 'completed' => 'Selesai'];
 
+    public const REQUEST_STATUS_LABELS = [
+        ...self::STATUSES,
+        'submitted' => 'Menunggu penerimaan',
+        'sourcing' => 'Diterima tim pengadaan',
+    ];
+
     private function reject(bool $condition, string $message): void
     {
         if ($condition) {

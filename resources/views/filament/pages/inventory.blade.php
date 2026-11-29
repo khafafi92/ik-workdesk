@@ -1,6 +1,6 @@
 <x-filament-panels::page>
     <div class="scm-workspace">
-        <nav class="scm-actions" aria-label="{{ __('Inventory data') }}">
+        <nav class="scm-actions ik-list-tabs" aria-label="{{ __('Inventory data') }}">
             @foreach(['catalogue'=>'Master of Things', 'warehouses'=>'Warehouse', 'balances'=>'Stock per warehouse', 'receipts'=>'Reception', 'requests'=>'Register PR/SR', 'assets'=>'Aset/perangkat', 'movements'=>'Mutation history'] as $key=>$label)
                 @if(($key !== 'assets' || $canViewAssets) && ($key !== 'receipts' || $canAdminister))<button type="button" wire:click="switchDataset('{{ $key }}')" @if($dataset === $key) aria-current="page" @endif>{{ $label }}</button>@endif
             @endforeach
@@ -9,7 +9,7 @@
         <p role="status" wire:loading.delay>{{ __('Loading or storing inventory data...') }}</p>
         @if($errors->any())<div class="scm-error" role="alert"><h2>{{ __('Check the details below') }}</h2><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
         @if($formMode !== '') @include('filament.pages.inventory.forms') @endif
-        <section class="scm-panel" aria-label="{{ __('Inventory data according to access') }}">
+        <section class="scm-panel ik-list-section" aria-label="{{ __('Inventory data according to access') }}">
             <header class="scm-heading">
                 <h2>{{ ['catalogue'=>'Master of Things', 'warehouses'=>'The Ho and Project warehouse', 'balances'=>'Stock per warehouse', 'receipts'=>'Reception by PO', 'requests'=>'PR/SR HO dan Project', 'assets'=>'Asset and device units', 'movements'=>'The history of mutation goods', 'stock'=>'ATHK stock summary'][$dataset] }}</h2>
                 <div class="scm-actions">
@@ -31,7 +31,7 @@
                 default=>'Quantity is a total office supplies stock that\'s still in the warehouse.'
             } }}</p>
             @if($viewAll && in_array($dataset, ['balances','requests','receipts','assets','movements']))<p class="scm-help">{{ __('Use the company filter to view KPMOG or APCA. Each company has its own stock balances.') }}</p>@endif
-            <div class="scm-grid">
+            <div class="scm-grid ik-list-toolbar">
                 <x-scm.field model="search" label="{{ __('Search code, number, or name') }}" :live="true" />
                 @if(in_array($dataset, ['warehouses','balances','requests','receipts','assets','movements']))
                     <x-scm.select model="companyFilter" label="{{ __('Entity') }}" :options="['KPMOG'=>'KPMOG','APCA'=>'APCA']" :live="true" />
@@ -45,7 +45,7 @@
             @if($loadError)
                 <div class="scm-error" role="alert"><p>{{ __('Inventory has not been loaded. Try reloading data.') }}</p><button type="button" wire:click="$refresh" wire:loading.attr="disabled">{{ __('Reload data') }}</button></div>
             @else
-                <div class="scm-scroll" role="region" aria-label="{{ __('Inventory table') }}" tabindex="0">
+                <div class="scm-scroll ik-list-table" role="region" aria-label="{{ __('Inventory table') }}" tabindex="0">
                     <table>
                         @if($dataset === 'catalogue')
                             <thead><tr><th scope="col">{{ __('Codes and stuff') }}</th><th scope="col">{{ __('Type') }}</th><th scope="col">Merek/model</th><th scope="col">{{ __('Unit') }}</th><th scope="col">{{ __('Action') }}</th></tr></thead>

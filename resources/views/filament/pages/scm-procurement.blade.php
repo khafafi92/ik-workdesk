@@ -2,7 +2,7 @@
 <div class="scm-workspace" x-on:scm-focus.window="$nextTick(() => document.getElementById($event.detail.id)?.focus())"
     @if($requestKind && $section === 'mine' && !$editing && !$choosingCompany && (!$record || !in_array($record->status, ['draft', 'completed'], true))) wire:poll.10s.visible="refreshProgress" @endif>
     @if($isSuperuser)<p class="scm-help">Akses superuser: seluruh pengguna dan departemen. Tanda tangan dan riwayat tindakan memakai identitas {{ auth()->user()->name }}.</p>@endif
-    @if($isScm || $configure)<nav class="scm-actions" aria-label="Bagian pengadaan">
+    @if($isScm || $configure)<nav class="scm-actions ik-list-tabs" aria-label="Bagian pengadaan">
         @foreach([($requestKind ? 'mine' : 'queue') => ($requestKind ?? 'Permintaan'), 'vendors' => 'Master Vendor', 'settings' => 'Pengaturan'] as $key => $label)
             @if((in_array($key, ['mine', 'queue', 'vendors']) && $isScm) || ($key === 'settings' && $configure))
             <button type="button" wire:click="switchSection('{{ $key }}')" @if($section === $key) aria-current="page" @endif>{{ $label }}</button>
@@ -21,12 +21,12 @@
         </section>
         @endif
         @if(!$selected && !$editing && !$choosingCompany)
-        <section class="scm-panel">
+        <section class="scm-panel ik-list-section">
             <header class="scm-heading"><h2>{{ $requestKind ?? 'Daftar permintaan' }}</h2>@if($canRequest)<x-filament::button wire:click="chooseCompany">Buat {{ $requestKind }}</x-filament::button>@endif</header>
             @if($requestKind)<p class="scm-help">Ajukan PR/SR dari menu Permintaan. Setelah disetujui, HO diproses Purchasing Officer dan Project diproses SCM sesuai entitas.</p>
             @else<p class="scm-help">{{ $processorLabel === 'SCM' ? 'Antrean Project sesuai entitas dan akses departemen Anda.' : 'Antrean HO KPMOG/APCA sesuai akses departemen Anda.' }} Pengajuan PR/SR tetap dibuat melalui menu Permintaan.</p>@endif
-            <div class="scm-grid">
-                <x-scm.field model="search" label="Cari nomor atau judul" :live="true" />
+            <div class="scm-grid ik-list-toolbar">
+                <x-scm.field model="search" label="Cari nomor atau judul" type="search" :live="true" />
                 <x-scm.select model="statusFilter" label="Status" :options="$statusOptions" :live="true" />
                 @if(!$requestKind)<x-scm.select model="kindFilter" label="Jenis" :options="['PR' => 'PR', 'SR' => 'SR']" :live="true" />@endif
                 <x-scm.select model="companyFilter" label="Entitas" :options="['KPMOG' => 'KPMOG', 'APCA' => 'APCA']" :live="true" />
@@ -35,12 +35,45 @@
                 @if($isScm)<x-scm.select model="picFilter" :label="'PIC '.$processorLabel" :options="$pics" :live="true" />@endif
                 <x-scm.field model="dateFrom" label="Dari tanggal" type="date" :live="true" />
                 <x-scm.field model="dateUntil" label="Sampai tanggal" type="date" :live="true" />
+                <button type="button" wire:click="clearFilters">Hapus semua filter</button>
             </div>
-            <div class="scm-actions"><button type="button" wire:click="clearFilters">Hapus semua filter</button></div>
-            <div class="scm-scroll" role="region" aria-label="Daftar permintaan" tabindex="0"><table class="scm-number-table"><thead><tr><th>Permintaan</th><th>Entitas dan kebutuhan</th><th>Departemen</th><th>Tanggal</th><th>Tahap</th><th>Tindak lanjut</th></tr></thead><tbody>
-            @forelse($records as $r)<tr><td>{{ $r->number }}<br>{{ $r->title }}</td><td>{{ $r->company }} / {{ $r->need_type === 'HO' ? 'HO' : 'Project' }}<br>Penangan: {{ $r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM' }}</td><td>{{ $r->department->name }}</td><td>{{ $r->date->format('d/m/Y') }}</td><td>{{ match ($r->status) { 'submitted' => 'Menunggu penerimaan '.($r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM'), 'sourcing' => 'Diterima '.($r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM'), default => $statuses[$r->status] } }}</td><td><button type="button" wire:click="open({{ $r->id }})">Buka permintaan</button></td></tr>
-            @empty<tr><td colspan="6">Belum ada permintaan sesuai filter. @if($canRequest)Gunakan Buat {{ $requestKind }} untuk mengajukan permintaan.@else Permintaan yang dikirim dan sesuai akses departemen akan tampil di sini.@endif</td></tr>@endforelse
-            </tbody></table></div>{{ $records->links() }}
+            <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar permintaan" tabindex="0">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Permintaan</th>
+                        <th scope="col">Entitas dan kebutuhan</th>
+                        <th scope="col">Departemen</th>
+                        <th scope="col">Tanggal</th>
+                        <th scope="col">Tahap</th>
+                        <th scope="col">Tindak lanjut</th>
+                    </tr></thead>
+                    <tbody>
+                        @foreach($records as $r)
+                            @php
+                                $processor = $r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM';
+                            @endphp
+                            <tr wire:key="procurement-list-{{ $r->id }}">
+                                <td><span class="ik-board-task-no">{{ $r->number }}</span> {{ $r->title }}</td>
+                                <td>{{ $r->company }} / {{ $r->need_type === 'HO' ? 'HO' : 'Project' }}<br>Penangan: {{ $processor }}</td>
+                                <td>{{ $r->department->name }}</td>
+                                <td>{{ $r->date->format('d/m/Y') }}</td>
+                                <x-scm.request-status-cell :status="$r->status">
+                                    {{ match ($r->status) {
+                                        'submitted' => 'Menunggu penerimaan '.$processor,
+                                        'sourcing' => 'Diterima '.$processor,
+                                        default => $statuses[$r->status],
+                                    } }}
+                                </x-scm.request-status-cell>
+                                <td><button type="button" wire:click="open({{ $r->id }})">Buka permintaan</button></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+                @if($records->isEmpty())
+                    <p class="ik-list-empty">Belum ada permintaan sesuai filter. @if($canRequest)Gunakan Buat {{ $requestKind }} untuk mengajukan permintaan.@else Permintaan yang dikirim dan sesuai akses departemen akan tampil di sini.@endif</p>
+                @endif
+            </div>
+            {{ $records->links() }}
         </section>
         @endif
 

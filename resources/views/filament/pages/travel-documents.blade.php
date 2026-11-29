@@ -110,8 +110,58 @@
             </section><details class="travel-audit"><summary>{{ __('Document history') }}</summary><ol>@foreach($record->events as $event)<li>{{ $event->created_at->format('d/m/Y H:i') }} · {{ $event->actor->name }} · {{ ['draft_created'=>'Draft created','draft_updated'=>'Draft updated','submitted'=>'Submitted','step_approved'=>'Approved','returned'=>'Returned','attachment_removed'=>'Attachment deleted'][$event->action] ?? $event->action }}</li>@endforeach</ol></details>
         @endif
     @else
-        <div class="travel-toolbar">@if($canCreate)<x-filament::button wire:click="createDocument">{{ __('Create') }} {{ strtoupper($kind) }}</x-filament::button>@endif<div class="travel-search"><label for="travel-search">{{ __('Find an employee number or name') }}</label><input id="travel-search" type="search" wire:model.live.debounce.350ms="search"></div><div><label for="travel-status">{{ __('Status') }}</label><select id="travel-status" wire:model.live="statusFilter"><option value="">{{ __('All statuses') }}</option><option value="draft">{{ __('Draft') }}</option><option value="submitted">{{ __('Awaiting approval') }}</option><option value="returned">{{ __('Returned') }}</option><option value="approved">{{ __('Approved') }}</option></select></div></div>
-        <div class="travel-list-scroll" role="region" aria-label="{{ __('List') }} {{ strtoupper($kind) }}" tabindex="0"><table class="travel-list"><thead><tr><th>{{ __('Document number') }}</th><th>{{ __('Company') }}</th><th>{{ __('Employee / Department') }}</th><th>{{ __('Travel period') }}</th><th>{{ __('Total cost') }}</th><th>{{ __('Status') }}</th><th>{{ __('Actions') }}</th></tr></thead><tbody>@forelse($records as $document)<tr wire:key="travel-document-{{ $document->id }}"><td>{{ $document->displayNumber() }}</td><td>{{ $document->company }}</td><td>{{ $document->employee_snapshot['name'] }}<br><small>{{ $document->employee_snapshot['department'] }}</small></td><td>{{ \App\Services\Travel\TravelPresentation::date($document->data['depart_at']) }} to {{ \App\Services\Travel\TravelPresentation::date($document->data['return_at']) }}</td><td class="travel-money">{{ \App\Services\Travel\TravelPresentation::money($document->total_minor) }}</td><td>{{ $document->statusLabel() }}</td><td><x-filament::button color="gray" wire:click="openDocument({{ $document->id }})">{{ __('Open') }}</x-filament::button></td></tr>@empty<tr><td colspan="7">{{ __('No') }} {{ strtoupper($kind) }} {{ __('match your filters.') }}</td></tr>@endforelse</tbody></table></div>{{ $records->links() }}
+        <div class="travel-toolbar ik-list-toolbar">
+            @if($canCreate)<x-filament::button wire:click="createDocument">{{ __('Create') }} {{ strtoupper($kind) }}</x-filament::button>@endif
+            <div class="travel-search">
+                <label for="travel-search">{{ __('Find an employee number or name') }}</label>
+                <input id="travel-search" type="search" wire:model.live.debounce.350ms="search">
+            </div>
+            <div>
+                <label for="travel-status">{{ __('Status') }}</label>
+                <select id="travel-status" wire:model.live="statusFilter">
+                    <option value="">{{ __('All statuses') }}</option>
+                    <option value="draft">{{ __('Draft') }}</option>
+                    <option value="submitted">{{ __('Awaiting approval') }}</option>
+                    <option value="returned">{{ __('Returned') }}</option>
+                    <option value="approved">{{ __('Approved') }}</option>
+                </select>
+            </div>
+        </div>
+        <div class="travel-list-scroll ik-list-table" role="region" aria-label="{{ __('List') }} {{ strtoupper($kind) }}" tabindex="0">
+            <table class="travel-list">
+                <thead><tr>
+                    <th scope="col">{{ __('Document number') }}</th>
+                    <th scope="col">{{ __('Company') }}</th>
+                    <th scope="col">{{ __('Employee / Department') }}</th>
+                    <th scope="col">{{ __('Travel period') }}</th>
+                    <th scope="col">{{ __('Total cost') }}</th>
+                    <th scope="col">{{ __('Status') }}</th>
+                    <th scope="col">{{ __('Actions') }}</th>
+                </tr></thead>
+                <tbody>
+                    @foreach($records as $document)
+                        <tr wire:key="travel-document-{{ $document->id }}">
+                            <td><span class="ik-board-task-no">{{ $document->displayNumber() }}</span></td>
+                            <td>{{ $document->company }}</td>
+                            <td>{{ $document->employee_snapshot['name'] }}<br><small>{{ $document->employee_snapshot['department'] }}</small></td>
+                            <td>{{ \App\Services\Travel\TravelPresentation::date($document->data['depart_at']) }} to {{ \App\Services\Travel\TravelPresentation::date($document->data['return_at']) }}</td>
+                            <td class="travel-money">{{ \App\Services\Travel\TravelPresentation::money($document->total_minor) }}</td>
+                            <td class="ik-list-state" data-state="{{ match ($document->status) {
+                                'approved' => 'done',
+                                'submitted' => 'waiting',
+                                'returned' => 'open',
+                                default => 'neutral',
+                            } }}">{{ $document->statusLabel() }}</td>
+                            <td><x-filament::button color="gray" wire:click="openDocument({{ $document->id }})">{{ __('Open') }}</x-filament::button></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+            @if($records->isEmpty())
+                <p class="ik-list-empty">{{ __('No') }} {{ strtoupper($kind) }} {{ __('match your filters.') }}</p>
+            @endif
+        </div>
+        {{ $records->links() }}
     @endif
 </div>
 </x-filament-panels::page>

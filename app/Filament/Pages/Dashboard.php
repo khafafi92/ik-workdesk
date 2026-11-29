@@ -360,11 +360,17 @@ class Dashboard extends BaseDashboard
             }
         }
 
-        $requests = ScmAccess::scope(Procurement::query(), $user)
+        $visibleRequests = ScmAccess::scope(Procurement::query(), $user)
             ->whereIn('kind', ['PR', 'SR'])
-            ->where(fn (Builder $query) => $query->where('status', '!=', 'draft')->orWhere('approval_round', '>', 0))
             ->when($this->scmNeedType !== '', fn (Builder $query) => $query->where('need_type', $this->scmNeedType))
-            ->when($this->scmCompany !== '', fn (Builder $query) => $query->where('company', $this->scmCompany))
+            ->when($this->scmCompany !== '', fn (Builder $query) => $query->where('company', $this->scmCompany));
+
+        $statusCounts = (clone $visibleRequests)->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $requests = $visibleRequests
+            ->where(fn (Builder $query) => $query->where('status', '!=', 'draft')->orWhere('approval_round', '>', 0))
             ->with([
                 'department:id,name',
                 'projectNumbering:id,code,name',
@@ -382,6 +388,8 @@ class Dashboard extends BaseDashboard
         return [
             'modules' => $modules,
             'requests' => $requests,
+            'statusLabels' => Workflow::REQUEST_STATUS_LABELS,
+            'statusCounts' => $statusCounts,
             'companies' => array_keys(config('scm.companies')),
             'filtered' => $this->scmNeedType !== '' || $this->scmCompany !== '',
         ];
@@ -492,6 +500,7 @@ class Dashboard extends BaseDashboard
             'needType' => $request->need_type === 'PROJECT' ? 'Project' : $request->need_type,
             'company' => $request->company,
             'project' => $request->need_type === 'PROJECT' ? $request->projectNumbering : null,
+            'status' => $status,
             'position' => $position,
             'stage' => $stage,
             'url' => $page::getUrl(['permintaan' => $request->id]),

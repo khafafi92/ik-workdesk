@@ -2,10 +2,10 @@
     <div class="scm-workspace">
         <p role="status" wire:loading.delay>Memuat atau menyimpan nomor PR/SR. Mohon tunggu...</p>
         @if($errors->any())<div class="scm-error" role="alert"><h2>Periksa data berikut</h2><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-        <section class="scm-panel scm-number-register" aria-label="Riwayat nomor PR dan SR">
+        <section class="scm-panel scm-number-register ik-list-section" aria-label="Riwayat nomor PR dan SR">
             <h2>Nomor terpakai dan keterangan</h2>
             <p>Daftar mengikuti akses permintaan Anda. Nomor terbit saat membuat form dan tetap tercatat meskipun draft belum disimpan.</p>
-            <div class="scm-grid scm-register-filters">
+            <div class="scm-grid scm-register-filters ik-list-toolbar">
                 <x-scm.field model="search" label="Cari nomor atau keterangan" :live="true" />
                 <x-scm.select model="needType" label="Jenis kebutuhan" :options="['HO' => 'HO', 'PROJECT' => 'Project']" :live="true" />
                 <x-scm.select model="kind" label="Jenis permintaan" :options="['PR' => 'PR', 'SR' => 'SR']" :live="true" />
@@ -13,7 +13,7 @@
                 <x-scm.select model="usage" label="Pemakaian nomor" :options="['used' => 'Terpakai', 'reserved' => 'Terbit, draft belum disimpan']" placeholder="Semua nomor" :live="true" />
             </div>
             <div class="scm-actions"><button type="button" wire:click="clearFilters">Hapus semua filter</button></div>
-            <div class="scm-scroll scm-register-scroll" role="region" aria-label="Daftar nomor PR/SR" tabindex="0">
+            <div class="scm-scroll scm-register-scroll ik-list-table" role="region" aria-label="Daftar nomor PR/SR" tabindex="0">
                 <table class="scm-register-table">
                     <colgroup><col class="scm-register-row-number"><col class="scm-register-document"><col class="scm-register-company"><col class="scm-register-kind"><col class="scm-register-need"><col class="scm-register-project"><col class="scm-register-person"><col class="scm-register-department"><col class="scm-register-date"><col class="scm-register-description"><col class="scm-register-status"></colgroup>
                     <thead>
@@ -32,7 +32,9 @@
                             <td>{{ $number->request?->department?->name ?? '-' }}</td>
                             <td class="scm-register-timestamp">{{ $number->created_at?->format('d/m/Y H:i') }}</td>
                             <td>@if($number->request)<div>{{ $number->request->title }}</div>@if(filled($number->request->reason))<div>{{ $number->request->reason }}</div>@endif @else Draft belum disimpan. @endif</td>
-                            <td>{{ $number->request ? ($statuses[$number->request->status] ?? $number->request->status) : 'Terbit, belum terpakai' }}</td>
+                            <x-scm.request-status-cell :status="$number->request?->status">
+                                {{ $number->request ? ($statuses[$number->request->status] ?? $number->request->status) : 'Terbit, belum terpakai' }}
+                            </x-scm.request-status-cell>
                         </tr>
                     @empty<tr><td colspan="11">Belum ada nomor sesuai filter dan akses Anda.</td></tr>@endforelse
                 </tbody></table>
@@ -64,7 +66,7 @@
                     <p class="scm-help">Kode yang sudah menerbitkan nomor PR/SR tidak dapat diganti. Nama dan status aktif masih dapat diperbarui.</p>
                     <div class="scm-actions"><button type="submit" wire:loading.attr="disabled" wire:target="saveMaster">Simpan master</button><button type="button" wire:click="newMaster">Kosongkan form</button></div>
                 </form>
-                <div class="scm-scroll" role="region" aria-label="Daftar master nomor Project" tabindex="0">
+                <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar master nomor Project" tabindex="0">
                     <table class="scm-number-table"><thead><tr><th scope="col">Kode Project</th><th scope="col">Nama Project</th><th scope="col">Status</th><th scope="col">Tindakan</th></tr></thead><tbody>
                         @forelse($masters as $row)<tr wire:key="number-master-{{ $row->id }}"><td data-label="Kode Project"><div>{{ $row->code }}</div></td><td data-label="Nama Project"><div>{{ $row->name }}</div></td><td data-label="Status"><div>{{ $row->is_active ? 'Aktif' : 'Nonaktif' }}</div></td><td data-label="Tindakan"><div><button type="button" wire:click="editMaster({{ $row->id }})" aria-label="Edit master {{ $row->code }}">Edit master</button></div></td></tr>
                         @empty<tr><td colspan="4">Master nomor Project belum tersedia. Tambahkan kode dan nama Project melalui form di atas.</td></tr>@endforelse

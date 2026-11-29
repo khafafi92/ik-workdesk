@@ -1,6 +1,6 @@
 <x-filament-panels::page>
     <div class="scm-workspace">
-        <section class="scm-panel scm-vendor-master scm-vendor-registrations" aria-labelledby="vendor-directory-heading">
+    <section class="scm-panel scm-vendor-master scm-vendor-registrations ik-list-directory" aria-labelledby="vendor-directory-heading">
             <header class="scm-heading">
                 <div>
                     <h2 id="vendor-directory-heading">Pendaftaran vendor</h2>
@@ -18,7 +18,7 @@
                 <div class="scm-error" role="alert"><h3>Periksa akses vendor</h3><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
             @endif
 
-            <div class="scm-grid">
+        <div class="scm-grid ik-list-toolbar">
                 <x-scm.field model="search" label="Cari nama, email, nomor pendaftaran, atau kode vendor" type="search" :live="true" maxlength="255" />
                 <x-scm.select model="statusFilter" label="Status pendaftaran" :options="['ready' => 'Siap diperiksa', ...$statuses]" placeholder="Semua status" :live="true" />
                 <x-scm.select model="companyFilter" label="Perusahaan tujuan" :options="$companies" placeholder="Semua perusahaan" :live="true" />

@@ -25,7 +25,7 @@
         @forelse ($this->resultGroups() as $group => $results)
             <section class="it-review-section" aria-labelledby="summary-group-{{ $loop->index }}">
                 <h2 id="summary-group-{{ $loop->index }}">{{ $group }}</h2>
-                <div class="it-review-table-wrap" role="region" aria-label="{{ __('Result') }} {{ $group }}" tabindex="0">
+                <div class="it-review-table-wrap ik-list-table" role="region" aria-label="{{ __('Result') }} {{ $group }}" tabindex="0">
                     <table class="it-review-inspection-results it-infrastructure-table">
                         <thead><tr><th scope="col">{{ __('Inspection') }}</th><th scope="col">{{ __('Result') }}</th><th scope="col">{{ __('Reading / details') }}</th><th scope="col">{{ __('Notes & findings') }}</th></tr></thead>
                         <tbody>

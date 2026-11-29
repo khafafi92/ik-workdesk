@@ -58,7 +58,7 @@
         </form>
     </section>
 @else
-    <section class="scm-panel scm-vendor-master" wire:key="vendor-directory" aria-labelledby="scm-vendor-directory-heading">
+    <section class="scm-panel scm-vendor-master ik-list-directory" wire:key="vendor-directory" aria-labelledby="scm-vendor-directory-heading">
         <header class="scm-heading">
             <div>
                 <h2 id="scm-vendor-directory-heading">Daftar vendor</h2>
@@ -69,7 +69,7 @@
                 <x-filament::button type="button" wire:click="newVendor" wire:loading.attr="disabled" wire:target="newVendor,editVendor">Buat vendor baru</x-filament::button>
             </div>
         </header>
-        <div class="scm-vendor-search">
+        <div class="scm-vendor-search ik-list-toolbar">
             <x-scm.field model="vendorSearch" label="Cari kode atau nama vendor" type="search" :live="true" />
         </div>
         <div aria-live="polite" class="scm-help">

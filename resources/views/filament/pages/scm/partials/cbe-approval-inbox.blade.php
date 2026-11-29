@@ -4,7 +4,7 @@
     <p>Periksa CBE yang ditugaskan kepada akun kamu. Tanda tangan dilakukan berurutan: Prepared, Acknowledged, Crosschecked, lalu Approved by.</p>
     <p>Jika Prepared by sama dengan Acknowledged by pada master, Acknowledged by dilewati dan proses langsung ke Crosschecked by.</p>
     <p>Sebelum menandatangani, <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">atur TTD di profil (tab baru)</a> menggunakan gambar tanda tangan kamu sendiri.</p>
-    <div class="scm-scroll" role="region" aria-label="Daftar persetujuan CBE" tabindex="0">
+    <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar persetujuan CBE" tabindex="0">
         <table><thead><tr><th>CBE</th><th>PR/SR</th><th>Penandatangan berikutnya</th><th>Tindakan</th></tr></thead><tbody>
         @forelse($records as $row)
             @php($pending = $row->approvals->firstWhere('status', 'pending'))

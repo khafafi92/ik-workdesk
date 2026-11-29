@@ -196,7 +196,7 @@
             @if($expenseReport && $canCreateLpj)
                 <p>Karyawan KPMOG juga dapat mengajukan reimbursement melalui <a class="travel-control" href="{{ \App\Filament\Pages\TravelLpj::getUrl(['reimbursement' => 1]) }}">LPJ Reimbursement</a>.</p>
             @endif
-            <div class="travel-toolbar">
+            <div class="travel-toolbar ik-list-toolbar">
                 @if($canCreate)
                     <x-filament::button wire:click="newRequest" wire:loading.attr="disabled">Buat {{ $kind === 'payment' ? ($fixedCompany === 'APCA' ? 'Payment Request' : 'PV') : ($expenseReport ? 'ER' : 'Reimbursement APCA') }}</x-filament::button>
                 @endif
@@ -207,25 +207,31 @@
                 @unless($fixedCompany)<x-finance-request.field model="companyFilter" label="Perusahaan" :options="['' => 'Semua perusahaan'] + $filterCompanies" live />@endunless
                 <x-finance-request.field model="statusFilter" label="Status" :options="['' => 'Semua status'] + $statuses" live />
             </div>
-            <div class="travel-list-scroll" role="region" aria-label="Daftar {{ $documentLabel }}" tabindex="0">
+            <div class="travel-list-scroll ik-list-table" role="region" aria-label="Daftar {{ $documentLabel }}" tabindex="0">
                 <table class="travel-list">
                     <thead><tr><th>Nomor dokumen</th><th>Perusahaan</th><th>Pemohon / Departemen</th><th>Tanggal</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
                     <tbody>
-                        @forelse($records as $item)
+                        @foreach($records as $item)
                             <tr wire:key="finance-request-{{ $item->id }}">
-                                <td>{{ $item->reference() }}<br><small>{{ $item->data['description'] }}</small></td>
+                                <td><span class="ik-board-task-no">{{ $item->reference() }}</span><br><small>{{ $item->data['description'] }}</small></td>
                                 <td>{{ $item->company }}</td>
                                 <td>{{ $item->data['applicant'] }}<br><small>{{ $item->data['department'] }}</small></td>
                                 <td>{{ $item->issued_on->format('d/m/Y') }}</td>
                                 <td class="travel-money">{{ \App\Services\Scm\Decimal::money($item->total_minor) }}</td>
-                                <td>{{ $statuses[$item->status] }}</td>
+                                <td class="ik-list-state" data-state="{{ match ($item->status) {
+                                    'approved' => 'done',
+                                    'submitted' => 'waiting',
+                                    'returned' => 'open',
+                                    default => 'neutral',
+                                } }}">{{ $statuses[$item->status] }}</td>
                                 <td><x-filament::button color="gray" wire:click="openRequest({{ $item->id }})" aria-label="Buka {{ $item->reference() }}">Buka</x-filament::button></td>
                             </tr>
-                        @empty
-                            <tr><td colspan="7">{{ $search || $companyFilter || $statusFilter ? 'Tidak ada dokumen yang cocok. Ubah filter untuk mencari pengajuan lain.' : ($canCreate ? 'Belum ada pengajuan.' : 'Belum ada pengajuan yang ditugaskan kepada Anda.') }}</td></tr>
-                        @endforelse
+                        @endforeach
                     </tbody>
                 </table>
+                @if($records->isEmpty())
+                    <p class="ik-list-empty">{{ $search || $companyFilter || $statusFilter ? 'Tidak ada dokumen yang cocok. Ubah filter untuk mencari pengajuan lain.' : ($canCreate ? 'Belum ada pengajuan.' : 'Belum ada pengajuan yang ditugaskan kepada Anda.') }}</p>
+                @endif
             </div>
             {{ $records->links() }}
         @endif
