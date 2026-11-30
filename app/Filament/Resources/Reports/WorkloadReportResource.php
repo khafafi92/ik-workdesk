@@ -6,6 +6,7 @@ use App\Exports\ReportExport;
 use App\Filament\Resources\Reports\Pages\ListWorkloadReports;
 use App\Models\Employee;
 use App\Models\WorkTask;
+use App\Services\Reports\ReportQueryService;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -46,7 +47,11 @@ class WorkloadReportResource extends ReportResource
             ->withCount(['workTasks as closed_count' => fn (Builder $q) => $q->whereIn('status', ['cancel', 'cancelled'])])
             ->withCount('workTasks as total_work_logs')
             ->selectSub(WorkTask::query()->selectRaw('COUNT(DISTINCT ticket_id)')->whereColumn('work_tasks.employee_id', 'employees.id')->whereNotNull('ticket_id'), 'assigned_tickets')
-            ->selectSub(WorkTask::query()->selectRaw('COALESCE(SUM(daily_activities.duration_minutes), 0)')->join('daily_activities', 'daily_activities.work_task_id', '=', 'work_tasks.id')->whereColumn('work_tasks.employee_id', 'employees.id'), 'work_duration_minutes');
+            ->selectSub(
+                app(ReportQueryService::class)->workTaskDurationTotal()
+                    ->whereColumn('work_tasks.employee_id', 'employees.id'),
+                'work_duration_minutes'
+            );
 
         if (! $user) {
             return $query->whereRaw('1 = 0');
@@ -70,7 +75,8 @@ class WorkloadReportResource extends ReportResource
             TextColumn::make('resolved_count')->label(__('Resolved'))->numeric(),
             TextColumn::make('closed_count')->label(__('Closed'))->numeric(),
             TextColumn::make('total_work_logs')->label('Total Work Logs')->numeric(),
-            TextColumn::make('work_duration_minutes')->label('Total Work Duration')->formatStateUsing(fn ($value) => intdiv((int) $value, 60).' h '.((int) $value % 60).' m'),
+            TextColumn::make('work_duration_minutes')->label('Total Work Duration')
+                ->formatStateUsing(fn ($state) => intdiv((int) $state, 60).' h '.((int) $state % 60).' m'),
         ])->filters([
             SelectFilter::make('department_id')->label(__('Department'))->relationship('department', 'name')->searchable()->preload(),
         ])->defaultSort('name');

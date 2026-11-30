@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Reports\DepartmentActivityReportResource;
+use App\Filament\Resources\Reports\WorkloadReportResource;
+use App\Models\DailyActivity;
 use App\Models\Department;
+use App\Models\Employee;
 use App\Models\LegalSubjectCategory;
 use App\Models\Ticket;
 use App\Models\User;
@@ -72,6 +75,50 @@ class LegalSubjectAndReportTest extends TestCase
             ->findOrFail($ticket->id);
 
         $this->assertSame(90, (int) $reportedTicket->work_duration_minutes);
+    }
+
+    public function test_workload_report_uses_recorded_minutes_and_falls_back_to_work_log_timestamps(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $user = User::factory()->create();
+        $employee = Employee::create(['user_id' => $user->id, 'name' => 'Workload PIC']);
+        Employee::create(['name' => 'Employee without work logs']);
+        $start = Carbon::parse('2026-11-29 08:00:00');
+
+        foreach ([90, 120, null, -15] as $index => $minutes) {
+            $workLog = $employee->workTasks()->create([
+                'task_no' => 'WL-REPORT-'.$index,
+                'title' => 'Workload duration',
+                'start_at' => $start,
+                'completed_at' => $minutes === null ? null : $start->copy()->addMinutes($minutes),
+            ]);
+
+            if ($minutes === 120) {
+                foreach ([20, 35] as $recordedMinutes) {
+                    DailyActivity::create([
+                        'user_id' => $user->id,
+                        'work_task_id' => $workLog->id,
+                        'work_date' => $start->toDateString(),
+                        'title' => 'Recorded duration',
+                        'duration_minutes' => $recordedMinutes,
+                        'work_context' => 'operational',
+                        'source_type' => 'task',
+                        'requester_type' => 'individual',
+                    ]);
+                }
+            }
+        }
+
+        $query = WorkloadReportResource::getEloquentQuery();
+        $reportedEmployee = (clone $query)->findOrFail($employee->id);
+        $this->assertSame(4, (int) $reportedEmployee->total_work_logs);
+        $this->assertSame(145, (int) $reportedEmployee->work_duration_minutes);
+        $this->assertSame(145, WorkloadReportResource::export($query)->map($reportedEmployee)[9]);
+
+        $this->get('/panel/reports/workload')
+            ->assertOk()
+            ->assertSee('2 h 25 m')
+            ->assertSee('0 h 0 m');
     }
 
     public function test_department_report_counts_service_desk_assignments_without_work_logs(): void

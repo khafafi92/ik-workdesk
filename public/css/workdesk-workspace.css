@@ -2635,7 +2635,6 @@ body.ik-workdesk-dashboard {
     min-inline-size: 0;
     background: var(--ik-surface);
     border: 1px solid var(--ik-border);
-    border-inline-start: 6px solid var(--ik-group-color, var(--ik-primary));
     border-radius: 8px;
 }
 
@@ -2648,6 +2647,7 @@ body.ik-workdesk-dashboard {
 .fi-body :where(.fi-resource-create-record-page, .fi-resource-edit-record-page) .fi-page-content .fi-sc-form[id="form"],
 .fi-body .fi-resource-view-record-page .fi-page-content > .fi-sc > .fi-grid-col > .fi-sc-component > .fi-sc,
 .fi-body .ik-record-panel {
+    border-inline-start: 6px solid var(--ik-primary);
     padding: clamp(0.875rem, 2vw, 1.5rem);
 }
 
@@ -3369,7 +3369,6 @@ body.ik-workdesk-dashboard {
 
 .fi-body .fi-resource-list-records-page .fi-ta-group-header-cell {
     background: var(--ik-surface-soft);
-    box-shadow: inset 4px 0 var(--ik-primary);
 }
 
 .fi-body .ik-list-state,
@@ -3480,7 +3479,6 @@ body.ik-workdesk-dashboard {
 .fi-body .ik-list-directory .scm-vendor-list {
     gap: 0;
     border: 1px solid var(--ik-border);
-    border-inline-start: 6px solid var(--ik-primary);
     border-radius: 8px;
     background: var(--ik-surface);
 }

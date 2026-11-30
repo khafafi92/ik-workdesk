@@ -8,17 +8,13 @@ use App\Models\User;
 use App\Models\WorkTask;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 class ReportQueryService
 {
     public function tickets(?User $user = null): Builder
     {
-        $workDurationExpression = match (DB::connection()->getDriverName()) {
-            'pgsql' => 'EXTRACT(EPOCH FROM (work_tasks.completed_at - work_tasks.start_at)) / 60',
-            'sqlite' => '(julianday(work_tasks.completed_at) - julianday(work_tasks.start_at)) * 1440',
-            'mysql', 'mariadb' => 'TIMESTAMPDIFF(MINUTE, work_tasks.start_at, work_tasks.completed_at)',
-        };
+        $workTasks = WorkTask::query();
+        $workDurationExpression = $this->elapsedWorkTaskMinutes($workTasks);
 
         return $this->visibleTickets($user)->with([
             'employee.department',
@@ -30,11 +26,35 @@ class ReportQueryService
         ])->withCount('workTasks')
             ->withMin('comments as first_response_at', 'created_at')
             ->selectSub(
-                WorkTask::query()
+                $workTasks
                     ->selectRaw("COALESCE(SUM(CASE WHEN work_tasks.start_at IS NOT NULL AND work_tasks.completed_at IS NOT NULL THEN {$workDurationExpression} ELSE 0 END), 0)")
                     ->whereColumn('work_tasks.ticket_id', 'tickets.id'),
                 'work_duration_minutes'
             );
+    }
+
+    public function workTaskDurationTotal(): Builder
+    {
+        $workTasks = WorkTask::query();
+        $elapsedMinutes = $this->elapsedWorkTaskMinutes($workTasks);
+
+        return $workTasks->selectRaw(<<<SQL
+            COALESCE(SUM(COALESCE(
+                (SELECT SUM(daily_activities.duration_minutes)
+                 FROM daily_activities
+                 WHERE daily_activities.work_task_id = work_tasks.id),
+                CASE WHEN work_tasks.completed_at > work_tasks.start_at THEN $elapsedMinutes ELSE 0 END
+            )), 0)
+            SQL);
+    }
+
+    private function elapsedWorkTaskMinutes(Builder $workTasks): string
+    {
+        return match ($workTasks->getConnection()->getDriverName()) {
+            'pgsql' => 'EXTRACT(EPOCH FROM (work_tasks.completed_at - work_tasks.start_at)) / 60',
+            'sqlite' => '(unixepoch(work_tasks.completed_at) - unixepoch(work_tasks.start_at)) / 60.0',
+            'mysql', 'mariadb' => 'TIMESTAMPDIFF(MINUTE, work_tasks.start_at, work_tasks.completed_at)',
+        };
     }
 
     public function visibleTickets(?User $user = null): Builder
