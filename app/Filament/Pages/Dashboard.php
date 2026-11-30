@@ -369,7 +369,7 @@ class Dashboard extends BaseDashboard
             ->groupBy('status')
             ->pluck('total', 'status');
 
-        $requests = $visibleRequests
+        $requestQuery = $visibleRequests
             ->where(fn (Builder $query) => $query->where('status', '!=', 'draft')->orWhere('approval_round', '>', 0))
             ->with([
                 'department:id,name',
@@ -381,8 +381,22 @@ class Dashboard extends BaseDashboard
                 'cbe.approvals.user.employee.department:id,name',
             ])
             ->latest('updated_at')
-            ->orderByDesc('id')
-            ->simplePaginate(5, pageName: 'pr-sr-page')
+            ->orderByDesc('id');
+
+        $perPage = 5;
+        $pageName = 'pr-sr-page';
+        $total = $requestQuery->toBase()->getCountForPagination();
+        $currentPage = (int) $this->getPage($pageName);
+        $page = max(1, min($currentPage, (int) ceil($total / $perPage)));
+
+        if ($page !== $currentPage) {
+            $this->setPage($page, $pageName);
+        }
+
+        $requests = $requestQuery->paginate($perPage, pageName: $pageName, page: $page, total: $total)
+            ->withPath(static::getUrl())
+            ->appends(array_filter(['pr-sr-jenis' => $this->scmNeedType, 'pr-sr-perusahaan' => $this->scmCompany]))
+            ->fragment('dashboard-pr-sr')
             ->through(fn (Procurement $request) => $this->getScmTrackingRow($user, $request));
 
         return [

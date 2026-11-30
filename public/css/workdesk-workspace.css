@@ -728,9 +728,30 @@ body.ik-workdesk-dashboard {
     font-size: var(--ik-font-copy);
 }
 
-.ik-scm-tracking-pagination button {
+.ik-scm-tracking-pagination,
+.ik-scm-tracking-page-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.ik-scm-tracking-pagination {
+    justify-content: space-between;
+}
+
+.ik-scm-tracking-pagination p {
+    color: var(--ik-muted);
+    font-size: var(--ik-font-copy);
+}
+
+.ik-scm-tracking-page-links > .fi-btn {
     min-block-size: 44px;
     min-inline-size: 44px;
+}
+
+.ik-workspace-dashboard .ik-scm-tracking .ik-scm-tracking-page-links a {
+    text-decoration: none;
 }
 
 @container (max-width: 25rem) {

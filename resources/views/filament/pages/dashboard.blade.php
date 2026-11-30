@@ -146,7 +146,7 @@
                     </div>
                 </div>
 
-                <p class="ik-scm-tracking-message" role="status" wire:loading.delay wire:target="scmNeedType,scmCompany,nextPage,previousPage">Memuat pengajuan PR/SR…</p>
+                <p class="ik-scm-tracking-message" role="status" wire:loading.delay wire:target="scmNeedType,scmCompany">Memuat pengajuan PR/SR…</p>
 
                 <section class="ik-scm-progress" aria-labelledby="dashboard-pr-sr-progress">
                     <h3 id="dashboard-pr-sr-progress">Progres pengadaan</h3>
@@ -203,9 +203,20 @@
                 @endif
 
                 @if ($scmTracking['requests']->hasPages())
-                    <div class="ik-scm-tracking-pagination">
-                        <x-filament::pagination :paginator="$scmTracking['requests']" />
-                    </div>
+                    @php($requests = $scmTracking['requests'])
+                    <nav class="ik-scm-tracking-pagination" aria-label="Halaman daftar PR/SR">
+                        <p aria-current="page">Halaman {{ $requests->currentPage() }} dari {{ $requests->lastPage() }}</p>
+                        <div class="ik-scm-tracking-page-links">
+                            <x-filament::button color="gray" :tag="$requests->onFirstPage() ? 'button' : 'a'"
+                                :href="$requests->previousPageUrl()" :disabled="$requests->onFirstPage()" :spa-mode="false" rel="prev">
+                                Sebelumnya
+                            </x-filament::button>
+                            <x-filament::button color="gray" :tag="$requests->hasMorePages() ? 'a' : 'button'"
+                                :href="$requests->nextPageUrl()" :disabled="! $requests->hasMorePages()" :spa-mode="false" rel="next">
+                                Berikutnya
+                            </x-filament::button>
+                        </div>
+                    </nav>
                 @endif
             </section>
         @endif

@@ -57,6 +57,7 @@ class DashboardScmTrackingTest extends TestCase
 
         $this->actingAs($processor)->get('/panel')->assertOk()
             ->assertSee('<h2 id="dashboard-pr-sr-heading">PR/SR</h2>', false)
+            ->assertSeeText('Halaman 1 dari 2')
             ->assertSeeText('Pengumpulan penawaran')
             ->assertSeeText('PR-PROJECT-6')
             ->assertDontSeeText('PR-PROJECT-1')
@@ -65,6 +66,16 @@ class DashboardScmTrackingTest extends TestCase
             ->assertDontSeeText('PR-HO')
             ->assertDontSeeText('PR-FINANCE')
             ->assertDontSeeText('Purchasing Officer');
+
+        $lastPage = $this->get('/panel?pr-sr-page=2')->assertOk()
+            ->assertSeeText('Halaman 2 dari 2')
+            ->assertSeeText('PR-PROJECT-1')
+            ->assertDontSeeText('PR-PROJECT-6');
+        $this->assertMatchesRegularExpression('/<button\b(?=[^>]*\brel="next")(?=[^>]*\bdisabled="disabled")/', $lastPage->getContent());
+
+        $this->get('/panel?pr-sr-page=99')->assertOk()
+            ->assertSeeText('Halaman 2 dari 2')
+            ->assertSeeText('PR-PROJECT-1');
 
         $dashboard = Livewire::test(Dashboard::class)
             ->call('nextPage', 'pr-sr-page')
@@ -127,7 +138,13 @@ class DashboardScmTrackingTest extends TestCase
         $this->actingAs($requester)->get('/panel?pr-sr-jenis=PROJECT&pr-sr-perusahaan=KPMOG')->assertOk()
             ->assertSeeInOrder(['Project &middot; KPMOG', 'PR-KPMOG-PROJECT', $master->code, $master->name], false)
             ->assertDontSeeText('PR-KPMOG-HO')
-            ->assertDontSeeText('PR-APCA-PROJECT-1');
+            ->assertDontSeeText('PR-APCA-PROJECT-1')
+            ->assertDontSee('class="ik-scm-tracking-pagination"', false);
+
+        $firstPage = $this->get('/panel?pr-sr-jenis=PROJECT')->assertOk()
+            ->assertSee('/panel?pr-sr-jenis=PROJECT&amp;pr-sr-page=2#dashboard-pr-sr', false)
+            ->assertDontSee("wire:click=\"nextPage('pr-sr-page')\"", false);
+        $this->assertMatchesRegularExpression('/<button\b(?=[^>]*\brel="prev")(?=[^>]*\bdisabled="disabled")/', $firstPage->getContent());
 
         Livewire::test(Dashboard::class)
             ->set('scmNeedType', 'PROJECT')
