@@ -4,7 +4,6 @@ namespace App\Filament\Pages;
 
 use App\Filament\LocalizedPage as Page;
 use App\Models\Department;
-use App\Models\FinanceRequest;
 use App\Models\TravelApprovalPolicy;
 use App\Models\User;
 use App\Services\Finance\RequestApprovals;
@@ -12,9 +11,7 @@ use App\Services\Travel\TravelAccess;
 use App\Services\Travel\TravelApprovalPolicies;
 use Filament\Notifications\Notification;
 use Livewire\Attributes\Locked;
-use Livewire\Attributes\Url;
 use Livewire\WithPagination;
-use UnitEnum;
 
 class TravelApprovalRules extends Page
 {
@@ -22,17 +19,9 @@ class TravelApprovalRules extends Page
 
     protected static ?string $slug = 'perjalanan-dinas/master-approval';
 
-    protected static ?string $title = 'Master Approval';
+    protected static bool $shouldRegisterNavigation = false;
 
-    protected static ?string $navigationLabel = 'Master Approval';
-
-    protected static string|UnitEnum|null $navigationGroup = 'Perjalanan Dinas';
-
-    protected string $view = 'filament.pages.travel-approval-rules';
-
-    #[Locked]
-    #[Url(as: 'dokumen', except: 'travel')]
-    public string $documentGroup = 'travel';
+    protected string $view = 'livewire.scm-travel-approval-settings';
 
     #[Locked]
     public ?int $editingId = null;
@@ -56,24 +45,23 @@ class TravelApprovalRules extends Page
         return TravelAccess::has(auth()->user(), 'travel.configure');
     }
 
-    #[Locked]
-    public bool $embedded = false;
-
     public function mount(bool $embedded = false): void
     {
-        abort_unless(static::canAccess() && (! $embedded || self::canConfigureTravel()), 403);
-        $this->embedded = $embedded;
-        $groups = $this->documentGroups();
-        if ($this->documentGroup === 'travel' && ! isset($groups['travel'])) {
-            $this->documentGroup = array_key_first($groups);
-        }
-        abort_unless(isset($groups[$this->documentGroup]), 403);
-        $this->rule = TravelApprovalPolicies::defaults();
-    }
+        if (! $embedded) {
+            $document = request()->query('dokumen', 'travel');
+            if ($document === 'travel' && ! self::canConfigureTravel()) {
+                $document = 'payment_request';
+            }
+            abort_unless($document === 'travel' ? self::canConfigureTravel()
+                : is_string($document) && isset(ScmProcurement::FINANCE_APPROVAL_DOCUMENTS[$document])
+                    && RequestApprovals::canConfigure(auth()->user()), 403);
+            $this->redirect(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => $document]));
 
-    public function getView(): string
-    {
-        return $this->embedded ? 'livewire.scm-travel-approval-settings' : parent::getView();
+            return;
+        }
+
+        abort_unless(self::canConfigureTravel(), 403);
+        $this->rule = TravelApprovalPolicies::defaults();
     }
 
     public function updatedCompanyFilter(): void
@@ -128,11 +116,7 @@ class TravelApprovalRules extends Page
 
     protected function getViewData(): array
     {
-        $groups = $this->documentGroups();
-        abort_unless(isset($groups[$this->documentGroup]), 403);
-        if ($this->documentGroup !== 'travel') {
-            return compact('groups');
-        }
+        abort_unless(self::canConfigureTravel(), 403);
         $missing = ! app(TravelApprovalPolicies::class)->installed();
         $users = User::with(['employee.department', 'roles.permissions', 'directPermissions'])->orderBy('name')->get();
         $signerOptions = array_fill_keys(['hr', 'finance', 'supervisor'], []);
@@ -165,12 +149,6 @@ class TravelApprovalRules extends Page
         $rules = $missing ? null : TravelApprovalPolicy::with(['department', 'hr', 'finance', 'supervisor'])
             ->when($this->companyFilter !== '', fn ($query) => $query->where('company', $this->companyFilter))->orderBy('company')->orderBy('department_id')->orderBy('document_kind')->paginate(15, pageName: 'travelApprovalPage');
 
-        return compact('groups', 'missing', 'signerOptions', 'eligibleCounts', 'departments', 'rules', 'canAssignActive');
-    }
-
-    private function documentGroups(): array
-    {
-        return (self::canConfigureTravel() ? ['travel' => 'SPD / LPJ'] : [])
-            + (RequestApprovals::canConfigure(auth()->user()) ? ['payment_request' => FinanceRequest::paymentLabel('APCA')] + FinanceRequest::KINDS : []);
+        return compact('missing', 'signerOptions', 'eligibleCounts', 'departments', 'rules', 'canAssignActive');
     }
 }

@@ -1,24 +1,26 @@
 <section class="scm-panel" id="master-approval" aria-labelledby="scm-approval-master-title">
-    <h2 id="scm-approval-master-title">Master Approval</h2>
+    <h2 id="scm-approval-master-title">{{ $configure ? 'Master Approval' : 'Master Approval SPD / LPJ' }}</h2>
+    @if($configure)
     <div class="scm-field">
         <label for="scm-approvalDocument">Dokumen persetujuan</label>
         <select id="scm-approvalDocument" wire:model.live="approvalDocument"><option value="PRSR">PR/SR</option><option value="CBE">CBE</option><option value="PO">PO</option><option value="BUDGET">Kelebihan anggaran</option>
             @foreach(\App\Filament\Pages\ScmProcurement::FINANCE_APPROVAL_DOCUMENTS as $key => [$kind, $company, $label])
                 <option value="{{ $key }}">{{ $label }}</option>
             @endforeach
-            @if(\App\Services\Travel\TravelAccess::has(auth()->user(), 'travel.configure'))
+            @if($configureTravel)
                 <option value="travel">SPD / LPJ</option>
             @endif
         </select>
     </div>
-    @if($approvalDocument === 'CBE')
+    @endif
+    @if($configureTravel && (! $configure || $approvalDocument === 'travel'))
+        @livewire(\App\Filament\Pages\TravelApprovalRules::class, ['embedded' => true], key('scm-travel-approval'))
+    @elseif($approvalDocument === 'CBE')
         @include('filament.pages.scm.partials.cbe-approval-settings')
     @elseif($approvalDocument === 'PO')
         @include('filament.pages.scm.partials.po-approval-settings')
     @elseif($approvalDocument === 'BUDGET')
         @include('filament.pages.scm.partials.budget-approval-settings')
-    @elseif($approvalDocument === 'travel')
-        @livewire(\App\Filament\Pages\TravelApprovalRules::class, ['embedded' => true], key('scm-travel-approval'))
     @elseif(isset(\App\Filament\Pages\ScmProcurement::FINANCE_APPROVAL_DOCUMENTS[$approvalDocument]))
         @php([$kind, $company, $label] = \App\Filament\Pages\ScmProcurement::FINANCE_APPROVAL_DOCUMENTS[$approvalDocument])
         <livewire:finance-request-approval-settings :kind="$kind" :fixed-company="$company" :key="'scm-approval-'.$approvalDocument" />

@@ -6,6 +6,7 @@ use App\Filament\Pages\ExpenseReports;
 use App\Filament\Pages\FinanceRequests;
 use App\Filament\Pages\PaymentRequests;
 use App\Filament\Pages\PurchaseRequests;
+use App\Filament\Pages\PurchasingOfficer;
 use App\Filament\Pages\Reimbursements;
 use App\Filament\Pages\ScmProcurement;
 use App\Filament\Pages\SubmissionReport;
@@ -106,9 +107,9 @@ class FinanceRequestsTest extends TestCase
         $applicant = $this->applicant();
         [$apca, $manager, $finance, $head, $alternate] = User::factory()->count(5)->create(['is_admin' => false])->all();
         $master = TravelApprovalRules::getUrl(['dokumen' => 'reimbursement']);
-        $this->actingAs($admin)->get($master)->assertOk()->assertSee('Urutan approval APCA')->assertSee('Payment Voucher (PV)');
-        $this->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'reimbursement']))
-            ->assertOk()->assertSee('Urutan approval APCA')->assertSee('Expense Report (ER)');
+        $scmMaster = ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'reimbursement']);
+        $this->actingAs($admin)->get($master)->assertRedirect($scmMaster);
+        $this->get($scmMaster)->assertOk()->assertSee('Urutan approval APCA')->assertSee('Expense Report (ER)');
         Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => 'reimbursement'])
             ->set('reviewers', [$manager->id, $finance->id, $head->id])
             ->call('save')->assertHasNoErrors()->assertSet('version', 1);
@@ -191,18 +192,30 @@ class FinanceRequestsTest extends TestCase
             'name' => 'Pengaturan SCM', 'module' => 'SCM', 'is_active' => true,
         ]));
         $master = TravelApprovalRules::getUrl();
+        $scmTravelMaster = ScmProcurement::travelApprovalUrl();
 
-        $this->actingAs($travelManager)->get($master)->assertOk()->assertSee('travel-rule-signer-search');
+        $this->assertFalse(TravelApprovalRules::shouldRegisterNavigation());
+        $this->actingAs($travelManager)->get($master)->assertRedirect($scmTravelMaster);
+        $this->get($scmTravelMaster)->assertOk()->assertSee('travel-rule-signer-search')
+            ->assertDontSee('scm-approvalDocument')->assertDontSee('Pengaturan master SCM');
         $this->get(TravelApprovalRules::getUrl(['dokumen' => 'payment']))->assertForbidden();
-        $this->actingAs($financeManager)->get($master)->assertOk()->assertSee('Urutan approval APCA')->assertDontSee('travel-rule-signer-search');
-        Livewire::actingAs($financeManager)->test(TravelApprovalRules::class)->call('newRule')->assertForbidden();
-        $scmTravelMaster = ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'travel']);
+        $financeMaster = ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'payment_request']);
+        $this->actingAs($financeManager)->get($master)->assertRedirect($financeMaster);
+        $this->get($financeMaster)->assertOk()->assertSee('Urutan approval APCA')->assertDontSee('travel-rule-signer-search');
         $this->get($scmTravelMaster)->assertOk()->assertDontSee('travel-rule-signer-search');
         Livewire::actingAs($financeManager)->test(TravelApprovalRules::class, ['embedded' => true])->assertForbidden();
 
         $admin = User::factory()->create(['is_admin' => true]);
         $this->actingAs($admin)->get($scmTravelMaster)->assertOk()->assertSee('travel-rule-signer-search');
+        $this->get(PurchasingOfficer::getUrl(['bagian' => 'settings', 'dokumen' => 'travel']))
+            ->assertOk()->assertDontSee('travel-rule-signer-search');
 
+        $travelManager->directPermissions()->attach(Permission::firstOrCreate(['code' => 'scm.process'], [
+            'name' => 'Proses Pengadaan SCM', 'module' => 'SCM', 'is_active' => true,
+        ]));
+        Livewire::actingAs($travelManager->fresh())->test(ScmProcurement::class)
+            ->call('switchSection', 'settings')->assertSee('travel-rule-signer-search')
+            ->assertDontSee('scm-approvalDocument')->call('newApprovalPolicy')->assertForbidden();
     }
 
     public function test_apca_documents_share_a_pr_and_receive_separate_approvals(): void

@@ -3,8 +3,8 @@
         <p>Aturan departemen didahulukan. Jika belum ada, sistem memakai aturan semua departemen atau jalur SCM yang sesuai. Perubahan berlaku saat pengajuan berikutnya dikirim.</p>
         @if($kind === 'reimbursement' && !$fixedCompany)
             <p>Untuk reimbursement KPMOG, ER dan LPJ memakai aturan approval masing-masing.
-                @if($canConfigureLpj)<a href="{{ \App\Filament\Pages\TravelApprovalRules::getUrl() }}">Buka aturan SPD / LPJ</a>@endif
-                <a href="{{ \App\Filament\Pages\TravelApprovalRules::getUrl(['dokumen' => 'expense_report']) }}">Buka aturan ER</a>
+                @if($canConfigureLpj)<a href="{{ \App\Filament\Pages\ScmProcurement::travelApprovalUrl() }}">Buka aturan SPD / LPJ</a>@endif
+                <a href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'expense_report']) }}">Buka aturan ER</a>
             </p>
         @endif
         <form wire:submit="save">

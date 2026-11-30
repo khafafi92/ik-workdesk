@@ -4,7 +4,7 @@
     @if($isSuperuser)<p class="scm-help">Akses superuser: seluruh pengguna dan departemen. Tanda tangan dan riwayat tindakan memakai identitas {{ auth()->user()->name }}.</p>@endif
     @if($isScm || $configure)<nav class="scm-actions ik-list-tabs" aria-label="Bagian pengadaan">
         @foreach([($requestKind ? 'mine' : 'queue') => ($requestKind ?? 'Permintaan'), 'vendors' => 'Master Vendor', 'settings' => 'Pengaturan'] as $key => $label)
-            @if((in_array($key, ['mine', 'queue', 'vendors']) && $isScm) || ($key === 'settings' && $configure))
+            @if((in_array($key, ['mine', 'queue', 'vendors']) && $isScm) || ($key === 'settings' && ($configure || $configureTravel)))
             <button type="button" wire:click="switchSection('{{ $key }}')" @if($section === $key) aria-current="page" @endif>{{ $label }}</button>
             @endif
         @endforeach
@@ -249,8 +249,12 @@
         @endif
     @elseif($section === 'vendors' && $isScm)
         @include('filament.pages.scm-vendors')
-    @elseif($section === 'settings' && $configure)
-        @include('filament.pages.scm-settings')
+    @elseif($section === 'settings')
+        @if($configure)
+            @include('filament.pages.scm-settings')
+        @else
+            @include('filament.pages.scm.partials.approval-settings')
+        @endif
     @endif
 </div>
 </x-filament-panels::page>

@@ -187,7 +187,7 @@ class ScmProcurement extends Page
         abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
         abort_unless(in_array($this->approvalDocument, ['PRSR', 'CBE', 'PO', 'BUDGET'], true)
             || isset(self::FINANCE_APPROVAL_DOCUMENTS[$this->approvalDocument])
-            || ($this->approvalDocument === 'travel' && TravelAccess::has(auth()->user(), 'travel.configure')), 422);
+            || ($this->approvalDocument === 'travel' && static::canConfigureTravelApprovals()), 422);
         if ($this->approvalDocument === 'CBE') {
             $this->newCbeApprovalPolicy();
         } elseif ($this->approvalDocument === 'PO') {
@@ -302,9 +302,24 @@ class ScmProcurement extends Page
 
     public static function canAccess(): bool
     {
+        return static::canAccessProcurement() || static::canConfigureTravelApprovals();
+    }
+
+    private static function canAccessProcurement(): bool
+    {
         return static::$requestKind !== null
             ? Access::has(auth()->user(), 'scm.request')
             : Access::canProcessNeedType(auth()->user(), static::$processingNeedType) || Access::has(auth()->user(), 'scm.configure');
+    }
+
+    private static function canConfigureTravelApprovals(): bool
+    {
+        return static::class === self::class && TravelAccess::has(auth()->user(), 'travel.configure');
+    }
+
+    public static function travelApprovalUrl(): string
+    {
+        return self::getUrl(['bagian' => 'settings', 'dokumen' => 'travel']);
     }
 
     public static function shouldRegisterNavigation(): bool
@@ -323,16 +338,23 @@ class ScmProcurement extends Page
 
     public function mount(): void
     {
+        $configure = Access::has(auth()->user(), 'scm.configure');
+        $configureTravel = static::canConfigureTravelApprovals();
         if (static::$requestKind !== null) {
             $this->section = 'mine';
-        } elseif (! Access::canProcessNeedType(auth()->user(), static::$processingNeedType) && Access::has(auth()->user(), 'scm.configure')) {
+        } elseif (! Access::canProcessNeedType(auth()->user(), static::$processingNeedType) && ($configure || $configureTravel)) {
             $this->section = 'settings';
         }
         $document = request()->query('dokumen');
-        if ($this->section === 'settings' && Access::has(auth()->user(), 'scm.configure')
-            && is_string($document) && (isset(self::FINANCE_APPROVAL_DOCUMENTS[$document])
-                || ($document === 'travel' && TravelAccess::has(auth()->user(), 'travel.configure')))) {
-            $this->approvalDocument = $document;
+        if ($this->section === 'settings') {
+            if ($configureTravel && (! $configure || $document === 'travel')) {
+                $this->approvalDocument = 'travel';
+            } elseif ($configure && is_string($document) && isset(self::FINANCE_APPROVAL_DOCUMENTS[$document])) {
+                $this->approvalDocument = $document;
+            }
+        }
+        if (! static::canAccessProcurement()) {
+            return;
         }
         if ($this->selected) {
             $this->open($this->selected);
@@ -344,12 +366,20 @@ class ScmProcurement extends Page
         }
     }
 
+    public function hydrate(): void
+    {
+        abort_unless(static::canAccessProcurement(), 403);
+    }
+
     public function switchSection(string $section): void
     {
         abort_unless(in_array($section, ['mine', 'queue', 'vendors', 'settings']), 404);
         abort_if(static::$requestKind !== null ? $section !== 'mine' : $section === 'mine', 403);
         abort_if(in_array($section, ['queue', 'vendors']) && ! Access::canProcessNeedType(auth()->user(), static::$processingNeedType), 403);
-        abort_if($section === 'settings' && ! Access::has(auth()->user(), 'scm.configure'), 403);
+        if ($section === 'settings' && ! Access::has(auth()->user(), 'scm.configure')) {
+            abort_unless(static::canConfigureTravelApprovals(), 403);
+            $this->approvalDocument = 'travel';
+        }
         $this->section = $section;
         $this->selected = 0;
         $this->editing = false;
@@ -1011,6 +1041,15 @@ class ScmProcurement extends Page
         $isSuperuser = $user->isSystemAdministrator();
         $isScm = static::$requestKind === null && Access::canProcessNeedType($user, static::$processingNeedType);
         $configure = static::$requestKind === null && Access::has($user, 'scm.configure');
+        $configureTravel = static::canConfigureTravelApprovals();
+        abort_unless(in_array($this->section, ['mine', 'queue', 'vendors', 'settings'], true), 404);
+        abort_if(static::$requestKind !== null ? $this->section !== 'mine' : $this->section === 'mine', 403);
+        abort_if(in_array($this->section, ['queue', 'vendors']) && ! $isScm, 403);
+        if ($this->section === 'settings' && ! $configure) {
+            abort_unless($configureTravel, 403);
+
+            return ['requestKind' => null, ...compact('isSuperuser', 'isScm', 'configure', 'configureTravel')];
+        }
         $canChooseRequester = Access::canChooseRequester($user, static::$requestKind ?? '');
         $requesterCandidates = $this->editing && $canChooseRequester ? $this->requesterCandidates() : collect();
         $draftRequester = $user;
@@ -1022,10 +1061,6 @@ class ScmProcurement extends Page
             }
         }
         $requestDepartmentIds = $user->accessibleDepartmentIds();
-        abort_unless(in_array($this->section, ['mine', 'queue', 'vendors', 'settings'], true), 404);
-        abort_if(static::$requestKind !== null ? $this->section !== 'mine' : $this->section === 'mine', 403);
-        abort_if(in_array($this->section, ['queue', 'vendors']) && ! $isScm, 403);
-        abort_if($this->section === 'settings' && ! $configure, 403);
         $visible = static::$requestKind !== null
             ? Access::scopeMine(Procurement::query(), $user)->where('kind', static::$requestKind)
             : Access::scopeProcessing(Procurement::query(), $user, static::$processingNeedType)->whereNotIn('status', ['draft', 'approval']);
@@ -1125,7 +1160,7 @@ class ScmProcurement extends Page
             }
         }
 
-        return ['requestKind' => static::$requestKind, 'processorLabel' => $processorLabel, 'recordStatus' => $recordStatus, 'isScm' => $isScm, 'configure' => $configure, 'canRequest' => static::$requestKind !== null && Access::has($user, 'scm.request'), 'canManage' => $canManage,
+        return ['requestKind' => static::$requestKind, 'processorLabel' => $processorLabel, 'recordStatus' => $recordStatus, 'isScm' => $isScm, 'configure' => $configure, 'configureTravel' => $configureTravel, 'canRequest' => static::$requestKind !== null && Access::has($user, 'scm.request'), 'canManage' => $canManage,
             'canChooseRequester' => $canChooseRequester, 'canEditDraft' => $canEditDraft, 'canSignPrepared' => $canSignPrepared,
             'canSubmitRequest' => $canSubmitRequest, 'waitingForRequestedSignature' => $waitingForRequestedSignature,
             'isSuperuser' => $isSuperuser,

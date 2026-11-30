@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\ScmProcurement;
 use App\Filament\Pages\TravelApprovalRules;
 use App\Filament\Pages\TravelLpj;
 use App\Filament\Pages\TravelSpd;
@@ -376,7 +377,7 @@ class TravelApprovalPoliciesTest extends TestCase
 
     public function test_master_form_supports_create_edit_copy_and_delete_with_audit(): void
     {
-        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class)->assertSee('Add approval rules for each company')
+        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class, ['embedded' => true])->assertSee('Add approval rules for each company')
             ->set('rule', $this->rule())->call('saveRule')->assertHasNoErrors();
         $policy = TravelApprovalPolicy::sole();
         $this->assertSame(1, $policy->version);
@@ -397,7 +398,7 @@ class TravelApprovalPoliciesTest extends TestCase
         $withoutAccess = $this->actor('Manajer Belum Berizin QA', [], 'manager');
         $inactive = $this->actor('Pemeriksa Nonaktif QA', ['travel.approve'], 'manager');
         $inactive->employee->update(['is_active' => false]);
-        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class)
+        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class, ['embedded' => true])
             ->assertSee('Search reviewers')->assertSee('No SPD/LPJ permissions yet')
             ->assertSee('Single is not at least a manager')->assertSee('Account is disabled');
         $inspect = function (string $html, string $role, int $userId): ?\DOMElement {
@@ -429,7 +430,7 @@ class TravelApprovalPoliciesTest extends TestCase
     {
         $this->hr->directPermissions()->detach();
         $this->supervisor->directPermissions()->detach();
-        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class)
+        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class, ['embedded' => true])
             ->assertSee('Belum ada akun yang memenuhi syarat untuk HRGA / HR Manager.')
             ->assertSee('Approve assigned SPD and LPJ')->assertSee('Open User Management in a new tab')
             ->assertSee('novalidate', false)->set('rule', $this->rule(['hr_id' => '']))
@@ -451,7 +452,7 @@ class TravelApprovalPoliciesTest extends TestCase
             $this->assertFalse(TravelAccess::canOpen($actor, 'spd'));
             $this->assertFalse(TravelAccess::approver($actor));
         }
-        $page = Livewire::actingAs($khafafi)->test(TravelApprovalRules::class)
+        $page = Livewire::actingAs($khafafi)->test(TravelApprovalRules::class, ['embedded' => true])
             ->assertSee('Khafafi can assign active accounts.')
             ->set('rule', $this->rule(['hr_id' => $hr->id, 'finance_id' => $finance->id, 'supervisor_id' => $head->id]))
             ->call('saveRule')->assertHasNoErrors();
@@ -581,6 +582,7 @@ class TravelApprovalPoliciesTest extends TestCase
     {
         $this->assertFalse(TravelApprovalRules::canAccess());
         $this->get(TravelApprovalRules::getUrl())->assertForbidden();
+        $this->get(ScmProcurement::travelApprovalUrl())->assertForbidden();
         try {
             app(TravelApprovalPolicies::class)->save($this->author, $this->rule(), null, 0);
             $this->fail('Requester configured an approval rule.');
@@ -588,7 +590,11 @@ class TravelApprovalPoliciesTest extends TestCase
             $this->assertSame(403, $exception->getStatusCode());
         }
         $configurator = $this->actor('Pengatur Aturan QA', ['travel.configure']);
-        Livewire::actingAs($configurator)->test(TravelApprovalRules::class)->set('rule', $this->rule())->call('saveRule')->assertHasNoErrors();
+        Livewire::actingAs($configurator)->test(TravelApprovalRules::class, ['embedded' => true])
+            ->set('rule', $this->rule())->call('saveRule')->assertHasNoErrors();
+        Livewire::actingAs($configurator)->test(ScmProcurement::class)
+            ->assertSee('travel-rule-signer-search')
+            ->call('switchSection', 'vendors')->assertForbidden();
         $this->actingAs($configurator);
         $this->assertFalse(TravelSpd::canAccess());
         $this->assertFalse($configurator->hasPermission('scm.configure'));

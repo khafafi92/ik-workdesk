@@ -82,7 +82,7 @@
             </section>
         @endif
         @php $values = $this->input; $printing = false; @endphp
-        @if($approvalPlanError)<p role="status" class="travel-rule-notice">{{ $approvalPlanError }} @if(!$arrangingApprovals && \App\Services\Travel\TravelAccess::has(auth()->user(),'travel.configure'))<a class="travel-control" href="{{ \App\Filament\Pages\TravelApprovalRules::getUrl() }}">{{ __('Open Approval Settings') }}</a>@endif</p>@elseif($approvalPlan && $editable)<p class="travel-help">@if(($approvalPlan['policy']['source'] ?? '') === 'khafafi')This document uses its assigned reviewers.@else Reviewers follow the rules for {{ \App\Services\Travel\TravelApprovalPolicies::KINDS[$approvalPlan['policy']['document_kind']] }} for the selected company and department.@endif</p>@endif
+        @if($approvalPlanError)<p role="status" class="travel-rule-notice">{{ $approvalPlanError }} @if(!$arrangingApprovals && \App\Services\Travel\TravelAccess::has(auth()->user(),'travel.configure'))<a class="travel-control" href="{{ \App\Filament\Pages\ScmProcurement::travelApprovalUrl() }}">{{ __('Open Approval Settings') }}</a>@endif</p>@elseif($approvalPlan && $editable)<p class="travel-help">@if(($approvalPlan['policy']['source'] ?? '') === 'khafafi')This document uses its assigned reviewers.@else Reviewers follow the rules for {{ \App\Services\Travel\TravelApprovalPolicies::KINDS[$approvalPlan['policy']['document_kind']] }} for the selected company and department.@endif</p>@endif
         <div class="travel-paper-scroll" role="region" aria-label="{{ strtoupper($kind) }} form. Scroll to see all columns." tabindex="0">
             @include('travel.partials.'.$kind)
         </div>
