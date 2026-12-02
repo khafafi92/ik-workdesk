@@ -8,6 +8,7 @@ use App\Services\Scm\Access;
 use App\Services\Scm\Approvals;
 use App\Services\Scm\CbeApprovals;
 use App\Services\Scm\Workflow;
+use App\Support\BadgeCache;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Livewire\Attributes\Url;
@@ -61,7 +62,7 @@ class ScmApprovals extends Page
             return null;
         }
 
-        return \App\Support\BadgeCache::remember('scm_approvals', (int) $user->id, static function () use ($user): ?string {
+        return BadgeCache::remember('scm_approvals', (int) $user->id, static function () use ($user): ?string {
             $count = app(Approvals::class)->pendingCount($user) + app(CbeApprovals::class)->pendingCount($user);
 
             return $count > 0 ? (string) $count : null;

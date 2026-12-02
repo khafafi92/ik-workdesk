@@ -194,7 +194,7 @@ class ApcaVendorPortalTest extends TestCase
         $record->refresh();
 
         $checklist = $this->get(route('vendor.portal', ['token' => $token, 'step' => 2]))->assertOk();
-        $document = new DOMDocument();
+        $document = new DOMDocument;
         $document->loadHTML($checklist->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
         foreach (['APCA_SBU', 'APCA_PKP'] as $code) {

@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Models\Scm\ProjectNumbering;
-use App\Models\FinanceBudgetLine;
 use Illuminate\Database\Eloquent\Model;
 
 class TravelDocument extends Model

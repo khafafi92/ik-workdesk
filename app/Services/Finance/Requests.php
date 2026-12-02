@@ -12,6 +12,7 @@ use App\Services\ModuleAccessService;
 use App\Services\Scm\Access;
 use App\Services\Scm\Decimal;
 use App\Services\Travel\TravelAccess;
+use App\Support\RequestMemo;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,7 +61,7 @@ class Requests
 
         $companyKey = $company ?? 'all';
 
-        return \App\Support\RequestMemo::remember(
+        return RequestMemo::remember(
             "finance.can_open.{$user->id}.{$kind}.{$companyKey}",
             static fn (): bool => FinanceRequestApproval::where('user_id', $user->id)
                 ->whereIn('finance_request_id', FinanceRequest::where('kind', $kind)

@@ -84,32 +84,32 @@ class ItDailyMonitoringResource extends Resource
                     ? __('Managed by IT')
                     : __('Managed by IT').' · '.__('Inspector: :name', ['name' => $record?->inspector_name ?? auth()->user()->name]))
                 ->columns(['md' => 2, 'xl' => 3])->schema($readOnly ? static::readOnlyMetadata() : [
-                ToggleButtons::make('monitoring_type')->label(__('Monitoring type'))->options(ItMonitoringType::options())->required()->inline()->live()->columnSpanFull()
-                    ->helperText(fn (?ItDailyMonitoring $record): ?string => $record === null ? __('Choose the service you monitored so the form can show the relevant fields.') : null)
-                    ->disabled(fn (?ItDailyMonitoring $record): bool => $record !== null)->dehydrated()
-                    ->afterStateUpdated(function (?string $state, Get $get, Set $set, Component $livewire): void {
-                        $set('checks', [ItMonitoringType::tryFrom((string) $state)?->emptyCheck(static::selectedVersion($get)) ?? []]);
-                        $livewire->resetValidation();
-                    }),
-                TextInput::make('source_name')->label(fn (Get $get): string => __(match ($get('monitoring_type')) {
-                    'internet' => 'Connection / ISP name',
-                    'firewall' => 'Firewall name',
-                    'server_room' => 'Server room name',
-                    'synology' => 'Synology Name',
-                    'vsphere' => 'vCenter / hostname',
-                    default => 'System / device name',
-                }))->required()->maxLength(255),
-                DateTimePicker::make('checked_at')->label(__('Check time'))->seconds(false)->required()->default(fn () => now()),
-                DatePicker::make('backup_date')->label(__('Backup date checked'))->default(today())->required()->visible(fn (Get $get): bool => static::selectedVersion($get) === 1 && $get('monitoring_type') === 'synology')
-                    ->helperText(__('The backup runs daily at 00:01 WIB. Record when you reviewed the result.')),
-                Section::make(__('Location & note (optional)'))->compact()->collapsible()
-                    ->collapsed(fn (Get $get): bool => blank($get('location')) && blank($get('notes')))->columns(['md' => 2])->schema([
-                        TextInput::make('location')->label(__('Location'))->maxLength(255),
-                        Textarea::make('notes')->label(__('Inspection notes'))->rows(2)->maxLength(3000)->placeholder(__('Notes (optional)')),
-                    ])->columnSpanFull()->extraAttributes(['class' => 'it-monitoring-context']),
-                TextEntry::make('inspector_name')->label(__('Inspector'))->visible(fn (?ItDailyMonitoring $record): bool => $record !== null),
-                TextEntry::make('status')->label(__('Note status'))->formatStateUsing(fn (ItInspectionStatus $state): string => $state->label())->visible(fn (?ItDailyMonitoring $record): bool => $record !== null),
-            ])->columnSpanFull(),
+                    ToggleButtons::make('monitoring_type')->label(__('Monitoring type'))->options(ItMonitoringType::options())->required()->inline()->live()->columnSpanFull()
+                        ->helperText(fn (?ItDailyMonitoring $record): ?string => $record === null ? __('Choose the service you monitored so the form can show the relevant fields.') : null)
+                        ->disabled(fn (?ItDailyMonitoring $record): bool => $record !== null)->dehydrated()
+                        ->afterStateUpdated(function (?string $state, Get $get, Set $set, Component $livewire): void {
+                            $set('checks', [ItMonitoringType::tryFrom((string) $state)?->emptyCheck(static::selectedVersion($get)) ?? []]);
+                            $livewire->resetValidation();
+                        }),
+                    TextInput::make('source_name')->label(fn (Get $get): string => __(match ($get('monitoring_type')) {
+                        'internet' => 'Connection / ISP name',
+                        'firewall' => 'Firewall name',
+                        'server_room' => 'Server room name',
+                        'synology' => 'Synology Name',
+                        'vsphere' => 'vCenter / hostname',
+                        default => 'System / device name',
+                    }))->required()->maxLength(255),
+                    DateTimePicker::make('checked_at')->label(__('Check time'))->seconds(false)->required()->default(fn () => now()),
+                    DatePicker::make('backup_date')->label(__('Backup date checked'))->default(today())->required()->visible(fn (Get $get): bool => static::selectedVersion($get) === 1 && $get('monitoring_type') === 'synology')
+                        ->helperText(__('The backup runs daily at 00:01 WIB. Record when you reviewed the result.')),
+                    Section::make(__('Location & note (optional)'))->compact()->collapsible()
+                        ->collapsed(fn (Get $get): bool => blank($get('location')) && blank($get('notes')))->columns(['md' => 2])->schema([
+                            TextInput::make('location')->label(__('Location'))->maxLength(255),
+                            Textarea::make('notes')->label(__('Inspection notes'))->rows(2)->maxLength(3000)->placeholder(__('Notes (optional)')),
+                        ])->columnSpanFull()->extraAttributes(['class' => 'it-monitoring-context']),
+                    TextEntry::make('inspector_name')->label(__('Inspector'))->visible(fn (?ItDailyMonitoring $record): bool => $record !== null),
+                    TextEntry::make('status')->label(__('Note status'))->formatStateUsing(fn (ItInspectionStatus $state): string => $state->label())->visible(fn (?ItDailyMonitoring $record): bool => $record !== null),
+                ])->columnSpanFull(),
             Section::make(fn (Get $get): string => __(static::selectedVersion($get) === 2 ? match (static::selectedType($get)) {
                 ItMonitoringType::Internet => 'Internet status', ItMonitoringType::Firewall => 'FortiView & quarantine', ItMonitoringType::ServerRoom => 'Server room temperature', ItMonitoringType::Synology => 'File Station Check', ItMonitoringType::Vsphere => 'Patch & update VM', default => 'Check results',
             } : match (static::selectedType($get)) {

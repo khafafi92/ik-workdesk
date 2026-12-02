@@ -7,6 +7,8 @@ use App\Filament\Pages\AiAssistantSettingsPage;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\GlobalChatRoom;
 use App\Filament\Pages\Inventory;
+use App\Filament\Pages\LanguageSettings;
+use App\Filament\Pages\ModuleAccessSettingsPage;
 use App\Filament\Pages\PurchasingOfficer;
 use App\Filament\Pages\ScmApprovals;
 use App\Filament\Pages\ScmProcurement;
@@ -30,6 +32,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\ModuleAccessService;
 use App\Services\UserAdditionalAccessService;
 use Database\Seeders\AccessControlSeeder;
 use Database\Seeders\MenuAccessPermissionSeeder;
@@ -70,9 +73,9 @@ class MenuAccessCatalogTest extends TestCase
             AiAssistantChat::class => 'Signed-in users, own conversations',
             GlobalChatRoom::class => 'Signed-in users, company scope',
             AiAssistantSettingsPage::class => 'System administrator only',
-            \App\Filament\Pages\LanguageSettings::class => 'Signed-in users can set their own language',
+            LanguageSettings::class => 'Signed-in users can set their own language',
             UserResource::class => 'Administrator access level',
-            \App\Filament\Pages\ModuleAccessSettingsPage::class => 'System administrator only',
+            ModuleAccessSettingsPage::class => 'System administrator only',
             ScmApprovals::class => 'Assigned PR/SR or CBE approval, SCM processor, or system administrator',
             ScmProcurement::class => 'Project processing permissions or SCM configuration',
             PurchasingOfficer::class => 'HO processing permissions or SCM configuration',
@@ -86,17 +89,17 @@ class MenuAccessCatalogTest extends TestCase
             'Finance' => ['Payment Voucher (PV)' => 'Buat Payment Voucher (PV) KPMOG', 'Payment Request' => 'Buat Payment Request APCA',
                 'Expense Report (ER)' => 'Buat Expense Report (ER) KPMOG', 'Reimbursement' => 'Buat Form Reimbursement APCA'],
             'Reports' => ['Laporan Pengajuan' => 'Lihat Laporan Pengajuan'], 'IT Infrastructure' => [
-            'Device Catalog' => 'View Device Catalog',
-            'Infrastructure Inspections' => 'View Inspections',
-            'Daily IT Monitoring' => 'View Inspections',
-            'Summary & Reports' => 'View Summary & Reports',
-        ]];
+                'Device Catalog' => 'View Device Catalog',
+                'Infrastructure Inspections' => 'View Inspections',
+                'Daily IT Monitoring' => 'View Inspections',
+                'Summary & Reports' => 'View Summary & Reports',
+            ]];
         $panel = Filament::getCurrentPanel();
         foreach ([...$panel->getResources(), ...$panel->getPages()] as $class) {
             if (! $class::shouldRegisterNavigation() || isset($exceptions[$class])) {
                 continue;
             }
-            $group = \App\Services\ModuleAccessService::displayLabel($class::getNavigationGroup() ?? 'Master Data');
+            $group = ModuleAccessService::displayLabel($class::getNavigationGroup() ?? 'Master Data');
             $label = $class::getNavigationLabel();
             $this->assertContains($aliases[$group][$label] ?? $label, $groups[$group] ?? [], "Missing checklist entry: {$class}");
         }

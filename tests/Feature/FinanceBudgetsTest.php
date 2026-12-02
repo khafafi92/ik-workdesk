@@ -12,14 +12,14 @@ use App\Models\Permission;
 use App\Models\Scm\ProjectNumbering;
 use App\Models\TravelDocument;
 use App\Models\User;
-use App\Services\Finance\BudgetMasters;
 use App\Services\Finance\BudgetLedger;
+use App\Services\Finance\BudgetMasters;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
-use Maatwebsite\Excel\Facades\Excel;
 use Livewire\Livewire;
+use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Cell\DefaultValueBinder;
@@ -117,37 +117,37 @@ class FinanceBudgetsTest extends TestCase
 
     public function test_budget_report_replaces_spd_commitment_with_approved_lpj_actual(): void
     {
-            $this->seed(ScmSeeder::class);
-            $user = User::factory()->create(['is_admin' => false]);
-            $department = Department::create(['code' => 'SPD-BUDGET-QA', 'name' => 'Divisi SPD QA', 'is_active' => true]);
-            $employee = Employee::create(['user_id' => $user->id, 'department_id' => $department->id, 'name' => $user->name, 'is_active' => true]);
-            $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => 'SPD-QA', 'name' => 'Biaya Perjalanan', 'is_active' => true,
-                'created_by' => $user->id, 'updated_by' => $user->id]);
-            $user = $this->budgetManager($user);
-            $masters = app(BudgetMasters::class);
-            $budget = $masters->createBudget($user, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '1000']);
-            $scope = $masters->createScope($user, $budget->id, ['need_type' => 'HO', 'amount' => '1000']);
-            $masters->createLine($user, $scope->id, ['department_id' => $department->id, 'account_id' => $account->id, 'amount' => '1000']);
-            $line = $scope->lines()->sole();
-            $spd = TravelDocument::create(['kind' => 'spd', 'company' => 'KPMOG', 'number' => 'SPD-BUDGET-QA', 'number_key' => 'spd-budget-qa',
-                'issued_on' => '2026-11-18', 'applied_on' => '2026-11-18', 'employee_id' => $employee->id, 'department_id' => $department->id,
-                'created_by' => $user->id, 'finance_budget_line_id' => $line->id, 'status' => 'approved', 'data' => ['purpose' => 'Perjalanan QA'],
-                'employee_snapshot' => ['name' => $user->name, 'department' => $department->name], 'total_minor' => 30000]);
-            TravelDocument::create(['kind' => 'lpj', 'company' => 'KPMOG', 'number' => 'LPJ-BUDGET-QA', 'number_key' => 'lpj-budget-qa',
-                'issued_on' => '2026-11-18', 'applied_on' => '2026-11-18', 'employee_id' => $employee->id, 'department_id' => $department->id,
-                'created_by' => $user->id, 'spd_id' => $spd->id, 'finance_budget_line_id' => $line->id, 'status' => 'approved',
-                'data' => ['purpose' => 'Perjalanan QA'], 'employee_snapshot' => ['name' => $user->name, 'department' => $department->name],
-                'total_minor' => 25000]);
+        $this->seed(ScmSeeder::class);
+        $user = User::factory()->create(['is_admin' => false]);
+        $department = Department::create(['code' => 'SPD-BUDGET-QA', 'name' => 'Divisi SPD QA', 'is_active' => true]);
+        $employee = Employee::create(['user_id' => $user->id, 'department_id' => $department->id, 'name' => $user->name, 'is_active' => true]);
+        $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => 'SPD-QA', 'name' => 'Biaya Perjalanan', 'is_active' => true,
+            'created_by' => $user->id, 'updated_by' => $user->id]);
+        $user = $this->budgetManager($user);
+        $masters = app(BudgetMasters::class);
+        $budget = $masters->createBudget($user, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '1000']);
+        $scope = $masters->createScope($user, $budget->id, ['need_type' => 'HO', 'amount' => '1000']);
+        $masters->createLine($user, $scope->id, ['department_id' => $department->id, 'account_id' => $account->id, 'amount' => '1000']);
+        $line = $scope->lines()->sole();
+        $spd = TravelDocument::create(['kind' => 'spd', 'company' => 'KPMOG', 'number' => 'SPD-BUDGET-QA', 'number_key' => 'spd-budget-qa',
+            'issued_on' => '2026-11-18', 'applied_on' => '2026-11-18', 'employee_id' => $employee->id, 'department_id' => $department->id,
+            'created_by' => $user->id, 'finance_budget_line_id' => $line->id, 'status' => 'approved', 'data' => ['purpose' => 'Perjalanan QA'],
+            'employee_snapshot' => ['name' => $user->name, 'department' => $department->name], 'total_minor' => 30000]);
+        TravelDocument::create(['kind' => 'lpj', 'company' => 'KPMOG', 'number' => 'LPJ-BUDGET-QA', 'number_key' => 'lpj-budget-qa',
+            'issued_on' => '2026-11-18', 'applied_on' => '2026-11-18', 'employee_id' => $employee->id, 'department_id' => $department->id,
+            'created_by' => $user->id, 'spd_id' => $spd->id, 'finance_budget_line_id' => $line->id, 'status' => 'approved',
+            'data' => ['purpose' => 'Perjalanan QA'], 'employee_snapshot' => ['name' => $user->name, 'department' => $department->name],
+            'total_minor' => 25000]);
 
-            $summary = app(BudgetLedger::class)->lineSummary($line);
-            $report = app(BudgetLedger::class)->budgetReport($budget)->sole();
+        $summary = app(BudgetLedger::class)->lineSummary($line);
+        $report = app(BudgetLedger::class)->budgetReport($budget)->sole();
 
-            $this->assertSame(25000, $summary['used_minor']);
-            $this->assertSame(0, $summary['committed_minor']);
-            $this->assertSame(75000, $summary['available_minor']);
-            $this->assertSame('LPJ Realization', $report['entries']->sole()['status']);
-            $this->assertSame('LPJ-BUDGET-QA', $report['entries']->sole()['related_number']);
-            $this->assertSame(25000, $report['entries']->sole()['realized_minor']);
+        $this->assertSame(25000, $summary['used_minor']);
+        $this->assertSame(0, $summary['committed_minor']);
+        $this->assertSame(75000, $summary['available_minor']);
+        $this->assertSame('LPJ Realization', $report['entries']->sole()['status']);
+        $this->assertSame('LPJ-BUDGET-QA', $report['entries']->sole()['related_number']);
+        $this->assertSame(25000, $report['entries']->sole()['realized_minor']);
     }
 
     public function test_budget_usage_export_has_accounting_summary_and_hierarchical_details(): void

@@ -8,6 +8,7 @@ use App\Models\FinanceBudgetLine;
 use App\Models\FinanceRequest;
 use App\Models\User;
 use App\Models\WorkProject;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Procurement extends Record
 {
@@ -64,7 +65,7 @@ class Procurement extends Record
         return $this->hasOne(LegalCase::class, 'request_id');
     }
 
-    public function financeRequests(): \Illuminate\Database\Eloquent\Relations\HasMany
+    public function financeRequests(): HasMany
     {
         return $this->hasMany(FinanceRequest::class);
     }

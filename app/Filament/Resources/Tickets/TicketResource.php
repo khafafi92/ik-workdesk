@@ -10,6 +10,7 @@ use App\Filament\Resources\Tickets\Schemas\TicketForm;
 use App\Filament\Resources\Tickets\Tables\TicketsTable;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Support\BadgeCache;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -353,7 +354,7 @@ class TicketResource extends Resource
             return null;
         }
 
-        return \App\Support\BadgeCache::remember('tickets', (int) $user->id, static function () use ($user): ?string {
+        return BadgeCache::remember('tickets', (int) $user->id, static function () use ($user): ?string {
             $query = Ticket::query()->where('status', 'open');
 
             if ($user->is_admin === true || $user->hasRole('system-admin')) {

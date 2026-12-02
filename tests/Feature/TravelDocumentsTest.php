@@ -13,11 +13,11 @@ use App\Models\Scm\UserSignature;
 use App\Models\TravelApprovalPolicy;
 use App\Models\TravelDocument;
 use App\Models\User;
+use App\Services\Finance\BudgetMasters;
 use App\Services\Scm\Access;
 use App\Services\Travel\TravelAccess;
 use App\Services\Travel\TravelApprovalPolicies;
 use App\Services\Travel\TravelWorkflow;
-use App\Services\Finance\BudgetMasters;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -248,6 +248,7 @@ class TravelDocumentsTest extends TestCase
         foreach ([$this->hr, $this->finance, $this->supervisor] as $actor) {
             $document = $workflow->decide($actor, $document->id, $document->version, true);
         }
+
         return $document;
     }
 

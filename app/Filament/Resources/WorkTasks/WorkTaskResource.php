@@ -10,6 +10,7 @@ use App\Filament\Resources\WorkTasks\RelationManagers\ActivityHistoryRelationMan
 use App\Filament\Resources\WorkTasks\Schemas\WorkTaskForm;
 use App\Filament\Resources\WorkTasks\Tables\WorkTasksTable;
 use App\Models\WorkTask;
+use App\Support\BadgeCache;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -273,7 +274,7 @@ class WorkTaskResource extends Resource
             return null;
         }
 
-        return \App\Support\BadgeCache::remember('work_tasks', (int) $user->id, static function () use ($user): ?string {
+        return BadgeCache::remember('work_tasks', (int) $user->id, static function () use ($user): ?string {
             if ($user->hasPermission('legal-tasks.approve')) {
                 $count = WorkTask::query()->where('approval_status', 'pending')->count();
             } elseif ($user->is_admin === true || $user->hasRole('system-admin')) {

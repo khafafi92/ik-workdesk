@@ -13,10 +13,10 @@ use App\Services\ModuleAccessService;
 use App\Services\Scm\Access;
 use App\Services\Scm\Decimal;
 use App\Services\Travel\TravelAccess;
+use App\Support\RequestMemo;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -74,7 +74,7 @@ class FinanceRequests extends Page
     public static function canAccess(): bool
     {
         $actor = auth()->user();
-        if (! \App\Support\RequestMemo::hasTable('finance_requests') || ! $actor?->isActiveForAccess() || ! app(ModuleAccessService::class)->isEnabled('Finance')) {
+        if (! RequestMemo::hasTable('finance_requests') || ! $actor?->isActiveForAccess() || ! app(ModuleAccessService::class)->isEnabled('Finance')) {
             return false;
         }
         if (Requests::canOpen($actor, static::$kind, static::$company)) {

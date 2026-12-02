@@ -325,7 +325,7 @@ class VendorEnrollment
             if ($file->expires_at?->lt(today())) {
                 $warnings[] = ['step' => $definitions[$file->code][1], 'field' => null, 'code' => $file->code,
                     'message' => VendorForm::documentLabel($file->code, $answers, $context).' sudah kedaluwarsa.'
-                        . (ApcaVendorChecklist::applies($context) ? '' : ' Berkas tetap diterima dan disimpan.')];
+                        .(ApcaVendorChecklist::applies($context) ? '' : ' Berkas tetap diterima dan disimpan.')];
             }
         }
 

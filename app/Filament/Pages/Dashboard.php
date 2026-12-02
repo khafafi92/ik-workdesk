@@ -27,6 +27,7 @@ use App\Services\Travel\TravelAccess;
 use App\Services\Travel\TravelApprovalPolicies;
 use App\Services\Travel\TravelPresentation;
 use App\Services\Travel\TravelWorkflow;
+use App\Support\RequestMemo;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
@@ -35,7 +36,6 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Dashboard as BaseDashboard;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
@@ -307,7 +307,7 @@ class Dashboard extends BaseDashboard
             $options['scm'] = 'PR/SR';
         }
 
-        if (TravelSpd::canAccess() && \App\Support\RequestMemo::hasTable('travel_documents')) {
+        if (TravelSpd::canAccess() && RequestMemo::hasTable('travel_documents')) {
             $options['spd'] = 'SPD';
         }
 

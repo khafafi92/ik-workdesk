@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\RequestMemo;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -252,7 +253,7 @@ class User extends Authenticatable implements FilamentUser
             $this->is_admin === true
             || $this->hasRole('system-admin')
         ) {
-            return \App\Support\RequestMemo::remember(
+            return RequestMemo::remember(
                 'departments.all_ids',
                 static fn (): array => Department::query()
                     ->pluck('id')

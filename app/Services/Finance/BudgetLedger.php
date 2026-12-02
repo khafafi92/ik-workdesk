@@ -66,10 +66,10 @@ class BudgetLedger
         $orders = Schema::hasTable('scm_purchase_orders') && Schema::hasColumn('scm_purchase_orders', 'status')
             && Schema::hasColumn('scm_requests', 'finance_budget_line_id')
             ? PurchaseOrder::query()
-            ->with(['request.department', 'request.projectNumbering', 'payments'])
-            ->whereHas('request', fn ($request) => $request->where('finance_budget_line_id', $line->id))
-            ->when($exceptOrderId, fn ($query) => $query->whereKeyNot($exceptOrderId))
-            ->get()
+                ->with(['request.department', 'request.projectNumbering', 'payments'])
+                ->whereHas('request', fn ($request) => $request->where('finance_budget_line_id', $line->id))
+                ->when($exceptOrderId, fn ($query) => $query->whereKeyNot($exceptOrderId))
+                ->get()
             : collect();
 
         $poPaid = 0;
@@ -86,8 +86,8 @@ class BudgetLedger
 
         $spds = Schema::hasTable('travel_documents') && Schema::hasColumn('travel_documents', 'finance_budget_line_id')
             ? TravelDocument::query()->with(['lpj'])
-            ->where('kind', 'spd')->where('finance_budget_line_id', $line->id)
-            ->whereIn('status', ['submitted', 'approved'])->get()
+                ->where('kind', 'spd')->where('finance_budget_line_id', $line->id)
+                ->whereIn('status', ['submitted', 'approved'])->get()
             : collect();
         $spdActual = 0;
         $spdCommitted = 0;
@@ -127,40 +127,40 @@ class BudgetLedger
         $orders = Schema::hasTable('scm_purchase_orders') && Schema::hasColumn('scm_purchase_orders', 'status')
             && Schema::hasColumn('scm_requests', 'finance_budget_line_id')
             ? PurchaseOrder::query()->with(['request.department', 'request.projectNumbering', 'payments'])
-            ->whereHas('request', fn ($request) => $request->where('finance_budget_line_id', $line->id))
-            ->orderBy('issued_at')->get()
-            ->map(function (PurchaseOrder $order): array {
-                $total = (int) data_get($order->snapshot, 'evaluation.total_minor', 0);
-                $paid = $order->status === 'cancelled' ? 0 : (int) $order->payments->where('status', 'paid')->sum('amount_minor');
-                $cancelled = $order->status === 'cancelled';
+                ->whereHas('request', fn ($request) => $request->where('finance_budget_line_id', $line->id))
+                ->orderBy('issued_at')->get()
+                ->map(function (PurchaseOrder $order): array {
+                    $total = (int) data_get($order->snapshot, 'evaluation.total_minor', 0);
+                    $paid = $order->status === 'cancelled' ? 0 : (int) $order->payments->where('status', 'paid')->sum('amount_minor');
+                    $cancelled = $order->status === 'cancelled';
 
-                return ['date' => $order->issued_at, 'kind' => $order->request->kind,
-                    'number' => $order->request->number, 'related_number' => $order->number,
-                    'department' => $order->request->department->name, 'project' => $order->request->projectNumbering?->code,
-                    'purpose' => $order->request->title ?: $order->request->reason,
-                    'status' => $cancelled ? 'PO canceled, commitment off' : 'PO aktif',
-                    'amount_minor' => $total, 'used_minor' => $cancelled ? 0 : $total,
-                    'realized_minor' => $paid, 'committed_minor' => $cancelled ? 0 : max(0, $total - $paid)];
-            })
+                    return ['date' => $order->issued_at, 'kind' => $order->request->kind,
+                        'number' => $order->request->number, 'related_number' => $order->number,
+                        'department' => $order->request->department->name, 'project' => $order->request->projectNumbering?->code,
+                        'purpose' => $order->request->title ?: $order->request->reason,
+                        'status' => $cancelled ? 'PO canceled, commitment off' : 'PO aktif',
+                        'amount_minor' => $total, 'used_minor' => $cancelled ? 0 : $total,
+                        'realized_minor' => $paid, 'committed_minor' => $cancelled ? 0 : max(0, $total - $paid)];
+                })
             : collect();
 
         $spds = Schema::hasTable('travel_documents') && Schema::hasColumn('travel_documents', 'finance_budget_line_id')
             ? TravelDocument::query()->with(['lpj', 'department', 'projectNumbering'])
-            ->where('kind', 'spd')->where('finance_budget_line_id', $line->id)
-            ->whereIn('status', ['submitted', 'approved'])->orderBy('applied_on')->get()
-            ->map(function (TravelDocument $spd): array {
-                $lpj = $spd->lpj?->status === 'approved' ? $spd->lpj : null;
-                $amount = $lpj?->total_minor ?? $spd->total_minor;
+                ->where('kind', 'spd')->where('finance_budget_line_id', $line->id)
+                ->whereIn('status', ['submitted', 'approved'])->orderBy('applied_on')->get()
+                ->map(function (TravelDocument $spd): array {
+                    $lpj = $spd->lpj?->status === 'approved' ? $spd->lpj : null;
+                    $amount = $lpj?->total_minor ?? $spd->total_minor;
 
-                return ['date' => $lpj?->applied_on ?? $spd->applied_on, 'kind' => 'SPD',
-                    'number' => $spd->number, 'related_number' => $lpj?->number,
-                    'department' => $spd->department?->name ?? $spd->employee_snapshot['department'] ?? '',
-                    'project' => $spd->projectNumbering?->code,
-                    'purpose' => $spd->data['purpose'] ?? '',
-                    'status' => $lpj ? 'LPJ Realization' : 'SPD commitment',
-                    'amount_minor' => $amount, 'used_minor' => $amount, 'realized_minor' => $lpj ? $amount : 0,
-                    'committed_minor' => $lpj ? 0 : $amount];
-            })
+                    return ['date' => $lpj?->applied_on ?? $spd->applied_on, 'kind' => 'SPD',
+                        'number' => $spd->number, 'related_number' => $lpj?->number,
+                        'department' => $spd->department?->name ?? $spd->employee_snapshot['department'] ?? '',
+                        'project' => $spd->projectNumbering?->code,
+                        'purpose' => $spd->data['purpose'] ?? '',
+                        'status' => $lpj ? 'LPJ Realization' : 'SPD commitment',
+                        'amount_minor' => $amount, 'used_minor' => $amount, 'realized_minor' => $lpj ? $amount : 0,
+                        'committed_minor' => $lpj ? 0 : $amount];
+                })
             : collect();
 
         return $orders->concat($spds)->sortBy('date')->values();

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scm\Procurement;
 use Illuminate\Database\Eloquent\Model;
 
 class FinanceBudgetLine extends Model
@@ -30,7 +31,7 @@ class FinanceBudgetLine extends Model
 
     public function procurementRequests()
     {
-        return $this->hasMany(\App\Models\Scm\Procurement::class, 'finance_budget_line_id');
+        return $this->hasMany(Procurement::class, 'finance_budget_line_id');
     }
 
     public function travelDocuments()

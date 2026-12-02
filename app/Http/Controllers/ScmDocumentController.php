@@ -11,6 +11,7 @@ use App\Models\Scm\Quotation;
 use App\Models\Scm\RequestApproval;
 use App\Models\Scm\ServiceReceipt;
 use App\Models\Scm\UserSignature;
+use App\Models\User;
 use App\Services\Finance\PoPayments;
 use App\Services\ModuleAccessService;
 use App\Services\Scm\Access;
@@ -165,7 +166,7 @@ class ScmDocumentController extends Controller
         ]);
     }
 
-    private function financeCanViewRequest(\App\Models\User $actor, int $requestId): bool
+    private function financeCanViewRequest(User $actor, int $requestId): bool
     {
         return Access::has($actor, 'finance.payments')
             && app(PoPayments::class)->orders($actor)->where('request_id', $requestId)->exists();
