@@ -87,6 +87,8 @@ class ScmProcurement extends Page
 
     public array $purchaseOrderForm = [];
 
+    public $signedPoFile;
+
     public string $search = '';
 
     public string $vendorSearch = '';
@@ -427,7 +429,7 @@ class ScmProcurement extends Page
             'commercial_terms' => $terms] : [];
         $this->legal = $allowed ? ($record->legalCase?->items->mapWithKeys(fn ($i) => [$i->id => ['status' => $i->status, 'vendor_document_id' => $i->vendor_document_id ?? '', 'correction_notes' => $i->correction_notes ?? '']])->all() ?? []) : [];
         $this->alternativeDocumentReason = '';
-        $this->reset('quotation', 'quotationCandidateId', 'quotationFiles');
+        $this->reset('quotation', 'quotationCandidateId', 'quotationFiles', 'signedPoFile');
         $this->attachmentFile = null;
         $this->resetValidation();
     }
@@ -750,6 +752,21 @@ class ScmProcurement extends Page
         abort_unless(static::$requestKind === null, 403);
         $this->assertSelectedKind();
         $record = app(PurchaseOrders::class)->save(auth()->user(), $this->selected, $this->version, $this->purchaseOrderForm);
+        $this->refreshed($record, 'po');
+    }
+
+    public function uploadSignedPurchaseOrder(): void
+    {
+        abort_unless(static::$requestKind === null, 403);
+        $this->assertSelectedKind();
+        $this->validate(['signedPoFile' => 'required|file|mimes:pdf,jpg,jpeg,png|mimetypes:application/pdf,image/jpeg,image/png|max:10240'], [
+            'required' => 'Pilih file scan PO bertanda tangan basah.',
+            'mimes' => 'Scan PO harus berupa file PDF, JPG, atau PNG.',
+            'mimetypes' => 'Format file scan PO harus PDF, JPG, atau PNG.',
+            'max' => 'Ukuran file scan PO maksimal 10 MB.',
+        ]);
+        $record = app(PurchaseOrders::class)->uploadSigned(auth()->user(), $this->selected, $this->version, $this->signedPoFile);
+        $this->signedPoFile = null;
         $this->refreshed($record, 'po');
     }
 
@@ -1091,7 +1108,7 @@ class ScmProcurement extends Page
             $this->reset('quotation', 'quotationCandidateId', 'quotationFiles');
         }
         if ($canManage) {
-            $record->load(['candidates.vendor', 'candidates.quotations.lines', 'candidates.quotations.attachments', 'cbe', 'purchaseOrder', 'legalCase.items.document.attachments', 'audits.actor']);
+            $record->load(['candidates.vendor', 'candidates.quotations.lines', 'candidates.quotations.attachments', 'cbe', 'purchaseOrder.signedBy', 'legalCase.items.document.attachments', 'audits.actor']);
         }
         $finalCbe = $record?->cbe()->where('status', 'final')->first();
         $selectedQuote = $finalCbe ? collect($finalCbe->snapshot['quotes'])->firstWhere('vendor.id', $finalCbe->selected_vendor_id) : null;

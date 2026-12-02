@@ -37,6 +37,18 @@
 @page scm-po-letterhead{size:A4 portrait;margin:0}
 @media print{.scm-po-print--letterhead{page:scm-po-letterhead}.scm-po-print .scm-po-sheet--letterhead{position:static;min-height:0;padding:46mm 14mm 20mm;background:transparent;isolation:auto}.scm-po-sheet--letterhead>.scm-po-letterhead{display:none}.scm-po-signoff{grid-template-columns:auto minmax(0,1fr);break-inside:avoid}.scm-po-form-revision{white-space:nowrap}.scm-po-condition td{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 .scm-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.scm-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;align-items:center}
+.scm-workspace .scm-actions>a,.scm-workspace .scm-doc-links>a{border:1px solid var(--ik-border,#cbd5e1);background:var(--scm-bg);color:var(--ik-primary,#005fcc);text-decoration:none;font-weight:500;transition:background-color .16s ease,border-color .16s ease}
+.scm-workspace .scm-actions>a:hover,.scm-workspace .scm-doc-links>a:hover{background:var(--ik-primary-soft,#eaf2ff);border-color:var(--ik-primary,#005fcc)}
+.scm-doc-card{background:var(--scm-soft);border:1px solid var(--ik-border,#dce0e9);border-radius:var(--ik-radius,10px);padding:1rem 1.25rem;display:grid;gap:.875rem;min-width:0}
+.scm-doc-card h3,.scm-doc-card h4{margin:0;color:var(--scm-text)}
+.scm-doc-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem 1.25rem;margin:0}
+.scm-doc-meta>div{display:grid;gap:.2rem;align-content:start;min-width:0}
+.scm-doc-meta dt{font-size:.8125rem;color:var(--scm-muted)}
+.scm-doc-meta dd{margin:0;font-weight:500;color:var(--scm-text)}
+.scm-doc-links{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.scm-result-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+@media(min-width:768px){.scm-result-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.scm-result-subcard{background:var(--scm-bg);border:1px solid var(--ik-border,#dce0e9);border-radius:var(--ik-radius-sm,6px);padding:.875rem 1rem;display:grid;gap:.625rem;align-content:start;min-width:0}
 .scm-workspace .submission-report-types a { border: 1px solid var(--scm-line); color: var(--scm-text); background: var(--scm-bg); text-decoration: none; }
 .scm-workspace .submission-report-types a[aria-current="page"] { box-shadow: inset 0 -3px var(--scm-accent); font-weight: 700; }
 .submission-report-filters { display: grid; gap: 1rem; }

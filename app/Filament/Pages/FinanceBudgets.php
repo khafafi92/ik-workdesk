@@ -48,9 +48,11 @@ class FinanceBudgets extends Page
 
     public array $budget = ['company' => '', 'year' => '', 'currency' => 'IDR', 'amount' => ''];
 
-    public array $scope = ['need_type' => 'HO', 'project_numbering_id' => '', 'amount' => ''];
+    public array $scope = ['need_type' => 'HO', 'project_numbering_id' => '', 'is_multi_year' => false, 'end_year' => '', 'amount' => ''];
 
     public array $line = ['scope_id' => '', 'department_id' => '', 'account_id' => '', 'amount' => ''];
+
+    public array $transfer = ['source_line_id' => '', 'target_line_id' => '', 'amount' => ''];
 
     public static function canAccess(): bool
     {
@@ -61,6 +63,8 @@ class FinanceBudgets extends Page
     {
         if ($value === 'HO') {
             $this->scope['project_numbering_id'] = '';
+            $this->scope['is_multi_year'] = false;
+            $this->scope['end_year'] = '';
         }
     }
 
@@ -77,7 +81,7 @@ class FinanceBudgets extends Page
         abort_unless(static::canAccess(), 403);
         FinanceBudget::findOrFail($id);
         $this->selectedBudget = $id;
-        $this->reset('scope', 'line');
+        $this->reset('scope', 'line', 'transfer');
         $this->cancelEdit();
         $this->resetValidation();
     }
@@ -129,6 +133,36 @@ class FinanceBudgets extends Page
         $this->reset('line');
         $this->resetValidation();
         Notification::make()->title(__('The department\'s allocation is stored.'))->success()->send();
+    }
+
+    public function deleteScope(int $scopeId, int $version): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $scope = FinanceBudgetScope::where('budget_id', $this->selectedBudget)->findOrFail($scopeId);
+        app(BudgetMasters::class)->deleteScope(auth()->user(), $scope->id, $version);
+        $this->cancelEdit();
+        $this->resetValidation();
+        Notification::make()->title(__('HO or project allocation deleted.'))->success()->send();
+    }
+
+    public function deleteLine(int $lineId, int $version): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $line = FinanceBudgetLine::whereHas('scope', fn ($query) => $query->where('budget_id', $this->selectedBudget))->findOrFail($lineId);
+        app(BudgetMasters::class)->deleteLine(auth()->user(), $line->id, $version);
+        $this->cancelEdit();
+        $this->resetValidation();
+        Notification::make()->title(__('Department allocation deleted.'))->success()->send();
+    }
+
+    public function transferLine(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        app(BudgetMasters::class)->transferLine(auth()->user(), $this->selectedBudget, $this->transfer);
+        $this->reset('transfer');
+        $this->cancelEdit();
+        $this->resetValidation();
+        Notification::make()->title(__('Budget reallocated.'))->success()->send();
     }
 
     public function exportBudget()

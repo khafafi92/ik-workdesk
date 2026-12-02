@@ -20,12 +20,14 @@ class Employee extends Model
         'position',
         'position_level',
         'supervisor_employee_id',
+        'work_shift_id',
         'is_active',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
         'supervisor_employee_id' => 'integer',
+        'work_shift_id' => 'integer',
     ];
 
     protected static function booted(): void
@@ -71,5 +73,35 @@ class Employee extends Model
     public function requestedTickets(): HasMany
     {
         return $this->hasMany(Ticket::class);
+    }
+
+    public function workShift(): BelongsTo
+    {
+        return $this->belongsTo(WorkShift::class);
+    }
+
+    public function attendanceLocations(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            AttendanceLocation::class,
+            'employee_attendance_location',
+            'employee_id',
+            'attendance_location_id',
+        )->withTimestamps();
+    }
+
+    public function attendanceLogs(): HasMany
+    {
+        return $this->hasMany(AttendanceLog::class);
+    }
+
+    public function leaveBalances(): HasMany
+    {
+        return $this->hasMany(EmployeeLeaveBalance::class);
+    }
+
+    public function leaveRequests(): HasMany
+    {
+        return $this->hasMany(LeaveRequest::class);
     }
 }

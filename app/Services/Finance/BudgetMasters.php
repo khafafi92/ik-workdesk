@@ -12,6 +12,7 @@ use App\Services\Scm\Access;
 use App\Services\Scm\Decimal;
 use App\Services\Scm\Workflow;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -48,19 +49,32 @@ class BudgetMasters
     public function createScope(User $actor, int $budgetId, array $input): FinanceBudgetScope
     {
         $this->allowed($actor);
-        $data = Validator::make($input, ['need_type' => ['required', Rule::in(['HO', 'PROJECT'])],
-            'project_numbering_id' => 'nullable|integer|exists:scm_project_numbering,id', 'amount' => 'required'])->validate();
+        $data = Validator::make($input, [
+            'need_type' => ['required', Rule::in(['HO', 'PROJECT'])],
+            'project_numbering_id' => 'nullable|integer|exists:scm_project_numbering,id',
+            'is_multi_year' => 'sometimes|boolean',
+            'end_year' => 'nullable|integer|between:2000,2100',
+            'amount' => 'required',
+        ])->validate();
         $projectId = ($data['project_numbering_id'] ?? null) ?: null;
         if (($data['need_type'] === 'HO' && $projectId) || ($data['need_type'] === 'PROJECT' && (! $projectId || ! ProjectNumbering::whereKey($projectId)->where('is_active', true)->exists()))) {
             throw ValidationException::withMessages(['project_numbering_id' => 'Select active project for Project budget; empty it for HO.']);
+        }
+        $isMultiYear = $data['need_type'] === 'PROJECT' && (bool) ($data['is_multi_year'] ?? false);
+        $endYear = $isMultiYear && filled($data['end_year'] ?? null) ? (int) $data['end_year'] : null;
+        if (! $isMultiYear && filled($data['end_year'] ?? null)) {
+            throw ValidationException::withMessages(['end_year' => 'End year applies only to multi-year project budgets.']);
         }
         $amount = Decimal::parse($data['amount']);
         if ($amount <= 0) {
             throw ValidationException::withMessages(['amount' => 'Allocation must be more than zero.']);
         }
 
-        return DB::transaction(function () use ($actor, $budgetId, $data, $projectId, $amount): FinanceBudgetScope {
+        return DB::transaction(function () use ($actor, $budgetId, $data, $projectId, $isMultiYear, $endYear, $amount): FinanceBudgetScope {
             $budget = FinanceBudget::lockForUpdate()->findOrFail($budgetId);
+            if ($endYear !== null && $endYear < $budget->year) {
+                throw ValidationException::withMessages(['end_year' => 'End year must be greater than or equal to the budget year.']);
+            }
             $key = $projectId ? 'PROJECT:'.$projectId : 'HO';
             if ($budget->scopes()->where('scope_key', $key)->exists()) {
                 throw ValidationException::withMessages(['need_type' => 'This HO allocation or project already exists.']);
@@ -68,7 +82,17 @@ class BudgetMasters
             if ($budget->scopes()->sum('amount_minor') + $amount > $budget->amount_minor) {
                 throw ValidationException::withMessages(['amount' => 'Head office and project allocations exceed the main budget.']);
             }
-            $scope = $budget->scopes()->create(['need_type' => $data['need_type'], 'project_numbering_id' => $projectId, 'scope_key' => $key, 'amount_minor' => $amount, 'version' => 1]);
+            $extra = Schema::hasColumn('finance_budget_scopes', 'is_multi_year')
+                ? ['is_multi_year' => $isMultiYear, 'end_year' => $endYear]
+                : [];
+            $scope = $budget->scopes()->create([
+                'need_type' => $data['need_type'],
+                'project_numbering_id' => $projectId,
+                'scope_key' => $key,
+                'amount_minor' => $amount,
+                'version' => 1,
+                ...$extra,
+            ]);
             app(Workflow::class)->audit($actor, $scope, 'alokasi_anggaran_ho_project', ['budget_id' => $budget->id, 'after' => $scope->getAttributes()]);
 
             return $scope;
@@ -149,6 +173,115 @@ class BudgetMasters
             }
             $record->save();
             app(Workflow::class)->audit($actor, $record, 'ubah_anggaran', ['before' => $before, 'after' => $record->getAttributes()]);
+        }, 3);
+    }
+
+    public function deleteScope(User $actor, int $scopeId, int $version): void
+    {
+        $this->allowed($actor);
+        DB::transaction(function () use ($actor, $scopeId, $version): void {
+            $scope = FinanceBudgetScope::lockForUpdate()->findOrFail($scopeId);
+            if ($scope->version !== $version) {
+                throw ValidationException::withMessages(['scope' => 'Budget changed. Reopen data before saving.']);
+            }
+            if ($scope->lines()->exists()) {
+                throw ValidationException::withMessages(['scope' => 'Remove department allocations in this scope before deleting it.']);
+            }
+            $before = $scope->getAttributes();
+            app(Workflow::class)->audit($actor, $scope, 'hapus_alokasi_ho_project', ['before' => $before]);
+            $scope->delete();
+        }, 3);
+    }
+
+    public function deleteLine(User $actor, int $lineId, int $version): void
+    {
+        $this->allowed($actor);
+        DB::transaction(function () use ($actor, $lineId, $version): void {
+            $line = FinanceBudgetLine::lockForUpdate()->findOrFail($lineId);
+            if ($line->version !== $version) {
+                throw ValidationException::withMessages(['line' => 'Budget changed. Reopen data before saving.']);
+            }
+            if ($line->procurementRequests()->exists() || $line->travelDocuments()->exists()) {
+                throw ValidationException::withMessages(['line' => 'This department allocation is already used by a PR/SR or SPD and cannot be deleted.']);
+            }
+            $before = $line->getAttributes();
+            app(Workflow::class)->audit($actor, $line, 'hapus_alokasi_departemen', ['before' => $before]);
+            $line->delete();
+        }, 3);
+    }
+
+    public function transferLine(User $actor, int $budgetId, array $input): void
+    {
+        $this->allowed($actor);
+        $data = Validator::make($input, [
+            'source_line_id' => 'required|integer|exists:finance_budget_lines,id',
+            'target_line_id' => 'required|integer|different:source_line_id|exists:finance_budget_lines,id',
+            'amount' => 'required',
+        ])->validate();
+        $amount = Decimal::parse($data['amount']);
+        if ($amount <= 0) {
+            throw ValidationException::withMessages(['amount' => 'Transfer amount must be more than zero.']);
+        }
+
+        DB::transaction(function () use ($actor, $budgetId, $data, $amount): void {
+            $budget = FinanceBudget::lockForUpdate()->findOrFail($budgetId);
+            $sourceId = (int) $data['source_line_id'];
+            $targetId = (int) $data['target_line_id'];
+            $orderedLineIds = $sourceId < $targetId ? [$sourceId, $targetId] : [$targetId, $sourceId];
+            $lockedLines = FinanceBudgetLine::with('scope')->whereIn('id', $orderedLineIds)
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+            $source = $lockedLines->get($sourceId);
+            $target = $lockedLines->get($targetId);
+            if (! $source || ! $target || $source->scope->budget_id !== $budget->id || $target->scope->budget_id !== $budget->id) {
+                throw ValidationException::withMessages(['source_line_id' => 'Source and target allocations must belong to the selected budget.']);
+            }
+
+            $available = app(BudgetLedger::class)->lineSummary($source)['available_minor'];
+            if ($amount > $available || $source->amount_minor - $amount < 0) {
+                throw ValidationException::withMessages(['amount' => 'Transfer amount exceeds the available balance of the source allocation.']);
+            }
+
+            $crossScope = $source->scope_id !== $target->scope_id;
+            if ($crossScope) {
+                $orderedScopeIds = $source->scope_id < $target->scope_id
+                    ? [$source->scope_id, $target->scope_id]
+                    : [$target->scope_id, $source->scope_id];
+                $lockedScopes = FinanceBudgetScope::whereIn('id', $orderedScopeIds)
+                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                $sourceScope = $lockedScopes->get($source->scope_id);
+                $targetScope = $lockedScopes->get($target->scope_id);
+
+                $sourceScope->amount_minor -= $amount;
+                $sourceScope->version++;
+                $sourceScope->save();
+
+                $targetScope->amount_minor += $amount;
+                $targetScope->version++;
+                $targetScope->save();
+            }
+
+            $sourceBefore = $source->amount_minor;
+            $targetBefore = $target->amount_minor;
+            $source->amount_minor -= $amount;
+            $source->version++;
+            $source->save();
+
+            $target->amount_minor += $amount;
+            $target->version++;
+            $target->save();
+
+            app(Workflow::class)->audit($actor, $budget, 'realokasi_anggaran', [
+                'budget_id' => $budget->id,
+                'source_line_id' => $source->id,
+                'target_line_id' => $target->id,
+                'amount_minor' => $amount,
+                'cross_scope' => $crossScope,
+                'source_before_minor' => $sourceBefore,
+                'source_after_minor' => $source->amount_minor,
+                'target_before_minor' => $targetBefore,
+                'target_after_minor' => $target->amount_minor,
+            ]);
         }, 3);
     }
 }

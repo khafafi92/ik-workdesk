@@ -7,12 +7,15 @@ use Filament\Facades\Filament;
 use Filament\Pages\Page as FilamentPage;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Support\Contracts\HasLabel;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use UnitEnum;
 
 class ModuleAccessService
 {
     private const SETTINGS_GROUP = 'Pengaturan Sistem';
+
+    private const CACHE_KEY = 'workdesk.module_availability_map';
 
     private ?array $availabilityByKey = null;
 
@@ -49,12 +52,22 @@ class ModuleAccessService
 
     public function isEnabled(string $label): bool
     {
-        $this->availabilityByKey ??= ModuleAvailability::query()
-            ->pluck('is_enabled', 'module_key')
-            ->map(fn ($enabled): bool => (bool) $enabled)
-            ->all();
+        $this->availabilityByKey ??= Cache::remember(
+            self::CACHE_KEY,
+            now()->addMinutes(5),
+            fn (): array => ModuleAvailability::query()
+                ->pluck('is_enabled', 'module_key')
+                ->map(fn ($enabled): bool => (bool) $enabled)
+                ->all(),
+        );
 
         return $this->availabilityByKey[$this->keyForLabel($label)] ?? true;
+    }
+
+    public function clearCache(): void
+    {
+        $this->availabilityByKey = null;
+        Cache::forget(self::CACHE_KEY);
     }
 
     public function keyForLabel(string $label): string

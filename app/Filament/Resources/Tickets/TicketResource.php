@@ -353,23 +353,25 @@ class TicketResource extends Resource
             return null;
         }
 
-        $query = Ticket::query()->where('status', 'open');
+        return \App\Support\BadgeCache::remember('tickets', (int) $user->id, static function () use ($user): ?string {
+            $query = Ticket::query()->where('status', 'open');
 
-        if ($user->is_admin === true || $user->hasRole('system-admin')) {
-            $count = $query->count();
-        } else {
-            $departmentIds = $user->accessibleDepartmentIds();
+            if ($user->is_admin === true || $user->hasRole('system-admin')) {
+                $count = $query->count();
+            } else {
+                $departmentIds = $user->accessibleDepartmentIds();
 
-            if (empty($departmentIds)) {
-                return null;
+                if (empty($departmentIds)) {
+                    return null;
+                }
+
+                $count = $query
+                    ->whereIn('handler_department_id', $departmentIds)
+                    ->count();
             }
 
-            $count = $query
-                ->whereIn('handler_department_id', $departmentIds)
-                ->count();
-        }
-
-        return $count > 0 ? (string) $count : null;
+            return $count > 0 ? (string) $count : null;
+        });
     }
 
     public static function getNavigationBadgeColor(): ?string

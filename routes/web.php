@@ -142,6 +142,7 @@ Route::middleware('auth')->prefix('scm')->name('scm.')->group(function (): void 
     Route::get('/cbe-persetujuan/{cbeApproval}/ttd', [ScmDocumentController::class, 'cbeSignature'])->name('signature-cbe');
     Route::get('/cbe/{cbe}/penawaran-terpilih', [ScmDocumentController::class, 'selectedQuotation'])->name('selected-quotation');
     Route::get('/purchase-order/{purchaseOrder}/cetak', [ScmDocumentController::class, 'purchaseOrder'])->name('purchase-order-print');
+    Route::get('/purchase-order/{purchaseOrder}/dokumen-ttd', [ScmDocumentController::class, 'signedPurchaseOrder'])->name('purchase-order-signed');
 });
 
 Route::get('/finance/pembayaran/file/{file}', FinancePaymentFileController::class)->middleware('auth')->name('finance.payment-file');

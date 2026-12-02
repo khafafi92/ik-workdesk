@@ -83,7 +83,7 @@
                         $progress = $total > 0 ? min(100, max(0, (int) round($paid / $total * 100))) : 0;
                         $vendor = $row->cbe?->selectedVendor;
                     @endphp
-                    <tr wire:key="finance-order-{{ $row->id }}"><td data-label="PO / PR"><strong>{{ $row->number }}</strong><span class="finance-overview-meta">{{ $row->request->number }}</span>@if($row->status === 'cancelled')<span class="finance-overview-meta">{{ __('PO canceled') }}</span>@endif</td>
+                    <tr wire:key="finance-order-{{ $row->id }}"><td data-label="PO / PR"><strong>{{ $row->number }}</strong><span class="finance-overview-meta">{{ $row->request->number }}</span><span class="finance-overview-meta">{{ $row->isSigned() ? 'Sudah TTD basah' : 'Menunggu TTD basah' }}</span>@if($row->status === 'cancelled')<span class="finance-overview-meta">{{ __('PO canceled') }}</span>@endif</td>
                         <td data-label="Vendor"><strong>{{ $row->snapshot['vendor']['name'] ?? '-' }}</strong><span class="finance-overview-meta">{{ $vendor?->bank_name ?: __('Bank is not set') }}</span></td>
                         <td data-label="Receipts & installments">{{ $row->receipts_exists || $row->service_receipts_exists ? __('Receipt recorded') : __('No receipts yet') }}<span class="finance-overview-meta">{{ $row->payments_count }} {{ __($row->payments_count == 1 ? 'installment recorded' : 'installments recorded') }}</span></td>
                         <td data-label="Grand Total"><strong>{{ \App\Services\Scm\Decimal::money($total, $currency) }}</strong></td>
@@ -107,7 +107,7 @@
         <section class="finance-detail-header"><header class="finance-detail-heading"><div><h2>{{ $order->number }}</h2>
             <p>{{ $order->snapshot['vendor']['name'] ?? '-' }} · {{ $order->request->number }}</p>
             <p>{{ __('PO payment requirements:') }} {{ $order->payment_terms }}</p></div>
-            <div class="finance-detail-links"><a href="{{ route('scm.purchase-order-print', $order) }}" target="_blank" rel="noopener">{{ __('View Purchase Order') }}</a><button type="button" wire:click="closeOrder">{{ __('Return to PO list') }}</button></div></header>
+            <div class="finance-detail-links"><a href="{{ route('scm.request-print', $order->request) }}" target="_blank" rel="noopener">Lihat {{ $order->request->kind }} ({{ $order->request->number }})</a>@if($order->cbe)<a href="{{ route('scm.print', $order->cbe) }}" target="_blank" rel="noopener">Lihat CBE ({{ $order->cbe->number }})</a>@endif<a href="{{ route('scm.purchase-order-print', $order) }}" target="_blank" rel="noopener">{{ __('View Purchase Order') }}</a>@if($order->isSigned())<a href="{{ route('scm.purchase-order-signed', $order) }}">Unduh PO TTD Basah</a>@endif<button type="button" wire:click="closeOrder">{{ __('Return to PO list') }}</button></div></header>
             <dl class="finance-detail-summary"><div><dt>Grand Total PO</dt><dd>{{ \App\Services\Scm\Decimal::money($total, $currency) }}</dd></div>
                 <div><dt>{{ __('It\'s paid for') }}</dt><dd>{{ \App\Services\Scm\Decimal::money($paidTotal, $currency) }}</dd></div>
                 <div><dt>{{ __('Unpaid installments') }}</dt><dd>{{ \App\Services\Scm\Decimal::money($plannedTotal, $currency) }}</dd></div>
@@ -142,7 +142,7 @@
         @if ($order->request->kind === 'SR')
             <livewire:scm-service-receipts :order-id="$order->id" :read-only="true" :key="'finance-service-receipts-'.$order->id" />
         @else
-        <section class="finance-detail-block"><h3>{{ __('Involuntary acceptance') }}</h3><div class="finance-receipt-list">
+        <section class="finance-detail-block"><h3>{{ __('Related goods receipts') }}</h3><div class="finance-receipt-list">
             @forelse($receipts as $receipt)<div><p>{{ $receipt->received_on->format('d/m/Y') }} · {{ $receipt->reference }}</p>
                 @foreach($receipt->movements as $movement)<p>{{ $movement->balance?->item?->name ?? __('Item') }}: {{ \App\Services\Scm\Decimal::quantityInput((int) $movement->quantity_milli) }} {{ $movement->balance?->item?->unit }}</p>@endforeach</div>
             @empty<p>{{ __('No receipts have been recorded for this PO.') }}</p>@endforelse
@@ -157,7 +157,7 @@
                     <td data-label="Status">{{ ['planned' => 'Unpaid', 'paid' => 'Paid', 'cancelled' => 'Cancelled'][$payment->status] ?? $payment->status }}@if($payment->paid_on)<br>{{ $payment->paid_on->format('d/m/Y') }}<br>{{ $payment->payment_reference }}
                         <br>{{ __('Account on record:') }} {{ $payment->vendor_bank_snapshot['bank_name'] ?? __('Unrecorded') }} · {{ $payment->vendor_bank_snapshot['bank_account_number'] ?? __('Unrecorded') }} · {{ $payment->vendor_bank_snapshot['bank_account_name'] ?? __('Unrecorded') }}@endif</td>
                     <td data-label="Documents">@forelse($payment->files as $file)<a href="{{ route('finance.payment-file', $file) }}">{{ $file->type === 'invoice' ? 'Invoice' : __('Proof of payment') }}: {{ $file->original_name }}</a><br>@empty Belum ada dokumen @endforelse</td>
-                    <td data-label="Actions"><div class="finance-table-actions">@if($order->status !== 'cancelled' && $payment->status === 'planned')<button type="button" wire:click="preparePaid({{ $payment->id }})">{{ __('Process installment') }} {{ $loop->iteration }}</button>@endif
+                    <td data-label="Actions"><div class="finance-table-actions">@if($order->status !== 'cancelled' && $order->isSigned() && $payment->status === 'planned')<button type="button" wire:click="preparePaid({{ $payment->id }})">{{ __('Process installment') }} {{ $loop->iteration }}</button>@endif
                         @if($order->status !== 'cancelled' && $payment->status !== 'cancelled' && ! $payment->files->contains('type', 'invoice'))<button type="button" wire:click="prepareInvoice({{ $payment->id }})">{{ __('Add invoice') }}</button>@endif</div></td></tr>
                 @empty<tr><td class="finance-empty" colspan="6">{{ __('No payments yet. Add them to the PO\'s condition.') }}</td></tr>@endforelse
             </tbody></table></div>
@@ -185,7 +185,9 @@
                 </div><div class="scm-actions"><x-filament::button type="submit" wire:loading.attr="disabled">{{ __('Save invoice') }}</x-filament::button></div></fieldset></form>
             @endif
         </section>
-        @if($order->status !== 'cancelled')
+        @if($order->status !== 'cancelled' && ! $order->isSigned())
+        <section class="finance-sheet"><p role="status">PO ini belum memiliki scan tanda tangan basah dari modul Pengadaan. Finance dapat menjadwalkan dan mencatat pembayaran setelah scan PO bertanda tangan basah diunggah.</p></section>
+        @elseif($order->status !== 'cancelled')
         <section class="finance-sheet"><h2>{{ __('Add installment') }}</h2>
             <p class="finance-sheet-intro">{{ __('Enter the agreed amount. Installments cannot exceed the PO total.') }}</p>
             <form wire:submit="savePlan"><fieldset wire:loading.attr="disabled"><legend>{{ __('Payment plans') }}</legend><div class="finance-plan-grid">

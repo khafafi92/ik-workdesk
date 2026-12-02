@@ -52,59 +52,89 @@
 
 @endphp
 
-<div class="ik-workspace-panel-header" x-show="$store.sidebar.isOpen" x-cloak>
-    <div class="ik-workspace-panel-eyebrow">{{ __('Workspace') }}</div>
-    <div class="ik-workspace-switcher-pill">
-        <span class="ik-workspace-badge" aria-hidden="true">I9</span>
-        <span class="ik-workspace-switcher-name">{{ __('Main workspace') }}</span>
-    </div>
-</div>
+<script data-navigate-once>
+    window.ikWorkspaceRailGroup = window.ikWorkspaceRailGroup || function (id) {
+        return {
+            open: false,
+            pinned: false,
+            suppressHover: false,
+            timer: null,
+            hoverTimer: null,
+            left: -9999,
+            top: -9999,
+            id,
+            scheduleHoverShow() {
+                clearTimeout(this.timer)
+                clearTimeout(this.hoverTimer)
+                if (this.suppressHover || this.open) return
+                this.hoverTimer = setTimeout(() => { this.show(true) }, 55)
+            },
+            show(byHover = false) {
+                clearTimeout(this.timer)
+                clearTimeout(this.hoverTimer)
+                if (byHover && this.suppressHover) return
+                if (this.open) return
+                const trigger = this.$refs.trigger.getBoundingClientRect()
+                this.left = Math.max(12, Math.min(trigger.right + 12, window.innerWidth - 300))
+                this.top = Math.max(12, Math.min(trigger.top, window.innerHeight - 160))
+                window.dispatchEvent(new CustomEvent('ik-sidebar-group-open', { detail: this.id }))
+                this.pinned = ! byHover
+                this.open = true
+                this.$nextTick(() => { if (this.open) this.position() })
+            },
+            activate(byKeyboard) {
+                this.cancelClose()
+                if (this.open && this.pinned) {
+                    this.open = false
+                    return
+                }
+                this.show()
+                this.pinned = true
+                if (byKeyboard) this.$nextTick(() => this.$refs.panel.querySelector('a[href]')?.focus())
+            },
+            handleScroll(target) {
+                clearTimeout(this.hoverTimer)
+                if (! this.open || this.$refs.panel.contains(target)) return
+                if (! this.pinned) {
+                    this.open = false
+                    return
+                }
+                const trigger = this.$refs.trigger.getBoundingClientRect()
+                if (trigger.top < 56 || trigger.top > window.innerHeight - 24) {
+                    this.open = false
+                    return
+                }
+                this.position()
+            },
+            position() {
+                const trigger = this.$refs.trigger.getBoundingClientRect()
+                const panel = this.$refs.panel
+                const width = panel.offsetWidth
+                this.left = Math.max(12, Math.min(trigger.right + 12, window.innerWidth - width - 12))
+                this.top = Math.max(12, Math.min(trigger.top, window.innerHeight - panel.offsetHeight - 12))
+            },
+            closeSoon() {
+                clearTimeout(this.hoverTimer)
+                if (! this.pinned) this.timer = setTimeout(() => { this.open = false }, 250)
+            },
+            cancelClose() {
+                clearTimeout(this.timer)
+                clearTimeout(this.hoverTimer)
+            },
+        }
+    }
+</script>
 
 <nav class="ik-workspace-rail" aria-label="{{ __('Workspace modules') }}">
     @foreach ($railItems as $railItem)
         <div
             class="ik-workspace-rail-entry"
-            x-data="{
-                open: false,
-                pinned: false,
-                suppressHover: false,
-                timer: null,
-                left: 0,
-                top: 0,
-                show(byHover = false) {
-                    clearTimeout(this.timer)
-                    if (byHover && this.suppressHover) return
-                    if (this.open) return
-                    window.dispatchEvent(new CustomEvent('ik-sidebar-group-open', { detail: @js($railItem['id']) }))
-                    this.pinned = ! byHover
-                    this.open = true
-                    this.$nextTick(() => { if (this.open) this.position() })
-                },
-                activate(byKeyboard) {
-                    this.cancelClose()
-                    if (this.open && this.pinned) {
-                        this.open = false
-                        return
-                    }
-                    this.show()
-                    this.pinned = true
-                    if (byKeyboard) this.$nextTick(() => this.$refs.panel.querySelector('a[href]')?.focus())
-                },
-                position() {
-                    const trigger = this.$refs.trigger.getBoundingClientRect()
-                    const panel = this.$refs.panel
-                    const width = panel.offsetWidth
-                    this.left = Math.max(12, Math.min(trigger.right + 12, window.innerWidth - width - 12))
-                    this.top = Math.max(12, Math.min(trigger.top, window.innerHeight - panel.offsetHeight - 12))
-                },
-                closeSoon() { if (! this.pinned) this.timer = setTimeout(() => { this.open = false }, 250) },
-                cancelClose() { clearTimeout(this.timer) },
-            }"
+            x-data="ikWorkspaceRailGroup(@js($railItem['id']))"
             x-on:ik-sidebar-group-open.window="if ($event.detail !== @js($railItem['id'])) open = false"
             x-on:resize.window="if (open) position()"
-            x-on:scroll.window.capture="if (open && ! $refs.panel.contains($event.target)) position()"
+            x-on:scroll.window.capture="handleScroll($event.target)"
             x-on:keydown.escape.window="if (open) { $event.ikSidebarFlyoutHandled = true; suppressHover = $el.matches(':hover'); open = false; $nextTick(() => $refs.trigger.focus()) }"
-            x-on:mouseenter="if (window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches) show(true)"
+            x-on:mouseenter="if (window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches) scheduleHoverShow()"
             x-on:mouseleave="suppressHover = false; if (window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches) closeSoon()"
         >
             <button
@@ -136,7 +166,9 @@
                     class="ik-sidebar-flyout ik-workspace-rail-flyout"
                     aria-label="{{ $railItem['label'] }}"
                 >
-                    <div class="ik-sidebar-flyout-title">{{ $railItem['label'] }}</div>
+                    <div class="ik-sidebar-flyout-title" x-show="! $store.sidebar.isOpen" x-cloak>
+                        {{ $railItem['label'] }}
+                    </div>
                     <ul class="ik-sidebar-flyout-list">
                         @foreach ($railItem['items'] as $item)
                             @include('filament.components.sidebar-flyout-item', [

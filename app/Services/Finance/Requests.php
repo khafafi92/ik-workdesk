@@ -50,10 +50,22 @@ class Requests
 
     public static function canOpen(?User $user, string $kind, ?string $company = null): bool
     {
-        return self::canCreate($user, $kind, $company) || ($user?->isActiveForAccess() && app(ModuleAccessService::class)->isEnabled('Finance')
-            && FinanceRequestApproval::where('user_id', $user->id)
+        if (self::canCreate($user, $kind, $company)) {
+            return true;
+        }
+
+        if (! $user?->isActiveForAccess() || ! app(ModuleAccessService::class)->isEnabled('Finance')) {
+            return false;
+        }
+
+        $companyKey = $company ?? 'all';
+
+        return \App\Support\RequestMemo::remember(
+            "finance.can_open.{$user->id}.{$kind}.{$companyKey}",
+            static fn (): bool => FinanceRequestApproval::where('user_id', $user->id)
                 ->whereIn('finance_request_id', FinanceRequest::where('kind', $kind)
-                    ->when($company, fn (Builder $query) => $query->where('company', $company))->select('id'))->exists());
+                    ->when($company, fn (Builder $query) => $query->where('company', $company))->select('id'))->exists(),
+        );
     }
 
     public function requesterOptions(): Builder

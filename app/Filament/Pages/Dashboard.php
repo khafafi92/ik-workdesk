@@ -307,7 +307,7 @@ class Dashboard extends BaseDashboard
             $options['scm'] = 'PR/SR';
         }
 
-        if (TravelSpd::canAccess() && Schema::hasTable('travel_documents')) {
+        if (TravelSpd::canAccess() && \App\Support\RequestMemo::hasTable('travel_documents')) {
             $options['spd'] = 'SPD';
         }
 

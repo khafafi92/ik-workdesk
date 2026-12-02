@@ -74,7 +74,7 @@ class FinanceRequests extends Page
     public static function canAccess(): bool
     {
         $actor = auth()->user();
-        if (! Schema::hasTable('finance_requests') || ! $actor?->isActiveForAccess() || ! app(ModuleAccessService::class)->isEnabled('Finance')) {
+        if (! \App\Support\RequestMemo::hasTable('finance_requests') || ! $actor?->isActiveForAccess() || ! app(ModuleAccessService::class)->isEnabled('Finance')) {
             return false;
         }
         if (Requests::canOpen($actor, static::$kind, static::$company)) {

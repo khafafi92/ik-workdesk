@@ -18,15 +18,27 @@ class BudgetLedger
             return collect();
         }
 
+        $year = (int) substr($date, 0, 4);
+        $hasMultiYear = Schema::hasColumn('finance_budget_scopes', 'is_multi_year');
+
         return FinanceBudgetLine::query()->with(['scope.budget', 'scope.project', 'department', 'account'])
             ->where('department_id', $departmentId)
-            ->whereHas('scope', function ($scope) use ($company, $date, $needType, $projectNumberingId): void {
+            ->whereHas('scope', function ($scope) use ($company, $year, $needType, $projectNumberingId, $hasMultiYear): void {
                 $scope->where('need_type', $needType)
-                    ->whereHas('budget', fn ($budget) => $budget->where('company', $company)
-                        ->where('year', (int) substr($date, 0, 4)))
                     ->when($needType === 'PROJECT', fn ($project) => $project->where('project_numbering_id', $projectNumberingId))
-                    ->when($needType === 'HO', fn ($ho) => $ho->whereNull('project_numbering_id'));
-            })->orderBy('account_id')->get();
+                    ->when($needType === 'HO', fn ($ho) => $ho->whereNull('project_numbering_id'))
+                    ->where(function ($scopeMatch) use ($company, $year, $needType, $hasMultiYear): void {
+                        $scopeMatch->whereHas('budget', fn ($budget) => $budget->where('company', $company)->where('year', $year));
+
+                        if ($needType === 'PROJECT' && $hasMultiYear) {
+                            $scopeMatch->orWhere(function ($multi) use ($company, $year): void {
+                                $multi->where('is_multi_year', true)
+                                    ->where(fn ($end) => $end->whereNull('end_year')->orWhere('end_year', '>=', $year))
+                                    ->whereHas('budget', fn ($budget) => $budget->where('company', $company)->where('year', '<=', $year));
+                            });
+                        }
+                    });
+            })->orderBy('account_id')->orderByDesc('id')->get();
     }
 
     public function resolveLine(?int $lineId, string $company, string $date, int $departmentId, string $needType, ?int $projectNumberingId): ?FinanceBudgetLine
@@ -110,7 +122,7 @@ class BudgetLedger
         });
     }
 
-    private function lineEntries(FinanceBudgetLine $line): Collection
+    public function lineEntries(FinanceBudgetLine $line): Collection
     {
         $orders = Schema::hasTable('scm_purchase_orders') && Schema::hasColumn('scm_purchase_orders', 'status')
             && Schema::hasColumn('scm_requests', 'finance_budget_line_id')

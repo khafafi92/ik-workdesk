@@ -280,7 +280,8 @@ class FinancePayments extends Page
         try {
             $schemaMissing = ! Schema::hasTable('finance_po_payments') || ! Schema::hasTable('finance_po_payment_files')
                 || ! Schema::hasTable('finance_po_payment_events') || ! Schema::hasColumn('scm_purchase_orders', 'status')
-                || ! Schema::hasColumn('scm_purchase_orders', 'cancelled_by') || ! Schema::hasColumn('finance_po_payments', 'vendor_bank_snapshot');
+                || ! Schema::hasColumn('scm_purchase_orders', 'cancelled_by') || ! Schema::hasColumn('scm_purchase_orders', 'signed_path')
+                || ! Schema::hasColumn('finance_po_payments', 'vendor_bank_snapshot');
             if ($schemaMissing) {
                 $orders = new LengthAwarePaginator([], 0, 15);
             } else {

@@ -100,6 +100,8 @@ class ModuleAccessSettingsPage extends Page
             }
         });
 
+        app(ModuleAccessService::class)->clearCache();
+
         $this->form->fill(['modules' => $states]);
 
         Notification::make()

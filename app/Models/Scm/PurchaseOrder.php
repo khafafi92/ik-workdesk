@@ -4,6 +4,8 @@ namespace App\Models\Scm;
 
 use App\Models\FinancePoPayment;
 use App\Models\InventoryReceipt;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PurchaseOrder extends Record
@@ -12,7 +14,17 @@ class PurchaseOrder extends Record
 
     protected function casts(): array
     {
-        return ['issued_at' => 'date', 'cancelled_at' => 'datetime', 'snapshot' => 'array'];
+        return ['issued_at' => 'date', 'cancelled_at' => 'datetime', 'signed_at' => 'datetime', 'snapshot' => 'array'];
+    }
+
+    public function isSigned(): bool
+    {
+        return filled($this->signed_path) && $this->signed_at !== null;
+    }
+
+    public function signedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'signed_by');
     }
 
     public function request()

@@ -28,7 +28,7 @@ export default defineConfig({
         tailwindcss(),
         pdfPrintAssets,
         laravel({
-            input: ['resources/css/app.css', 'resources/css/scm.css', 'resources/css/scm-cbe.css', 'resources/css/vendor-portal.css', 'resources/js/app.js', 'resources/js/global-chat.js', 'resources/js/vendor-portal.js', 'resources/js/document-print.js'],
+            input: ['resources/css/app.css', 'resources/css/panel-bundle.css', 'resources/css/scm.css', 'resources/css/scm-cbe.css', 'resources/css/vendor-portal.css', 'resources/js/app.js', 'resources/js/global-chat.js', 'resources/js/vendor-portal.js', 'resources/js/document-print.js'],
             refresh: false,
         }),
     ],

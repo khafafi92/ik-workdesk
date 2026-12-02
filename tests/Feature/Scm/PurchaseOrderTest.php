@@ -16,8 +16,10 @@ use App\Services\Scm\PurchaseOrders;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -304,5 +306,39 @@ class PurchaseOrderTest extends TestCase
         $this->scm->directPermissions()->attach(Permission::where('code', 'scm.configure')->sole()->id);
         Livewire::actingAs($this->scm->fresh())->test(ScmProcurement::class)->call('switchSection', 'settings')
             ->set('approvalDocument', 'PO')->assertSee('Master Approval PO belum dipasang atau diperbarui di database.');
+    }
+
+    public function test_processor_can_upload_signed_po_which_locks_draft_and_allows_download(): void
+    {
+        Storage::fake('scm');
+        $this->approve();
+        $updated = app(PurchaseOrders::class)->save($this->scm, $this->request->id, $this->request->version, $this->form());
+        $pdf = UploadedFile::fake()->createWithContent('po-signed.pdf', "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n");
+
+        Livewire::actingAs($this->scm)->test(ScmProcurement::class)
+            ->call('open', $updated->id)->call('showTab', 'po')
+            ->assertSee('Menunggu unggah scan PO bertanda tangan basah')
+            ->set('signedPoFile', $pdf)
+            ->call('uploadSignedPurchaseOrder')
+            ->assertHasNoErrors()
+            ->assertSee('Unduh scan PO bertanda tangan (po-signed.pdf)')
+            ->assertDontSee('Simpan draft PO');
+
+        $order = $updated->purchaseOrder->fresh();
+        $this->assertTrue($order->isSigned());
+        $this->assertSame('po-signed.pdf', $order->signed_name);
+        Storage::disk('scm')->assertExists($order->signed_path);
+        $this->assertDatabaseHas('scm_audits', ['request_id' => $this->request->id, 'action' => 'unggah_po_ttd']);
+
+        try {
+            app(PurchaseOrders::class)->save($this->scm, $updated->id, $updated->fresh()->version, $this->form('PO/TEST/999'));
+            $this->fail('PO yang sudah ditandatangani basah tidak boleh diubah.');
+        } catch (ValidationException $error) {
+            $this->assertStringContainsString('tanda tangan basahnya', $error->getMessage());
+        }
+
+        $url = route('scm.purchase-order-signed', $order);
+        $this->actingAs($this->scm)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->actingAs($this->outsider)->get($url)->assertForbidden();
     }
 }

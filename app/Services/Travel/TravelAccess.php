@@ -6,8 +6,8 @@ use App\Models\Employee;
 use App\Models\TravelDocument;
 use App\Models\User;
 use App\Services\Scm\Access;
+use App\Support\RequestMemo;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Schema;
 
 class TravelAccess
 {
@@ -41,9 +41,16 @@ class TravelAccess
 
     public static function canOpen(?User $user, string $kind): bool
     {
-        return self::canCreate($user, $kind) || self::has($user, "travel.{$kind}.view") || self::has($user, 'travel.approve')
-            || ($user && $user->isActiveForAccess() && in_array($kind, ['spd', 'lpj'], true)
-                && Schema::hasTable('travel_approvals') && self::assignedDocuments($user, $kind)->exists());
+        if (self::canCreate($user, $kind) || self::has($user, "travel.{$kind}.view") || self::has($user, 'travel.approve')) {
+            return true;
+        }
+
+        if (! $user || ! $user->isActiveForAccess() || ! in_array($kind, ['spd', 'lpj'], true)) {
+            return false;
+        }
+
+        return RequestMemo::hasTable('travel_approvals')
+            && self::assignedDocuments($user, $kind)->exists();
     }
 
     public static function query(User $user, ?string $kind = null): Builder

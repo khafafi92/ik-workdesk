@@ -96,13 +96,16 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
                 fn (): string => (
-                    file_exists(public_path('build/manifest.json'))
-                    || file_exists(public_path('hot'))
+                    config('broadcasting.default') === 'reverb'
+                    && filled(config('broadcasting.connections.reverb.key'))
+                    && (
+                        file_exists(public_path('build/manifest.json'))
+                        || file_exists(public_path('hot'))
+                    )
                 )
                     ? '<script>window.ikGlobalChatRealtime = '.
                         json_encode([
-                            'enabled' => config('broadcasting.default') === 'reverb'
-                                && filled(config('broadcasting.connections.reverb.key')),
+                            'enabled' => true,
                             'key' => config('broadcasting.connections.reverb.key'),
                             'host' => config('broadcasting.connections.reverb.options.host'),
                             'port' => config('broadcasting.connections.reverb.options.port'),
@@ -114,23 +117,29 @@ class AdminPanelProvider extends PanelProvider
             )
             ->renderHook(
                 PanelsRenderHook::STYLES_AFTER,
-                fn (): string => '<link rel="stylesheet" href="'.
-                    asset('css/filament/admin/workdesk-theme.css').
-                    '?v='.filemtime(public_path('css/filament/admin/workdesk-theme.css')).
-                    '">'.
-                    '<link rel="stylesheet" href="'.
-                    asset('css/filament/admin/workdesk-ui-polish.css').
-                    '?v='.filemtime(public_path('css/filament/admin/workdesk-ui-polish.css')).
-                    '">'.
-                    '<link rel="stylesheet" href="'.
-                    asset('css/filament/admin/global-chat.css').
-                    '?v='.filemtime(public_path('css/filament/admin/global-chat.css')).
-                    '">'.
-                    '<link rel="stylesheet" href="'.
-                    asset('css/filament/admin/it-daily-monitoring.css').
-                    '?v='.filemtime(public_path('css/filament/admin/it-daily-monitoring.css')).
-                    '">'.app(Vite::class)(['resources/css/scm.css'])->toHtml().
-                    '<link rel="stylesheet" href="'.
+                fn (): string => (
+                    (
+                        file_exists(public_path('build/manifest.json'))
+                        || file_exists(public_path('hot'))
+                    )
+                        ? app(Vite::class)(['resources/css/panel-bundle.css'])->toHtml()
+                        : '<link rel="stylesheet" href="'.
+                            asset('css/filament/admin/workdesk-theme.css').
+                            '?v='.filemtime(public_path('css/filament/admin/workdesk-theme.css')).
+                            '">'.
+                            '<link rel="stylesheet" href="'.
+                            asset('css/filament/admin/workdesk-ui-polish.css').
+                            '?v='.filemtime(public_path('css/filament/admin/workdesk-ui-polish.css')).
+                            '">'.
+                            '<link rel="stylesheet" href="'.
+                            asset('css/filament/admin/global-chat.css').
+                            '?v='.filemtime(public_path('css/filament/admin/global-chat.css')).
+                            '">'.
+                            '<link rel="stylesheet" href="'.
+                            asset('css/filament/admin/it-daily-monitoring.css').
+                            '?v='.filemtime(public_path('css/filament/admin/it-daily-monitoring.css')).
+                            '">'
+                ).'<link rel="stylesheet" href="'.
                     asset('css/workdesk-workspace.css').
                     '?v='.filemtime(public_path('css/workdesk-workspace.css')).
                     '">',

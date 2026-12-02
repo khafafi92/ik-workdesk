@@ -158,7 +158,16 @@
                 @if($canManage && $record->status === 'submitted')
                 <form wire:submit="receiveRequest" class="scm-item"><h3>Penerimaan {{ $processorLabel }}</h3><x-filament::button type="submit" wire:loading.attr="disabled">Terima oleh {{ $processorLabel }}</x-filament::button></form>
                 @endif
-                <h3>Lampiran permintaan</h3>@forelse($record->attachments as $file)<p><a href="{{ route('scm.download', $file) }}">Unduh {{ $file->original_name }}</a></p>@empty<p>Belum ada lampiran permintaan.</p>@endforelse
+                <section class="scm-doc-card" aria-label="Lampiran permintaan">
+                    <h3>Lampiran permintaan</h3>
+                    @if($record->attachments->isNotEmpty())
+                        <div class="scm-doc-links">
+                            @foreach($record->attachments as $file)<a href="{{ route('scm.download', $file) }}">Unduh {{ $file->original_name }}</a>@endforeach
+                        </div>
+                    @else
+                        <p class="scm-help">Belum ada lampiran permintaan.</p>
+                    @endif
+                </section>
                 @include('filament.pages.scm.partials.procurement-result')
                 @if ($record->kind === 'SR' && $record->purchaseOrder)
                     <livewire:scm-service-receipts :order-id="$record->purchaseOrder->id" :key="'sr-receiving-'.$record->id" />
@@ -166,7 +175,7 @@
                     <p class="scm-help">Penerimaan jasa tersedia setelah PO jasa disimpan.</p>
                 @endif
                 @if($canManage && $record->kind === 'PR' && $record->purchaseOrder)
-                    <a href="{{ \App\Filament\Pages\Inventory::getUrl(['data'=>'requests','cari'=>$record->number]) }}">Lihat penerimaan barang di Inventori</a>
+                    <div class="scm-actions"><a href="{{ \App\Filament\Pages\Inventory::getUrl(['data'=>'requests','cari'=>$record->number]) }}">Lihat penerimaan barang di Inventori</a></div>
                 @endif
             @elseif($tab === 'quotes' && $canManage)
                 <h3>Kandidat vendor</h3><p>Bandingkan penawaran dari minimal tiga vendor. Kandidat tercatat: <strong>{{ $record->candidates->count() }}</strong>.</p>

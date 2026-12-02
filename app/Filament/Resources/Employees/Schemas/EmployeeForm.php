@@ -103,6 +103,21 @@ class EmployeeForm
                 Toggle::make('is_active')
                     ->label(__('Active'))
                     ->default(true),
+
+                Select::make('work_shift_id')
+                    ->label('Shift Kerja')
+                    ->relationship('workShift', 'name')
+                    ->searchable()
+                    ->preload()
+                    ->helperText('Kosongkan untuk menggunakan shift default (08:00 - 17:00 Flexi).'),
+
+                Select::make('attendanceLocations')
+                    ->label('Lokasi Absen (Maks. 2 idealnya)')
+                    ->relationship('attendanceLocations', 'name')
+                    ->multiple()
+                    ->searchable()
+                    ->preload()
+                    ->helperText('Pilih 1–2 lokasi absen (atau Flexible Location) yang diizinkan oleh HR.'),
             ]);
     }
 }

@@ -252,12 +252,15 @@ class User extends Authenticatable implements FilamentUser
             $this->is_admin === true
             || $this->hasRole('system-admin')
         ) {
-            return Department::query()
-                ->pluck('id')
-                ->map(
-                    fn ($departmentId): int => (int) $departmentId
-                )
-                ->all();
+            return \App\Support\RequestMemo::remember(
+                'departments.all_ids',
+                static fn (): array => Department::query()
+                    ->pluck('id')
+                    ->map(
+                        fn ($departmentId): int => (int) $departmentId
+                    )
+                    ->all(),
+            );
         }
 
         /*

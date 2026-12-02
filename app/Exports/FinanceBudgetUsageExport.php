@@ -46,11 +46,11 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
         $committed = (int) $this->budgetReport->sum('committed_minor');
 
         $rows = [
-            $this->row(['USE REPORT REPORT RELIGION']),
+            $this->row(['BUDGET USAGE REPORT']),
             $this->row(['Company', $this->budget->company, null, 'Year', $this->budget->year, null, 'Currency', $this->budget->currency]),
             $this->row(['Export date', now()->format('d/m/Y H:i')]),
             $this->row(['Main budget', null, null, null, null, null, null, $this->money($this->budget->amount_minor)]),
-            $this->row(['Total alokasi HO / project', null, null, null, null, null, null, $this->money($scopeAllocation)]),
+            $this->row(['Total HO / project allocation', null, null, null, null, null, null, $this->money($scopeAllocation)]),
             $this->row(['Unallocated to HO / project', null, null, null, null, null, null, $this->money($this->budget->amount_minor - $scopeAllocation)]),
             $this->row(['Total realization', null, null, null, null, null, null, null, null, $this->money($realized)]),
             $this->row(['Total commitment', null, null, null, null, null, null, null, null, null, $this->money($committed)]),
@@ -82,7 +82,7 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
             $this->scopeRows[] = count($rows);
 
             if ($scopeReport->isEmpty()) {
-                $rows[] = $this->row(['There\'s no department allocation/CoA for this allocation.']);
+                $rows[] = $this->row(['No department / COA allocation for this scope.']);
 
                 continue;
             }
@@ -100,7 +100,7 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
                 foreach ($reportByLine->get($line->id)['entries'] as $entry) {
                     $relatedKind = $entry['kind'] === 'SPD' ? 'LPJ' : 'PO';
                     $rows[] = $this->row([
-                        $entry['purpose'] ?: 'Use details',
+                        $entry['purpose'] ?: 'Usage details',
                         strtoupper($entry['kind']).' · '.$entry['number'],
                         $entry['related_number'] ? $relatedKind.' · '.$entry['related_number'] : null,
                         $entry['date'] ? Date::dateTimeToExcel($entry['date']) : null,
@@ -117,7 +117,7 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
         }
 
         if ($this->budget->scopes->isEmpty()) {
-            $rows[] = $this->row(['No Ho/project allocation yet.']);
+            $rows[] = $this->row(['No HO / project allocation yet.']);
         }
 
         return $rows;

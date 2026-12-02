@@ -2,7 +2,7 @@
     <section class="wd-login-card" aria-labelledby="login-title">
         <div class="wd-login-card-heading">
             <span class="wd-login-card-kicker">{{ __('Welcome back') }}</span>
-            <h2 id="login-title">{{ __('Sign in to IK WorkDesk') }}</h2>
+            <h2 id="login-title">{{ __('Sign In to Internal 9') }}</h2>
             <p>{{ __('Use your company account.') }}</p>
         </div>
 

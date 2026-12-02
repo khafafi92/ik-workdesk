@@ -11,7 +11,7 @@ class FinanceBudgetScope extends Model
 
     protected function casts(): array
     {
-        return ['version' => 'integer', 'amount_minor' => 'integer'];
+        return ['version' => 'integer', 'amount_minor' => 'integer', 'is_multi_year' => 'boolean', 'end_year' => 'integer'];
     }
 
     public function budget()

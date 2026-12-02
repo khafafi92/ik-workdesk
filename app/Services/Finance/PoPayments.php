@@ -38,7 +38,7 @@ class PoPayments
 
     public function order(User $user, int $id): PurchaseOrder
     {
-        return $this->orders($user)->with(['request', 'cbe.selectedVendor'])->findOrFail($id);
+        return $this->orders($user)->with(['request', 'cbe.selectedVendor', 'signedBy'])->findOrFail($id);
     }
 
     public function plan(User $actor, int $orderId, array $input, ?UploadedFile $invoice): FinancePoPayment
@@ -80,6 +80,7 @@ class PoPayments
                 }
                 $this->reject(! $order->cbe || ! app(PurchaseOrders::class)->approved($order->cbe)
                     || ! app(PurchaseOrders::class)->legalComplete($order->request, $order->cbe), 'Complete the CBE and vendor documentation before recording an installment payment.');
+                $this->reject(! $order->isSigned(), 'Unggah scan PO bertanda tangan basah di modul Pengadaan sebelum menjadwalkan pembayaran.');
                 $snapshot = $order->snapshot;
                 $total = $snapshot['evaluation']['total_minor'] ?? null;
                 $currency = $snapshot['currency'] ?? null;
@@ -120,6 +121,7 @@ class PoPayments
                 $order = $this->orders($actor)->lockForUpdate()->findOrFail($payment->purchase_order_id);
                 $payment = FinancePoPayment::where('purchase_order_id', $order->id)->lockForUpdate()->findOrFail($paymentId);
                 $this->reject($order->status === 'cancelled', 'PO has been canceled and can\'t be processed.');
+                $this->reject(! $order->isSigned(), 'Unggah scan PO bertanda tangan basah di modul Pengadaan sebelum mencatat pembayaran.');
                 $this->reject($payment->status !== 'planned', 'Termins are paid or canceled. Reload the data.');
                 $order->load('cbe');
                 $vendor = $order->cbe?->selected_vendor_id

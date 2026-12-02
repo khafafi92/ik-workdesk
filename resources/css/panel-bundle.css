@@ -1,0 +1,5 @@
+@import '../../public/css/filament/admin/workdesk-theme.css';
+@import '../../public/css/filament/admin/workdesk-ui-polish.css';
+@import '../../public/css/filament/admin/global-chat.css';
+@import '../../public/css/filament/admin/it-daily-monitoring.css';
+@import './scm.css';

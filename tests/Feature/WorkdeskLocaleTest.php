@@ -23,7 +23,7 @@ class WorkdeskLocaleTest extends TestCase
         $this->withCookie('workdesk_locale', 'id')->get('/login')
             ->assertOk()
             ->assertSee('<html lang="en"', false)
-            ->assertSee('Sign in to IK WorkDesk')
+            ->assertSee('Sign In to Internal 9')
             ->assertDontSee(route('workdesk.language'), false);
     }
 

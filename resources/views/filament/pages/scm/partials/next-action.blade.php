@@ -9,9 +9,13 @@
     };
     if ($record->cbe && app(\App\Services\Scm\PurchaseOrders::class)->approved($record->cbe)
         && app(\App\Services\Scm\PurchaseOrders::class)->legalComplete($record, $record->cbe)) {
-        [$nextTab, $nextLabel, $nextHelp] = $record->purchaseOrder
-            ? ['po', 'Periksa Purchase Order', 'Periksa PO dan status tanda tangan buyer.']
-            : ['po', 'Buat Purchase Order', 'CBE dan legalitas vendor selesai. Isi nomor PO dan periksa syarat pengiriman serta pembayaran.'];
+        if (! $record->purchaseOrder) {
+            [$nextTab, $nextLabel, $nextHelp] = ['po', 'Buat Purchase Order', 'CBE dan legalitas vendor selesai. Isi nomor PO dan periksa syarat pengiriman serta pembayaran.'];
+        } elseif (! $record->purchaseOrder->isSigned()) {
+            [$nextTab, $nextLabel, $nextHelp] = ['po', 'Cetak & unggah PO TTD basah', 'Cetak PO untuk ditandatangani basah, lalu unggah hasil scan agar Finance dapat memproses pembayaran.'];
+        } else {
+            [$nextTab, $nextLabel, $nextHelp] = ['request', 'PO siap diproses', 'Scan PO bertanda tangan basah sudah diunggah. Lanjutkan penerimaan barang/jasa dan pembayaran Finance.'];
+        }
     }
 @endphp
 <aside class="scm-next-action" aria-label="Langkah berikutnya">

@@ -62,8 +62,15 @@ class FinancePaymentsTest extends TestCase
             'date' => today(), 'requester_id' => $this->finance->id, 'department_id' => $department->id,
             'title' => 'Pengadaan QA', 'reason' => 'QA', 'status' => 'completed']);
         $cbe = Cbe::create(['request_id' => $request->id, 'number' => 'CBE-FIN-QA', 'date' => today(), 'status' => 'final',
-            'prepared_by' => $this->finance->id, 'selected_vendor_id' => $vendor->id, 'final_minor' => 1000000,
-            'snapshot' => ['approval_required' => true]]);
+            'prepared_by' => $this->finance->id, 'selected_vendor_id' => $vendor->id, 'finalized_at' => now(), 'final_minor' => 1000000,
+            'snapshot' => [
+                'approval_required' => true,
+                'request' => ['number' => $request->number, 'company' => 'KPMOG', 'title' => $request->title],
+                'items' => [['id' => 1, 'name' => 'Barang QA', 'specification' => 'QA', 'quantity_milli' => 1000, 'unit' => 'pcs']],
+                'quotes' => [['id' => 1, 'version' => 1, 'number' => 'QT-QA', 'currency' => 'IDR', 'total_minor' => 1000000, 'tax_minor' => 0, 'lead_time' => '7 hari', 'payment_terms' => 'DP 5%', 'extra_minor' => 0, 'vendor' => $vendor->toArray(),
+                    'lines' => [['request_item_id' => 1, 'description' => 'QA', 'quantity_milli' => 1000, 'unit' => 'pcs', 'price_minor' => 1000000, 'discount_minor' => 0, 'tax_minor' => 0, 'total_minor' => 1000000]],
+                    'evaluation' => ['subtotal_minor' => 1000000, 'discount_minor' => 0, 'net_minor' => 1000000, 'tax_minor' => 0, 'total_minor' => 1000000, 'vat_percent' => 0, 'non_pkp' => true]]],
+            ]]);
         foreach (['prepared', 'acknowledged', 'crosschecked', 'approved'] as $position => $role) {
             $cbe->approvals()->create(['position' => $position, 'role' => $role, 'user_id' => $this->finance->id,
                 'assigned_name' => 'Pengujian', 'status' => 'signed']);
@@ -76,7 +83,10 @@ class FinancePaymentsTest extends TestCase
                 'request_number' => $request->number, 'quotation_number' => 'QT-QA', 'vendor' => ['name' => $vendor->name],
                 'lines' => [['name' => 'Barang QA', 'specification' => 'QA', 'quantity_milli' => 1000, 'unit' => 'pcs', 'price_minor' => 1000000, 'gross_minor' => 1000000]],
                 'extra_minor' => 0, 'evaluation' => ['subtotal_minor' => 1000000, 'discount_minor' => 0, 'net_minor' => 1000000, 'tax_minor' => 0, 'total_minor' => 1000000, 'non_pkp' => true]],
+            'signed_path' => 'purchase-orders/2026/12/'.Str::uuid().'.pdf', 'signed_name' => 'po-fin-qa-signed.pdf',
+            'signed_mime' => 'application/pdf', 'signed_size' => 128, 'signed_at' => now(), 'signed_by' => $this->finance->id,
             'created_by' => $this->finance->id, 'updated_by' => $this->finance->id]);
+        Storage::disk('scm')->put($this->order->signed_path, "%PDF-1.4\n%%EOF\n");
     }
 
     private function user(Department $department, bool $mayPay): User
@@ -431,6 +441,19 @@ class FinancePaymentsTest extends TestCase
         $this->actingAs($this->outsider)->get($url)->assertNotFound();
         $noPermission = $this->user($this->finance->employee->department, false);
         $this->actingAs($noPermission)->get($url)->assertForbidden();
+
+        $this->actingAs($this->finance)->get(route('scm.request-print', $this->order->request))->assertOk()->assertSeeText('PR-FIN-QA');
+        $this->actingAs($this->finance)->get(route('scm.print', $this->order->cbe))->assertOk()->assertSeeText('CBE-FIN-QA');
+        $this->actingAs($this->finance)->get(route('scm.purchase-order-signed', $this->order))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+
+        $this->actingAs($this->outsider)->get(route('scm.request-print', $this->order->request))->assertForbidden();
+        $this->actingAs($this->outsider)->get(route('scm.print', $this->order->cbe))->assertForbidden();
+        $this->actingAs($this->outsider)->get(route('scm.purchase-order-signed', $this->order))->assertNotFound();
+
+        Livewire::actingAs($this->finance)->test(FinancePayments::class)->call('openOrder', $this->order->id)
+            ->assertSee('Lihat PR (PR-FIN-QA)')
+            ->assertSee('Lihat CBE (CBE-FIN-QA)')
+            ->assertSee('Unduh PO TTD Basah');
     }
 
     public function test_finance_explains_when_its_database_tables_are_missing(): void
@@ -440,6 +463,31 @@ class FinancePaymentsTest extends TestCase
         Schema::drop('finance_po_payments');
         Livewire::actingAs($this->finance)->test(FinancePayments::class)
             ->assertSee('The payment module is not set up in the database. Administrator database needs to run the Finance migration.');
+    }
+
+    public function test_finance_cannot_schedule_or_pay_until_signed_po_is_uploaded(): void
+    {
+        $this->order->update([
+            'signed_path' => null,
+            'signed_name' => null,
+            'signed_mime' => null,
+            'signed_size' => null,
+            'signed_at' => null,
+            'signed_by' => null,
+        ]);
+
+        Livewire::actingAs($this->finance)->test(FinancePayments::class)
+            ->assertSee('Menunggu TTD basah')
+            ->call('openOrder', $this->order->id)
+            ->assertSee('PO ini belum memiliki scan tanda tangan basah dari modul Pengadaan')
+            ->assertDontSee('Add installment');
+
+        try {
+            app(PoPayments::class)->plan($this->finance, $this->order->id, $this->input(), null);
+            $this->fail('Termin tidak boleh dijadwalkan sebelum scan PO TTD basah diunggah.');
+        } catch (ValidationException $error) {
+            $this->assertStringContainsString('Unggah scan PO bertanda tangan basah', $error->getMessage());
+        }
     }
 
     private function budgetLineForOrder(): FinanceBudgetLine

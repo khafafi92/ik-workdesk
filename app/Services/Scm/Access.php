@@ -10,6 +10,7 @@ use App\Models\Scm\Procurement;
 use App\Models\Scm\RequestApproval;
 use App\Models\User;
 use App\Services\Travel\TravelAccess;
+use App\Support\RequestMemo;
 use Illuminate\Database\Eloquent\Builder;
 
 class Access
@@ -122,14 +123,18 @@ class Access
             return true;
         }
 
-        return $user && $user->isActiveForAccess() && (
+        if (! $user || ! $user->isActiveForAccess()) {
+            return false;
+        }
+
+        return RequestMemo::remember("scm.approves.{$user->id}", static fn (): bool => (
             ApprovalRoute::where('acknowledger_id', $user->id)->orWhere('cbo_id', $user->id)->orWhere('cbo3_id', $user->id)->exists()
             || ApprovalPolicy::where('supervisor_id', $user->id)->orWhere('acknowledger_id', $user->id)->orWhere('crosschecker_id', $user->id)
                 ->orWhere('approver_id', $user->id)->orWhere('high_approver_id', $user->id)->exists()
             || RequestApproval::where('user_id', $user->id)->where('role', '!=', 'requested')->exists()
             || CbeApproval::where('user_id', $user->id)->where('role', '!=', 'prepared')->exists()
             || CbeApprovalPolicy::where('acknowledger_id', $user->id)->orWhere('crosschecker_id', $user->id)->orWhere('approver_id', $user->id)->exists()
-        );
+        ));
     }
 
     public static function signs(?User $user): bool

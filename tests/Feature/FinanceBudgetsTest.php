@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\FinanceAccount;
 use App\Models\Permission;
+use App\Models\Scm\ProjectNumbering;
 use App\Models\TravelDocument;
 use App\Models\User;
 use App\Services\Finance\BudgetMasters;
@@ -235,6 +236,139 @@ class FinanceBudgetsTest extends TestCase
         $service->createLine($manager, $scope->id, ['department_id' => $other->id, 'account_id' => $account->id, 'amount' => '200']);
         Livewire::actingAs($requester)->test(DepartmentBudgets::class)->assertSee('Divisi QA satu')->assertSee('USD 100,00')->assertDontSee('Divisi QA dua');
         Livewire::actingAs($requester)->test(FinanceBudgets::class)->assertForbidden();
+    }
+
+    public function test_budget_scope_and_line_deletion_and_virement_transfer(): void
+    {
+        $this->seed(ScmSeeder::class);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $manager = $this->budgetManager(User::factory()->create(['is_admin' => false]));
+        $deptA = Department::create(['code' => 'DEPT-A', 'name' => 'Dept A', 'is_active' => true]);
+        $deptB = Department::create(['code' => 'DEPT-B', 'name' => 'Dept B', 'is_active' => true]);
+        $employee = Employee::create(['user_id' => $manager->id, 'department_id' => $deptA->id, 'name' => $manager->name, 'is_active' => true]);
+        $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => '6100', 'name' => 'Operasional', 'is_active' => true, 'created_by' => $manager->id, 'updated_by' => $manager->id]);
+        $project = ProjectNumbering::create(['code' => 'PRJ-VIR', 'name' => 'Project Virement', 'is_active' => true]);
+
+        $masters = app(BudgetMasters::class);
+        $budget = $masters->createBudget($manager, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '1000']);
+        $hoScope = $masters->createScope($manager, $budget->id, ['need_type' => 'HO', 'amount' => '600']);
+        $projScope = $masters->createScope($manager, $budget->id, ['need_type' => 'PROJECT', 'project_numbering_id' => $project->id, 'amount' => '400']);
+
+        $masters->createLine($manager, $hoScope->id, ['department_id' => $deptA->id, 'account_id' => $account->id, 'amount' => '500']);
+        $masters->createLine($manager, $projScope->id, ['department_id' => $deptB->id, 'account_id' => $account->id, 'amount' => '200']);
+        $lineA = $hoScope->lines()->sole();
+        $lineB = $projScope->lines()->sole();
+
+        // Commit 100 on lineA via SPD so available = 400
+        TravelDocument::create([
+            'kind' => 'spd', 'company' => 'KPMOG', 'number' => 'SPD-VIR-1', 'number_key' => 'spd-vir-1',
+            'issued_on' => '2026-06-01', 'applied_on' => '2026-06-01', 'employee_id' => $employee->id, 'department_id' => $deptA->id,
+            'created_by' => $manager->id, 'finance_budget_line_id' => $lineA->id, 'status' => 'submitted',
+            'data' => ['purpose' => 'Dinas'], 'employee_snapshot' => ['name' => $manager->name, 'department' => $deptA->name], 'total_minor' => 10000,
+        ]);
+
+        // Cannot delete used line or non-empty scope
+        try {
+            $masters->deleteLine($manager, $lineA->id, $lineA->version);
+            $this->fail('Used line should not be deleted.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('line', $e->errors());
+        }
+        try {
+            $masters->deleteScope($manager, $hoScope->id, $hoScope->version);
+            $this->fail('Non-empty scope should not be deleted.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('scope', $e->errors());
+        }
+
+        // Cross-scope transfer exceeding available (450 > 400) must fail
+        try {
+            $masters->transferLine($manager, $budget->id, ['source_line_id' => $lineA->id, 'target_line_id' => $lineB->id, 'amount' => '450']);
+            $this->fail('Transfer exceeding available balance should fail.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('amount', $e->errors());
+        }
+
+        // Valid cross-scope transfer of 150
+        $masters->transferLine($manager, $budget->id, ['source_line_id' => $lineA->id, 'target_line_id' => $lineB->id, 'amount' => '150']);
+        $this->assertSame(35000, $lineA->fresh()->amount_minor);
+        $this->assertSame(35000, $lineB->fresh()->amount_minor);
+        $this->assertSame(45000, $hoScope->fresh()->amount_minor);
+        $this->assertSame(55000, $projScope->fresh()->amount_minor);
+
+        // Unused line and empty scope can be deleted
+        $lineB->refresh();
+        $masters->deleteLine($manager, $lineB->id, $lineB->version);
+        $this->assertNull($lineB->fresh());
+        $projScope->refresh();
+        $masters->deleteScope($manager, $projScope->id, $projScope->version);
+        $this->assertNull($projScope->fresh());
+    }
+
+    public function test_department_budget_filters_and_transaction_details(): void
+    {
+        $this->seed(ScmSeeder::class);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $manager = $this->budgetManager(User::factory()->create(['is_admin' => false]));
+        $dept = Department::create(['code' => 'DEPT-FLT', 'name' => 'Divisi Filter', 'is_active' => true]);
+        $requester = User::factory()->create(['is_admin' => false]);
+        $employee = Employee::create(['user_id' => $requester->id, 'department_id' => $dept->id, 'name' => $requester->name, 'is_active' => true]);
+        $requester->directPermissions()->attach(Permission::where('code', 'scm.request')->sole());
+        $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => '6200', 'name' => 'Perjalanan', 'is_active' => true, 'created_by' => $manager->id, 'updated_by' => $manager->id]);
+        $project = ProjectNumbering::create(['code' => 'PRJ-FLT', 'name' => 'Project Filter', 'is_active' => true]);
+
+        $masters = app(BudgetMasters::class);
+        $b2026 = $masters->createBudget($manager, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '1000']);
+        $hoScope = $masters->createScope($manager, $b2026->id, ['need_type' => 'HO', 'amount' => '400']);
+        $projScope = $masters->createScope($manager, $b2026->id, ['need_type' => 'PROJECT', 'project_numbering_id' => $project->id, 'amount' => '600']);
+        $masters->createLine($manager, $hoScope->id, ['department_id' => $dept->id, 'account_id' => $account->id, 'amount' => '300']);
+        $masters->createLine($manager, $projScope->id, ['department_id' => $dept->id, 'account_id' => $account->id, 'amount' => '500']);
+        $projLine = $projScope->lines()->sole();
+
+        TravelDocument::create([
+            'kind' => 'spd', 'company' => 'KPMOG', 'number' => 'SPD-FLT-1', 'number_key' => 'spd-flt-1',
+            'issued_on' => '2026-07-10', 'applied_on' => '2026-07-10', 'employee_id' => $employee->id, 'department_id' => $dept->id,
+            'created_by' => $requester->id, 'finance_budget_line_id' => $projLine->id, 'status' => 'approved',
+            'data' => ['purpose' => 'Site visit filter'], 'employee_snapshot' => ['name' => $requester->name, 'department' => $dept->name], 'total_minor' => 12000,
+        ]);
+
+        Livewire::actingAs($requester)->test(DepartmentBudgets::class)
+            ->set('needTypeFilter', 'PROJECT')
+            ->assertSee('PRJ-FLT')
+            ->assertDontSee('IDR 300,00')
+            ->call('selectLine', $projLine->id)
+            ->assertSee('SPD-FLT-1')
+            ->assertSee('Site visit filter')
+            ->call('resetFilters')
+            ->assertSee('IDR 300,00');
+    }
+
+    public function test_multi_year_project_budget_resolves_across_years(): void
+    {
+        $this->seed(ScmSeeder::class);
+        $manager = $this->budgetManager(User::factory()->create(['is_admin' => false]));
+        $dept = Department::create(['code' => 'DEPT-MY', 'name' => 'Divisi Multiyear', 'is_active' => true]);
+        $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => '6300', 'name' => 'Material Project', 'is_active' => true, 'created_by' => $manager->id, 'updated_by' => $manager->id]);
+        $project = ProjectNumbering::create(['code' => 'PRJ-MY', 'name' => 'Project Multiyear', 'is_active' => true]);
+
+        $masters = app(BudgetMasters::class);
+        $budget = $masters->createBudget($manager, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '2000']);
+        $scope = $masters->createScope($manager, $budget->id, [
+            'need_type' => 'PROJECT',
+            'project_numbering_id' => $project->id,
+            'is_multi_year' => true,
+            'end_year' => 2027,
+            'amount' => '1500',
+        ]);
+        $masters->createLine($manager, $scope->id, ['department_id' => $dept->id, 'account_id' => $account->id, 'amount' => '1000']);
+        $line = $scope->lines()->sole();
+
+        $ledger = app(BudgetLedger::class);
+        $this->assertCount(1, $ledger->linesForContext('KPMOG', '2026-05-01', $dept->id, 'PROJECT', $project->id));
+        $this->assertCount(1, $ledger->linesForContext('KPMOG', '2027-02-15', $dept->id, 'PROJECT', $project->id));
+        $this->assertSame($line->id, $ledger->linesForContext('KPMOG', '2027-02-15', $dept->id, 'PROJECT', $project->id)->sole()->id);
+        $this->assertCount(0, $ledger->linesForContext('KPMOG', '2028-01-01', $dept->id, 'PROJECT', $project->id));
+        $this->assertCount(0, $ledger->linesForContext('KPMOG', '2025-12-31', $dept->id, 'PROJECT', $project->id));
     }
 
     private function budgetManager(User $user): User

@@ -11,9 +11,12 @@ use App\Models\Scm\PurchaseOrder;
 use App\Models\User;
 use App\Services\Finance\BudgetLedger;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class PurchaseOrders
@@ -94,6 +97,9 @@ class PurchaseOrders
                 $order = $request->purchaseOrder()->lockForUpdate()->first();
                 if ($order?->status === 'cancelled') {
                     throw ValidationException::withMessages(['scm' => 'PO yang sudah dibatalkan tidak dapat diubah.']);
+                }
+                if ($order?->isSigned()) {
+                    throw ValidationException::withMessages(['scm' => 'PO yang sudah diunggah scan tanda tangan basahnya tidak dapat diubah.']);
                 }
                 if ($order && InventoryReceipt::where('purchase_order_id', $order->id)->exists()) {
                     throw ValidationException::withMessages(['scm' => 'PO tidak dapat diubah setelah penerimaan barang tercatat.']);
@@ -182,5 +188,82 @@ class PurchaseOrders
             'company_name' => $company === 'KPMOG' ? 'PT KPM OIL & GAS' : config('scm.companies.'.$company.'.logo_alt', $company),
             'vendor' => $quote['vendor'], 'quotation_number' => $quote['number'], 'currency' => $quote['currency'],
             'lines' => $lines, 'extra_minor' => (int) $quote['extra_minor'], 'evaluation' => $evaluation];
+    }
+
+    public function uploadSigned(User $actor, int $requestId, int $version, UploadedFile $file): Procurement
+    {
+        Validator::make(['signedFile' => $file], [
+            'signedFile' => 'required|file|mimes:pdf,jpg,jpeg,png|mimetypes:application/pdf,image/jpeg,image/png|max:10240',
+        ], [
+            'required' => 'Pilih file scan PO bertanda tangan basah.',
+            'mimes' => 'Scan PO harus berupa file PDF, JPG, atau PNG.',
+            'mimetypes' => 'Format file scan PO harus PDF, JPG, atau PNG.',
+            'max' => 'Ukuran file scan PO maksimal 10 MB.',
+        ], ['signedFile' => 'scan PO bertanda tangan'])->validate();
+
+        $mime = (string) $file->getMimeType();
+        $extension = match ($mime) {
+            'application/pdf' => 'pdf',
+            'image/png' => 'png',
+            default => 'jpg',
+        };
+        $directory = 'purchase-orders/'.now()->format('Y/m');
+        $filename = Str::uuid().'.'.$extension;
+        $storedPath = null;
+        $oldPath = null;
+
+        try {
+            $updated = DB::transaction(function () use ($actor, $requestId, $version, $file, $mime, $directory, $filename, &$storedPath, &$oldPath): Procurement {
+                $request = Procurement::lockForUpdate()->findOrFail($requestId);
+                abort_unless(Access::manages($actor, $request), 403);
+                if ($request->version !== $version) {
+                    throw ValidationException::withMessages(['scm' => 'Data pengadaan berubah. Buka ulang sebelum mengunggah scan PO.']);
+                }
+                $order = $request->purchaseOrder()->lockForUpdate()->first();
+                if (! $order) {
+                    throw ValidationException::withMessages(['scm' => 'Simpan draft PO terlebih dahulu sebelum mengunggah scan PO bertanda tangan.']);
+                }
+                if ($order->status === 'cancelled') {
+                    throw ValidationException::withMessages(['scm' => 'PO yang sudah dibatalkan tidak dapat diubah.']);
+                }
+                if ($order->payments()->exists() || $order->receipts()->exists() || ($request->kind === 'SR' && $order->serviceReceipts()->exists())) {
+                    throw ValidationException::withMessages(['scm' => 'Scan PO bertanda tangan tidak dapat diganti setelah pembayaran atau penerimaan tercatat.']);
+                }
+
+                $storedPath = $directory.'/'.$filename;
+                Storage::disk('scm')->putFileAs($directory, $file, $filename);
+                $oldPath = $order->signed_path;
+                $originalName = mb_substr(basename((string) $file->getClientOriginalName()), 0, 255) ?: 'po-ttd.'.$extension;
+
+                $order->update([
+                    'signed_path' => $storedPath,
+                    'signed_name' => $originalName,
+                    'signed_mime' => $mime,
+                    'signed_size' => $file->getSize(),
+                    'signed_at' => now(),
+                    'signed_by' => $actor->id,
+                    'updated_by' => $actor->id,
+                ]);
+                $request->increment('version');
+                app(Workflow::class)->audit($actor, $order, 'unggah_po_ttd', [
+                    'number' => $order->number,
+                    'signed_name' => $originalName,
+                    'replaced' => filled($oldPath),
+                ], $request->id);
+
+                return $request->fresh();
+            }, 3);
+
+            if ($oldPath && $oldPath !== $storedPath) {
+                Storage::disk('scm')->delete($oldPath);
+            }
+
+            return $updated;
+        } catch (\Throwable $exception) {
+            if ($storedPath) {
+                Storage::disk('scm')->delete($storedPath);
+            }
+            throw $exception;
+        }
     }
 }

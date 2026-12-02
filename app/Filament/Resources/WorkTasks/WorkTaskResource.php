@@ -273,24 +273,26 @@ class WorkTaskResource extends Resource
             return null;
         }
 
-        if ($user->hasPermission('legal-tasks.approve')) {
-            $count = WorkTask::query()->where('approval_status', 'pending')->count();
-        } elseif ($user->is_admin === true || $user->hasRole('system-admin')) {
-            $count = WorkTask::query()->where('status', 'planned')->count();
-        } else {
-            $departmentIds = $user->accessibleDepartmentIds();
+        return \App\Support\BadgeCache::remember('work_tasks', (int) $user->id, static function () use ($user): ?string {
+            if ($user->hasPermission('legal-tasks.approve')) {
+                $count = WorkTask::query()->where('approval_status', 'pending')->count();
+            } elseif ($user->is_admin === true || $user->hasRole('system-admin')) {
+                $count = WorkTask::query()->where('status', 'planned')->count();
+            } else {
+                $departmentIds = $user->accessibleDepartmentIds();
 
-            if (empty($departmentIds)) {
-                return null;
+                if (empty($departmentIds)) {
+                    return null;
+                }
+
+                $count = WorkTask::query()
+                    ->where('status', 'planned')
+                    ->whereIn('department_id', $departmentIds)
+                    ->count();
             }
 
-            $count = WorkTask::query()
-                ->where('status', 'planned')
-                ->whereIn('department_id', $departmentIds)
-                ->count();
-        }
-
-        return $count > 0 ? (string) $count : null;
+            return $count > 0 ? (string) $count : null;
+        });
     }
 
     public static function getNavigationBadgeColor(): ?string

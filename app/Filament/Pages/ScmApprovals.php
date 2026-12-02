@@ -56,9 +56,16 @@ class ScmApprovals extends Page
     public static function getNavigationBadge(): ?string
     {
         $user = auth()->user();
-        $count = $user ? app(Approvals::class)->pendingCount($user) + app(CbeApprovals::class)->pendingCount($user) : 0;
 
-        return $count > 0 ? (string) $count : null;
+        if (! $user) {
+            return null;
+        }
+
+        return \App\Support\BadgeCache::remember('scm_approvals', (int) $user->id, static function () use ($user): ?string {
+            $count = app(Approvals::class)->pendingCount($user) + app(CbeApprovals::class)->pendingCount($user);
+
+            return $count > 0 ? (string) $count : null;
+        });
     }
 
     public static function getNavigationBadgeTooltip(): ?string

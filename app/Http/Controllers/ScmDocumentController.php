@@ -26,7 +26,8 @@ class ScmDocumentController extends Controller
         $modules = app(ModuleAccessService::class);
         $actor = $http->user();
         abort_unless(($modules->isEnabled('Permintaan') && Access::viewsRequest($actor, $procurement))
-            || ($modules->isEnabled('Pengadaan') && Access::manages($actor, $procurement)), 403);
+            || ($modules->isEnabled('Pengadaan') && Access::manages($actor, $procurement))
+            || $this->financeCanViewRequest($actor, $procurement->id), 403);
 
         $record = $procurement->load(['items', 'requester', 'department', 'project', 'preparedSignature', 'approvals.signature', 'attachments']);
 
@@ -42,7 +43,8 @@ class ScmDocumentController extends Controller
 
     public function preparedSignature(Request $http, Procurement $procurement)
     {
-        abort_unless(Access::viewsRequest($http->user(), $procurement), 403);
+        abort_unless(Access::viewsRequest($http->user(), $procurement)
+            || $this->financeCanViewRequest($http->user(), $procurement->id), 403);
         abort_unless($procurement->hasPreparedSignature(), 404);
 
         return $this->signatureImage($procurement->preparedSignature);
@@ -50,7 +52,8 @@ class ScmDocumentController extends Controller
 
     public function approvalSignature(Request $http, RequestApproval $approval)
     {
-        abort_unless(Access::viewsRequest($http->user(), $approval->request), 403);
+        abort_unless(Access::viewsRequest($http->user(), $approval->request)
+            || $this->financeCanViewRequest($http->user(), $approval->request_id), 403);
         abort_unless($approval->status === 'signed' && $approval->signature, 404);
 
         return $this->signatureImage($approval->signature);
@@ -68,7 +71,8 @@ class ScmDocumentController extends Controller
 
     public function cbeSignature(Request $http, CbeApproval $cbeApproval)
     {
-        abort_unless(app(CbeApprovals::class)->canView($http->user(), $cbeApproval->cbe), 403);
+        abort_unless(app(CbeApprovals::class)->canView($http->user(), $cbeApproval->cbe)
+            || ($cbeApproval->cbe->status === 'final' && $this->financeCanViewRequest($http->user(), $cbeApproval->cbe->request_id)), 403);
         abort_unless($cbeApproval->status === 'signed' && $cbeApproval->signature, 404);
 
         return $this->signatureImage($cbeApproval->signature);
@@ -118,7 +122,8 @@ class ScmDocumentController extends Controller
     public function print(Request $http, Cbe $cbe)
     {
         $request = Procurement::findOrFail($cbe->request_id);
-        abort_unless(Access::manages($http->user(), $request) || ($cbe->status === 'final' && app(CbeApprovals::class)->canView($http->user(), $cbe)), 403);
+        abort_unless(Access::manages($http->user(), $request)
+            || ($cbe->status === 'final' && (app(CbeApprovals::class)->canView($http->user(), $cbe) || $this->financeCanViewRequest($http->user(), $request->id))), 403);
         abort_unless($cbe->status === 'final', 404);
 
         return response()->view('scm.cbe-print', ['cbe' => $cbe])->header('Cache-Control', 'private, no-store');
@@ -142,5 +147,27 @@ class ScmDocumentController extends Controller
         }
 
         return response()->view('scm.purchase-order-print', ['order' => $purchaseOrder])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function signedPurchaseOrder(Request $http, PurchaseOrder $purchaseOrder)
+    {
+        if (! Access::manages($http->user(), $purchaseOrder->request)) {
+            app(PoPayments::class)->order($http->user(), $purchaseOrder->id);
+        }
+        abort_unless($purchaseOrder->signed_path
+            && preg_match('/^purchase-orders\/\d{4}\/\d{2}\/[a-f0-9-]{36}\.(pdf|jpg|jpeg|png)$/D', $purchaseOrder->signed_path), 404);
+        abort_unless(Storage::disk('scm')->exists($purchaseOrder->signed_path), 404);
+
+        return Storage::disk('scm')->download($purchaseOrder->signed_path, $purchaseOrder->signed_name ?: 'po-ttd', [
+            'Content-Type' => $purchaseOrder->signed_mime ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function financeCanViewRequest(\App\Models\User $actor, int $requestId): bool
+    {
+        return Access::has($actor, 'finance.payments')
+            && app(PoPayments::class)->orders($actor)->where('request_id', $requestId)->exists();
     }
 }
