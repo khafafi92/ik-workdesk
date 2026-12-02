@@ -365,3 +365,38 @@
         grid-column: 1 / -1;
     }
 }
+
+.scm-entity-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+}
+
+.scm-entity-switcher button {
+    min-height: 44px;
+    padding: .5rem 1rem;
+    border: 1px solid var(--scm-line);
+    border-radius: .375rem;
+    background: var(--scm-bg);
+    color: var(--scm-text);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.scm-entity-switcher button:hover {
+    background: var(--scm-soft);
+}
+
+.scm-entity-switcher button:focus-visible {
+    outline: 3px solid var(--scm-accent);
+    outline-offset: 2px;
+}
+
+.scm-entity-switcher button[aria-pressed="true"] {
+    border-color: var(--scm-accent);
+    box-shadow: inset 0 0 0 1px var(--scm-accent);
+    background: var(--scm-soft);
+    font-weight: 650;
+}

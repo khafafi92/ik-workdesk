@@ -11,6 +11,7 @@ use App\Services\Finance\BudgetMasters;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -101,5 +102,100 @@ class FinanceChartOfAccountsTest extends TestCase
             $budgets->createLine($this->manager->fresh(), $scope->id, ['department_id' => $department->id, 'account_id' => $account->id, 'amount' => '100']);
         }
         $this->assertSame(3, $scope->lines()->count());
+    }
+
+    public function test_entity_switcher_filters_list_and_preselects_company_for_new_coa(): void
+    {
+        FinanceAccount::create([
+            'company' => 'KPMOG',
+            'code' => '1000',
+            'name' => 'Kas KPMOG',
+            'is_active' => true,
+            'created_by' => $this->manager->id,
+            'updated_by' => $this->manager->id,
+        ]);
+
+        $page = Livewire::actingAs($this->manager)->test(FinanceChartOfAccounts::class)
+            ->assertSee('All companies (1)')
+            ->assertSee('KPMOG (1)')
+            ->assertSee('APCA (0)')
+            ->assertSee('1000');
+
+        $page->call('selectCompany', 'APCA')
+            ->assertSet('companyFilter', 'APCA')
+            ->assertSet('account.company', 'APCA')
+            ->assertDontSee('Kas KPMOG')
+            ->assertSee('No COA yet for APCA. Add an account in the form below.');
+
+        $page->set('account.code', '2000')
+            ->set('account.name', 'Kas APCA')
+            ->call('saveAccount')
+            ->assertHasNoErrors()
+            ->assertSet('account.company', 'APCA')
+            ->assertSee('2000')
+            ->assertSee('APCA (1)');
+
+        $this->assertDatabaseHas('finance_accounts', [
+            'company' => 'APCA',
+            'code' => '2000',
+            'name' => 'Kas APCA',
+        ]);
+
+        $page->call('selectCompany', 'KPMOG')
+            ->assertSet('companyFilter', 'KPMOG')
+            ->assertSet('account.company', 'KPMOG')
+            ->assertSee('Kas KPMOG')
+            ->assertDontSee('Kas APCA');
+
+        $page->call('selectCompany', '')
+            ->assertSee('All companies (2)')
+            ->assertSee('Kas KPMOG')
+            ->assertSee('Kas APCA');
+    }
+
+    public function test_coa_can_be_exported_and_imported_per_entity(): void
+    {
+        FinanceAccount::create([
+            'company' => 'KPMOG',
+            'code' => '1000',
+            'name' => 'Kas KPMOG',
+            'is_active' => true,
+            'created_by' => $this->manager->id,
+            'updated_by' => $this->manager->id,
+        ]);
+
+        $page = Livewire::actingAs($this->manager)->test(FinanceChartOfAccounts::class);
+
+        $page->call('selectCompany', 'KPMOG')
+            ->call('exportCoa')
+            ->assertFileDownloaded('master-coa-kpmog.xlsx');
+
+        $page->call('downloadImportTemplate')
+            ->assertFileDownloaded('template-import-coa.xlsx');
+
+        $csv = implode("\n", [
+            'Company,Kode COA,Account Name,Parent Code,Account Type,Active',
+            'APCA,5101,Sub Biaya Operasi,5100,Beban,Yes',
+            'APCA,5100,Biaya Operasi,,Beban,Yes',
+            'APCA,5101,Duplikat Di File,,Beban,Yes',
+            'KPMOG,9999,Salah Entitas,,Beban,Yes',
+        ]);
+        $upload = UploadedFile::fake()->createWithContent('coa-apca.csv', $csv);
+
+        $page->call('selectCompany', 'APCA')
+            ->set('importFile', $upload)
+            ->call('importCoa')
+            ->assertHasNoErrors()
+            ->assertSet('importSummary.created', 2)
+            ->assertSet('importSummary.skippedDuplicate', 1)
+            ->assertSet('importSummary.skippedInvalid', 1)
+            ->assertSee('5100')
+            ->assertSee('5101');
+
+        $parent = FinanceAccount::where('company', 'APCA')->where('code', '5100')->sole();
+        $child = FinanceAccount::where('company', 'APCA')->where('code', '5101')->sole();
+        $this->assertSame($parent->id, $child->parent_id);
+        $this->assertDatabaseMissing('finance_accounts', ['company' => 'KPMOG', 'code' => '9999']);
+        $this->assertDatabaseHas('scm_audits', ['entity_type' => $child->getMorphClass(), 'entity_id' => $child->id, 'action' => 'impor_coa']);
     }
 }

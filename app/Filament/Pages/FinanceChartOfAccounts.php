@@ -2,8 +2,10 @@
 
 namespace App\Filament\Pages;
 
+use App\Exports\FinanceChartOfAccountsExport;
 use App\Filament\LocalizedPage as Page;
 use App\Models\FinanceAccount;
+use App\Services\Finance\ChartOfAccountsImportService;
 use App\Services\Scm\Access;
 use App\Services\Scm\Workflow;
 use Filament\Notifications\Notification;
@@ -15,12 +17,14 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
 use UnitEnum;
 
 class FinanceChartOfAccounts extends Page
 {
-    use WithPagination;
+    use WithFileUploads, WithPagination;
 
     protected static ?string $slug = 'finance/master-coa';
 
@@ -40,11 +44,81 @@ class FinanceChartOfAccounts extends Page
 
     public array $account = ['company' => '', 'code' => '', 'name' => '', 'parent_id' => '', 'is_active' => true];
 
+    public string $companyFilter = '';
+
     public string $search = '';
+
+    public $importFile = null;
+
+    public string $importCompany = '';
+
+    public ?array $importSummary = null;
 
     public static function canAccess(): bool
     {
         return Access::has(auth()->user(), 'finance.coa.manage');
+    }
+
+    public function updatedCompanyFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function selectCompany(string $company): void
+    {
+        $valid = $company === '' || array_key_exists($company, config('scm.companies', []));
+        $this->companyFilter = $valid ? $company : '';
+        $this->importCompany = $this->companyFilter;
+        $this->resetPage();
+        if ($this->accountId === 0) {
+            $this->account['company'] = $this->companyFilter;
+            $this->account['parent_id'] = '';
+        }
+    }
+
+    public function exportCoa()
+    {
+        abort_unless(static::canAccess(), 403);
+        $suffix = $this->companyFilter !== '' ? strtolower($this->companyFilter) : 'all';
+
+        return Excel::download(new FinanceChartOfAccountsExport($this->companyFilter, $this->search), "master-coa-{$suffix}.xlsx");
+    }
+
+    public function downloadImportTemplate()
+    {
+        abort_unless(static::canAccess(), 403);
+
+        return Excel::download(new FinanceChartOfAccountsExport('', '', true), 'template-import-coa.xlsx');
+    }
+
+    public function importCoa(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $this->validate([
+            'importCompany' => ['nullable', 'string', Rule::in(array_keys(config('scm.companies', [])))],
+            'importFile' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:10240'],
+        ], [], [
+            'importCompany' => __('Company'),
+            'importFile' => __('COA file'),
+        ]);
+
+        $summary = app(ChartOfAccountsImportService::class)->import(
+            $this->importFile,
+            auth()->user(),
+            $this->importCompany,
+        );
+
+        $this->importSummary = $summary;
+        $this->reset('importFile');
+        $this->resetPage();
+
+        Notification::make()
+            ->title(__('COA import finished: :created created, :existing existing skipped.', [
+                'created' => $summary['created'],
+                'existing' => $summary['skippedExisting'],
+            ]))
+            ->success()
+            ->send();
     }
 
     public function updatedSearch(): void
@@ -62,6 +136,7 @@ class FinanceChartOfAccounts extends Page
         abort_unless(static::canAccess(), 403);
         $this->accountId = $this->accountVersion = 0;
         $this->reset('account');
+        $this->account['company'] = $this->companyFilter;
         $this->resetValidation();
     }
 
@@ -154,19 +229,30 @@ class FinanceChartOfAccounts extends Page
         abort_unless(static::canAccess(), 403);
         $missing = ! Schema::hasTable('finance_accounts') || ! Schema::hasColumn('finance_accounts', 'parent_id') || ! Schema::hasTable('finance_account_hierarchy_locks');
         $loadError = false;
+        $companyCounts = [];
         try {
             $accounts = $missing ? new LengthAwarePaginator([], 0, 15) : FinanceAccount::with('parent.parent')
+                ->when($this->companyFilter !== '', fn ($query) => $query->where('company', $this->companyFilter))
                 ->when(trim($this->search) !== '', fn ($query) => $query->where(fn ($scope) => $scope
                     ->where('code', 'like', '%'.trim($this->search).'%')->orWhere('name', 'like', '%'.trim($this->search).'%')))
                 ->orderBy('company')->orderBy('code')->paginate(15);
             $parents = $missing ? collect() : FinanceAccount::where('company', $this->account['company'] ?? '')->when($this->accountId, fn ($query) => $query->whereKeyNot($this->accountId))->orderBy('code')->get();
+            if (! $missing) {
+                $companyCounts = FinanceAccount::query()
+                    ->selectRaw('company, COUNT(*) as total')
+                    ->groupBy('company')
+                    ->pluck('total', 'company')
+                    ->map(fn ($total): int => (int) $total)
+                    ->all();
+            }
         } catch (QueryException $exception) {
             report($exception);
             $loadError = true;
             $accounts = new LengthAwarePaginator([], 0, 15);
             $parents = collect();
+            $companyCounts = [];
         }
 
-        return compact('accounts', 'parents', 'missing', 'loadError');
+        return compact('accounts', 'parents', 'companyCounts', 'missing', 'loadError');
     }
 }
