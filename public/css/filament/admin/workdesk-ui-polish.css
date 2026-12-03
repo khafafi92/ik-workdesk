@@ -628,15 +628,6 @@ body,
     background: #dce6f3;
 }
 
-.ik-topbar-company-links-list a.ik-topbar-company-link-primary {
-    color: #154584;
-    background: #e2ebf9;
-}
-
-.ik-topbar-company-links-list a.ik-topbar-company-link-primary:hover {
-    background: #d4e3fa;
-}
-
 .ik-topbar-company-links :is(a, button):focus-visible {
     outline: 2px solid #174fa4;
     outline-offset: 2px;

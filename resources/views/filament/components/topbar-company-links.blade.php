@@ -10,7 +10,6 @@
     <div class="ik-topbar-company-links-list">
         @foreach ($links as $link)
             <a href="{{ $link['url'] }}"
-                @class(['ik-topbar-company-link-primary' => ! $link['external']])
                 @if ($link['external']) target="_blank" rel="noopener noreferrer" @endif
             >{{ $link['label'] }}</a>
         @endforeach
