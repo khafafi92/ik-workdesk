@@ -23,6 +23,8 @@
         <env name="APP_CONFIG_CACHE" value="bootstrap/cache/testing-config-not-used.php" force="true"/>
         <env name="APP_ROUTES_CACHE" value="bootstrap/cache/testing-routes-not-used.php" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="PORTAL_APCA_RUST_ENABLED" value="false" force="true"/>
+        <env name="PORTAL_APCA_RUST_PAGES" value="false" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>

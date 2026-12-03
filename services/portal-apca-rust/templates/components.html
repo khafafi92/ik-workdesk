@@ -1,0 +1,56 @@
+{% macro pagination(nav) %}
+{% if nav %}
+<nav class="pa-pagination" aria-label="Halaman artikel">
+    {% if nav.previous %}<a href="{{ nav.previous }}" rel="prev">Sebelumnya</a>{% endif %}
+    {% for page in nav.pages %}
+        {% if not page %}<span>…</span>
+        {% elif page.current %}<span aria-current="page" aria-label="Halaman {{ page.number }}">{{ page.number }}</span>
+        {% else %}<a href="{{ page.url }}" aria-label="Halaman {{ page.number }}">{{ page.number }}</a>
+        {% endif %}
+    {% endfor %}
+    {% if nav.next %}<a href="{{ nav.next }}" rel="next">Berikutnya</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro category(post) %}
+<a class="pa-badge" href="{{ post.section_url }}">{{ post.section_label }}</a>
+{% if post.sub_label %}<a class="pa-badge" href="{{ post.category_url }}">{{ post.sub_label }}</a>{% endif %}
+{% if post.is_pinned %}<span class="pa-badge pa-badge--pinned">Disematkan</span>{% endif %}
+{% endmacro %}
+
+{% macro event(details) %}
+{% if details %}
+<dl class="pa-event-details">
+    <div><dt>Hari / tanggal</dt><dd><time datetime="{{ details.start }}">{{ details.start_label }}</time>{% if details.end %} sampai <time datetime="{{ details.end }}">{{ details.end_label }}</time>{% endif %}</dd></div>
+    <div><dt>Waktu</dt><dd>{{ details.time }}</dd></div>
+    <div><dt>Lokasi</dt><dd>{{ details.location }}</dd></div>
+</dl>
+{% endif %}
+{% endmacro %}
+
+{% macro media(item, open) %}
+{% if item.kind == "video" and open %}
+<div class="pa-gallery-media"><video controls playsinline preload="metadata" src="{{ item.url }}" aria-label="Video {{ item.name }}"></video></div>
+{% else %}
+<a class="pa-gallery-media" href="{% if open %}{{ item.url }}{% else %}{{ item.album_url }}{% endif %}" aria-label="{{ item.name }}">
+    {% if item.kind == "video" %}<video muted playsinline preload="metadata" src="{{ item.url }}"></video><span class="pa-video-badge">Video</span>
+    {% else %}<img src="{{ item.url }}" alt="" loading="lazy" decoding="async">
+    {% endif %}
+</a>
+{% endif %}
+{% endmacro %}
+
+{% macro qms_nav(qms) %}
+<div class="pa-qms-navigation">
+    <nav class="pa-qms-nav" aria-label="Jenis dokumen QMS">
+        {% for type in qms.types %}<a href="{{ type.url }}"{% if type.current %} aria-current="page"{% endif %}>{{ type.label }}</a>{% endfor %}
+    </nav>
+    {% if qms.companies %}
+    <nav class="pa-qms-companies" aria-labelledby="pa-qms-company-label">
+        <span id="pa-qms-company-label">Perusahaan</span>
+        {% for company in qms.companies %}<a href="{{ company.url }}"{% if company.current %} aria-current="page"{% endif %}>{{ company.label }}</a>{% endfor %}
+    </nav>
+    {% endif %}
+</div>
+{% endmacro %}

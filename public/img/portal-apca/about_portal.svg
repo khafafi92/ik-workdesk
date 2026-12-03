@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <circle cx="515" cy="315" r="145" fill="#ffffff" fill-opacity="0.06"/>
+  <rect x="44" y="44" width="154" height="32" rx="16" fill="#ffffff" fill-opacity="0.14"/>
+  <text x="121" y="65" fill="#e2e8f0" font-family="Inter, Segoe UI, sans-serif" font-size="14" font-weight="700" text-anchor="middle" letter-spacing="0.06em">ABOUT PORTAL</text>
+  <g stroke="#e2e8f0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <circle cx="320" cy="206" r="82"/>
+    <ellipse cx="320" cy="206" rx="36" ry="82"/>
+    <path d="M238 206h164"/>
+  </g>
+</svg>

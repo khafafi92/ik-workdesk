@@ -1,0 +1,174 @@
+.pa-manage {
+    padding-block: clamp(1.25rem, 3.1vw, 2.75rem) 3rem;
+}
+
+.pa-manage [hidden] {
+    display: none;
+}
+
+.pa-editor-notice {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--pa-line);
+    background: var(--pa-soft);
+}
+
+.pa-editor-error {
+    border-color: var(--pa-accent);
+    color: var(--pa-accent);
+}
+
+.pa-editor {
+    padding: clamp(0.875rem, 2.4vw, 1.5rem);
+    border: 1px solid var(--pa-line);
+    background: var(--pa-surface);
+}
+
+.pa-editor + .pa-editor {
+    margin-top: 1.5rem;
+}
+
+.pa-editor h2 {
+    margin-top: 0;
+    font-size: 1.1875rem;
+    line-height: 1.25;
+}
+
+.pa-editor-form,
+.pa-editor-grid,
+.pa-editor-filters {
+    display: grid;
+    gap: 0.875rem;
+}
+
+.pa-editor-grid,
+.pa-editor-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pa-editor-form fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0.75rem 0 0;
+    border: 0;
+    border-block-start: 1px solid var(--pa-line);
+}
+
+.pa-editor-form legend {
+    padding-inline-end: 0.65rem;
+    font-weight: 650;
+}
+
+.pa-editor-wide {
+    grid-column: 1 / -1;
+}
+
+.pa-editor label {
+    display: block;
+    font-size: var(--pa-type-label);
+    font-weight: 600;
+}
+
+.pa-editor :is(input:not([type="checkbox"], [type="hidden"]), select, textarea) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    margin-block-start: 0.3rem;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid var(--pa-control);
+    border-radius: 3px;
+    color: var(--pa-ink);
+    background: var(--pa-surface);
+    font: 1rem/1.45 var(--pa-sans);
+}
+
+.pa-editor input[type="file"],
+.pa-editor small {
+    font-size: var(--pa-type-label);
+}
+
+.pa-editor small {
+    display: block;
+    margin-top: 0.3rem;
+    color: var(--pa-muted);
+    font-weight: 400;
+}
+
+.pa-editor-options,
+.pa-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.pa-editor-options label {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.75rem;
+    margin-inline-end: 0.75rem;
+}
+
+.pa-editor-photo-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: 0.75rem;
+    padding: 0;
+    list-style: none;
+}
+
+.pa-editor-photo-list li {
+    display: grid;
+    align-content: start;
+    gap: 0.35rem;
+    font-size: var(--pa-type-meta);
+}
+
+.pa-editor-photo-list button {
+    justify-self: start;
+}
+
+.pa-editor-photo-list img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+
+.pa-editor-filters {
+    grid-template-columns: minmax(8rem, 0.7fr) minmax(8rem, 0.9fr) minmax(10rem, 1fr) auto;
+    align-items: end;
+    margin-block-end: 1rem;
+}
+
+.pa-editor-table {
+    overflow-x: auto;
+}
+
+.pa-editor-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--pa-type-label);
+    text-align: left;
+}
+
+.pa-editor-table :is(th, td) {
+    padding: 0.65rem;
+    border-block-end: 1px solid var(--pa-line);
+    vertical-align: top;
+}
+
+.pa-editor-table th[scope="row"] {
+    min-width: 12rem;
+}
+
+.pa-editor-table td .pa-editor-actions {
+    min-width: 8rem;
+}
+
+@media (max-width: 42rem) {
+    .pa-editor-grid,
+    .pa-editor-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

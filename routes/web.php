@@ -8,6 +8,7 @@ use App\Http\Controllers\FinanceRequestDocumentController;
 use App\Http\Controllers\FindingAttachmentDownloadController;
 use App\Http\Controllers\GlobalChatAttachmentDownloadController;
 use App\Http\Controllers\LtroMttrImportController;
+use App\Http\Controllers\PortalApcaController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ScmDocumentController;
 use App\Http\Controllers\SubmissionReportDownloadController;
@@ -156,4 +157,13 @@ Route::middleware('auth')->prefix('finance/pengajuan')->name('finance.requests.'
 Route::middleware('auth')->prefix('perjalanan-dinas')->name('travel.')->group(function (): void {
     Route::get('/dokumen/{document}/cetak', [TravelDocumentController::class, 'print'])->whereNumber('document')->name('print');
     Route::get('/lampiran/{file}', [TravelDocumentController::class, 'file'])->whereNumber('file')->name('file');
+});
+
+Route::prefix('portal-apca')->name('portal-apca.')->group(function (): void {
+    Route::get('/', [PortalApcaController::class, 'index'])->name('index');
+    Route::get('/bagian/{section}', [PortalApcaController::class, 'section'])->name('section');
+    Route::match(['get', 'post'], '/kelola', [PortalApcaController::class, 'manage'])->middleware('auth')->name('manage');
+    Route::get('/artikel/{post:slug}', [PortalApcaController::class, 'show'])->name('show');
+    Route::get('/artikel/{post:slug}/lampiran', [PortalApcaController::class, 'downloadAttachment'])->name('attachment');
+    Route::get('/artikel/{post:slug}/foto/{photo}', [PortalApcaController::class, 'showPhoto'])->whereUuid('photo')->name('photo');
 });

@@ -1,0 +1,92 @@
+function filterCategories(section, select, follow) {
+    const groups = Array.from(select.querySelectorAll('optgroup'));
+
+    function refresh() {
+        const previous = select.value;
+        const available = groups.filter(group => group.dataset.section === section.value);
+        groups.forEach(group => group.remove());
+        select.append(...available);
+        select.value = Array.from(select.options).some(option => option.value === previous) ? previous : '';
+        follow?.(section.value, select.value);
+    }
+
+    section.addEventListener('change', refresh);
+    select.addEventListener('change', () => follow?.(section.value, select.value));
+    refresh();
+}
+
+const editor = document.querySelector('.pa-editor-form');
+if (editor) {
+    const schedule = document.querySelector('#pa-editor-schedule');
+    const qms = document.querySelector('#pa-post-qms-field');
+    const content = document.querySelector('#pa-post-content');
+    const contentLabel = document.querySelector('#pa-post-content-label');
+
+    filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
+        const scheduling = section === 'hse' && category === schedule.dataset.schedule;
+        const gallery = section === 'hse' && category.startsWith('gallery_hse');
+        schedule.hidden = !scheduling;
+        schedule.disabled = !scheduling;
+        qms.hidden = section !== 'qms';
+        qms.querySelector('select').disabled = qms.hidden;
+        content.required = !(scheduling || gallery || section === 'qms');
+        contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
+    });
+
+    const photos = document.querySelector('#pa-editor-photos');
+    const preview = document.querySelector('#pa-editor-preview');
+    let urls = [];
+
+    function showPhotos() {
+        urls.forEach(url => URL.revokeObjectURL(url));
+        urls = [];
+        const files = Array.from(photos.files);
+        preview.replaceChildren();
+        preview.hidden = files.length === 0;
+
+        files.slice(0, 12).forEach((file, index) => {
+            const row = document.createElement('li');
+            const name = document.createElement('span');
+            name.textContent = file.name;
+            if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                const image = document.createElement('img');
+                image.alt = '';
+                image.src = URL.createObjectURL(file);
+                urls.push(image.src);
+                row.append(image);
+            }
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'pa-btn pa-btn--secondary';
+            remove.textContent = 'Buang';
+            remove.setAttribute('aria-label', 'Buang pilihan foto ' + file.name);
+            remove.addEventListener('click', () => {
+                const remaining = new DataTransfer();
+                files.forEach((candidate, position) => {
+                    if (position !== index) remaining.items.add(candidate);
+                });
+                photos.files = remaining.files;
+                showPhotos();
+                (preview.querySelectorAll('button')[index] || preview.querySelector('button') || photos).focus();
+            });
+            row.append(name, remove);
+            preview.append(row);
+        });
+        photos.setCustomValidity(files.length > 12 ? 'Maksimal 12 foto per unggahan.' : '');
+    }
+
+    photos.addEventListener('change', showPhotos);
+    editor.addEventListener('submit', () => {
+        document.querySelector('#pa-editor-progress').hidden = false;
+        editor.querySelector('button[type="submit"]:not([form])').disabled = true;
+    });
+}
+
+const filter = document.querySelector('#pa-filter-section');
+if (filter) filterCategories(filter, document.querySelector('#pa-filter-sub'));
+
+document.querySelectorAll('[data-confirm]').forEach(button => {
+    button.addEventListener('click', event => {
+        if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+    });
+});

@@ -1,0 +1,117 @@
+.pa-editor,
+.pa-editor-form {
+    display: grid;
+    gap: 1rem;
+}
+
+.pa-editor {
+    font-family: "Inter Variable", Inter, system-ui, sans-serif;
+}
+
+#pa-editor-title {
+    scroll-margin-top: 5rem;
+    font-size: 1.1875rem;
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.pa-editor-group {
+    min-inline-size: 0;
+    padding: 0.8rem 0 0;
+    border: 0;
+    border-top: 1px solid var(--scm-line);
+}
+
+.pa-editor-group legend {
+    padding-inline-end: 0.75rem;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+.pa-editor .pa-editor-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pa-editor-fields > .scm-field:has(#scm-post-title) {
+    grid-column: 1 / -1;
+}
+
+.pa-editor .pa-editor-media {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.pa-editor :is(.pa-editor-media, .pa-editor-fields, .pa-editor-schedule) > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pa-editor .scm-field :is(input, select, textarea) {
+    --ik-font-copy: 1rem;
+    border-color: var(--ik-border-strong, #858078);
+    font-size: var(--ik-font-copy);
+    line-height: 1.45;
+}
+
+.pa-editor .scm-field input[type="file"] {
+    --ik-font-copy: 0.875rem;
+}
+
+.pa-editor .scm-help {
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+.pa-editor :is(input[type="file"], button, a):focus-visible {
+    outline: 2px solid var(--ik-primary, #005fcc);
+    outline-offset: 2px;
+}
+
+.pa-editor-thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: 0.75rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pa-editor-thumbs li {
+    display: grid;
+    align-content: start;
+    gap: 0.25rem;
+    font-size: 0.8125rem;
+}
+
+.pa-media-error {
+    color: var(--ik-danger, #b4233b);
+    font-size: 0.875rem;
+}
+
+.pa-editor-thumbs img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border: 1px solid var(--scm-line);
+}
+
+.pa-editor-thumbs button {
+    justify-self: start;
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    text-decoration: underline;
+}
+
+.pa-editor-publish {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+}
+
+@media (max-width: 42rem) {
+    .pa-editor :is(.pa-editor-fields, .pa-editor-media) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

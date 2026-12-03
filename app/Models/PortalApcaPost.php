@@ -1,0 +1,240 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class PortalApcaPost extends Model
+{
+    public const SECTIONS = [
+        'project_info' => 'Project Info',
+        'news' => 'News',
+        'hse' => 'HSE',
+        'qms' => 'QMS',
+        'marketing_tools' => 'Marketing Tools',
+        'about_portal' => 'About Portal',
+        'pojok_serba_serbi' => 'Pojok Serba Serbi',
+    ];
+
+    public const HSE_SCHEDULE = 'info_hse_jadwal_pemeriksaan';
+
+    public const GALLERY_CATEGORIES = [
+        'gallery_hse_fire_drill' => 'Fire Drill',
+        'gallery_hse_safety_induction' => 'Safety Induction',
+        'gallery_hse_donor_darah' => 'Donor Darah',
+        'gallery_hse_hse_award' => 'HSE Award',
+        'gallery_hse_inspeksi_k3' => 'Inspeksi K3',
+        'gallery_hse_pemeriksaan_bulanan' => 'Pemeriksaan Bulanan',
+        'gallery_hse_training_apar' => 'Training APAR',
+        'gallery_hse_toolbox_meeting' => 'Toolbox Meeting',
+        'gallery_hse_training_hydrant' => 'Training Hydrant',
+        'gallery_hse' => 'Dokumentasi Umum',
+    ];
+
+    public const QMS_GROUPS = [
+        'k3l' => 'K3L',
+        'konstruksi' => 'Konstruksi',
+        'mutu' => 'Mutu',
+    ];
+
+    public const SUB_SECTIONS = [
+        'project_info' => [
+            'project_apca' => 'Project APCA',
+            'project_kpmog' => 'Project KPMOG',
+        ],
+        'news' => [],
+        'hse' => [
+            'info_hse' => 'Info HSE (Umum)',
+            self::HSE_SCHEDULE => 'Info HSE · Jadwal Pemeriksaan Karyawan',
+            'info_hse_donor_darah' => 'Info HSE · Surat Instruksi Aksi Donor Darah',
+            'info_hse_program' => 'Info HSE · Program HSE',
+            ...self::GALLERY_CATEGORIES,
+        ],
+        'qms' => [
+            'pedoman_apca' => 'Pedoman · Pedoman APCA',
+            'pedoman_kpmog' => 'Pedoman · Pedoman KPMOG',
+            'prosedur_apca' => 'Prosedur Perusahaan · Prosedur APCA',
+            'prosedur_kpmog' => 'Prosedur Perusahaan · Prosedur KPMOG',
+            'instruksi_kerja_apca' => 'Instruksi Kerja · Instruksi Kerja APCA',
+            'instruksi_kerja_kpmog' => 'Instruksi Kerja · Instruksi Kerja KPMOG',
+            'kebijakan_apca' => 'Kebijakan Perusahaan · Kebijakan APCA',
+            'kebijakan_kpmog' => 'Kebijakan Perusahaan · Kebijakan KPMOG',
+            'form_apca' => 'Formulir · Form APCA',
+            'form_kpmog' => 'Formulir · Form KPMOG',
+        ],
+        'marketing_tools' => [],
+        'about_portal' => [],
+        'pojok_serba_serbi' => [
+            'informasi_tips' => 'Informasi & Tips Menarik',
+            'gallery_other_event' => 'Photo Gallery · Other Event',
+            'gallery_project' => 'Photo Gallery · Project',
+        ],
+    ];
+
+    public const MENU_GROUPS = [
+        'project_info' => [
+            ['label' => 'Project APCA', 'sub' => 'project_apca'],
+            ['label' => 'Project KPMOG', 'sub' => 'project_kpmog'],
+        ],
+        'hse' => [
+            ['label' => 'Info HSE', 'items' => [
+                ['label' => 'Semua Info HSE', 'sub' => 'info_hse'],
+                ['label' => 'Jadwal Pemeriksaan Karyawan', 'sub' => 'info_hse_jadwal_pemeriksaan'],
+                ['label' => 'Surat Instruksi Aksi Donor Darah', 'sub' => 'info_hse_donor_darah'],
+                ['label' => 'Program HSE', 'sub' => 'info_hse_program'],
+            ]],
+            ['label' => 'Galeri HSE', 'sub' => 'gallery_hse'],
+        ],
+        'qms' => [
+            ['label' => 'Pedoman', 'items' => [
+                ['label' => 'Pedoman APCA', 'sub' => 'pedoman_apca'],
+                ['label' => 'Pedoman KPMOG', 'sub' => 'pedoman_kpmog'],
+            ]],
+            ['label' => 'Prosedur Perusahaan', 'items' => [
+                ['label' => 'Prosedur APCA', 'sub' => 'prosedur_apca'],
+                ['label' => 'Prosedur KPMOG', 'sub' => 'prosedur_kpmog'],
+            ]],
+            ['label' => 'Instruksi Kerja', 'items' => [
+                ['label' => 'Instruksi Kerja APCA', 'sub' => 'instruksi_kerja_apca'],
+                ['label' => 'Instruksi Kerja KPMOG', 'sub' => 'instruksi_kerja_kpmog'],
+            ]],
+            ['label' => 'Kebijakan Perusahaan', 'items' => [
+                ['label' => 'Kebijakan APCA', 'sub' => 'kebijakan_apca'],
+                ['label' => 'Kebijakan KPMOG', 'sub' => 'kebijakan_kpmog'],
+            ]],
+            ['label' => 'Formulir', 'items' => [
+                ['label' => 'Form APCA', 'sub' => 'form_apca'],
+                ['label' => 'Form KPMOG', 'sub' => 'form_kpmog'],
+            ]],
+        ],
+        'pojok_serba_serbi' => [
+            ['label' => 'Informasi & Tips Menarik', 'sub' => 'informasi_tips'],
+            ['label' => 'Photo Gallery', 'items' => [
+                ['label' => 'Other Event', 'sub' => 'gallery_other_event'],
+                ['label' => 'Project', 'sub' => 'gallery_project'],
+            ]],
+        ],
+    ];
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return [
+            'is_published' => 'boolean',
+            'is_pinned' => 'boolean',
+            'views_count' => 'integer',
+            'published_at' => 'datetime',
+            'photos' => 'array',
+            'event_start_date' => 'date',
+            'event_end_date' => 'date',
+        ];
+    }
+
+    public function scopePublished(Builder $query): Builder
+    {
+        return $query->where('is_published', true);
+    }
+
+    public function sectionLabel(): string
+    {
+        return self::SECTIONS[$this->section] ?? strtoupper($this->section);
+    }
+
+    public function subSectionLabel(): ?string
+    {
+        if (! $this->sub_section) {
+            return null;
+        }
+
+        return self::SUB_SECTIONS[$this->section][$this->sub_section] ?? $this->sub_section;
+    }
+
+    public function isImageAttachment(): bool
+    {
+        if (! $this->attachment_path) {
+            return false;
+        }
+
+        $ext = strtolower(pathinfo($this->attachment_name ?: $this->attachment_path, PATHINFO_EXTENSION));
+
+        return in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+    }
+
+    public function isPdfAttachment(): bool
+    {
+        if (! $this->attachment_path) {
+            return false;
+        }
+
+        $ext = strtolower(pathinfo($this->attachment_name ?: $this->attachment_path, PATHINFO_EXTENSION));
+
+        return $ext === 'pdf';
+    }
+
+    public function isVideoAttachment(): bool
+    {
+        if (! $this->attachment_path) {
+            return false;
+        }
+
+        $ext = strtolower(pathinfo($this->attachment_name ?: $this->attachment_path, PATHINFO_EXTENSION));
+
+        return in_array($ext, ['mp4', 'webm', 'mov', 'm4v'], true);
+    }
+
+    public function thumbnailUrl(): string
+    {
+        if ($photo = ($this->photos ?? [])[0] ?? null) {
+            return $this->photoUrl($photo);
+        }
+
+        if ($this->isImageAttachment()) {
+            return route('portal-apca.attachment', ['post' => $this, 'inline' => 1]);
+        }
+
+        $sectionCovers = [
+            'project_info' => 'img/portal-apca/project_info.svg',
+            'news' => 'img/portal-apca/news.svg',
+            'hse' => 'img/portal-apca/hse.svg',
+            'qms' => 'img/portal-apca/qms.svg',
+            'marketing_tools' => 'img/portal-apca/marketing_tools.svg',
+            'about_portal' => 'img/portal-apca/about_portal.svg',
+            'pojok_serba_serbi' => 'img/portal-apca/pojok_serba_serbi.svg',
+        ];
+
+        return asset($sectionCovers[$this->section] ?? 'img/portal-apca/news.svg');
+    }
+
+    public function photoUrl(array $photo): string
+    {
+        return route('portal-apca.photo', ['post' => $this, 'photo' => $photo['id']]);
+    }
+
+    public function galleryMedia(): array
+    {
+        $media = $this->photos ?? [];
+        if ($this->isImageAttachment() || $this->isVideoAttachment()) {
+            $media[] = null;
+        }
+
+        return $media;
+    }
+
+    public function isHseSchedule(): bool
+    {
+        return $this->section === 'hse' && $this->sub_section === self::HSE_SCHEDULE;
+    }
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function updater(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
+    }
+}

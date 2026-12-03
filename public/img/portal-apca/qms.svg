@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#064e3b"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <circle cx="525" cy="300" r="145" fill="#ffffff" fill-opacity="0.07"/>
+  <circle cx="125" cy="95" r="95" fill="#34d399" fill-opacity="0.12"/>
+  <rect x="44" y="44" width="96" height="32" rx="16" fill="#ffffff" fill-opacity="0.16"/>
+  <text x="92" y="65" fill="#d1fae5" font-family="Inter, Segoe UI, sans-serif" font-size="14" font-weight="700" text-anchor="middle" letter-spacing="0.08em">QMS</text>
+  <g stroke="#d1fae5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.94">
+    <circle cx="320" cy="192" r="70"/>
+    <path d="M292 192l20 20 38-40"/>
+    <path d="M284 254l-16 62 52-24 52 24-16-62"/>
+  </g>
+</svg>

@@ -1,0 +1,182 @@
+{% extends "layout.html" %}
+{% from "components.html" import pagination as pager %}
+{% block content %}
+<header class="pa-block-header">
+    <h1 class="pa-section-heading">Kelola Konten</h1>
+</header>
+{% if status %}<p class="pa-editor-notice" role="status">{{ status }}</p>{% endif %}
+{% if error %}<p class="pa-editor-notice pa-editor-error" role="alert">{{ error }}</p>{% endif %}
+
+<section class="pa-editor" id="editor" aria-labelledby="pa-editor-title">
+    <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% else %}Tambah Konten{% endif %}</h2>
+    <form action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
+        <input type="hidden" name="_token" value="{{ viewer.csrf }}">
+        <input type="hidden" name="action" value="save">
+        {% if edit %}<input type="hidden" name="id" value="{{ edit }}">{% endif %}
+
+        <fieldset>
+            <legend>Detail konten</legend>
+            <div class="pa-editor-grid">
+                <label for="pa-post-section">Kanal <span aria-hidden="true">*</span>
+                    <select id="pa-post-section" name="section" required>
+                        {% for section in sections %}<option value="{{ section.key }}"{% if editor.section == section.key %} selected{% endif %}>{{ section.label }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label for="pa-post-sub">Kategori
+                    <select id="pa-post-sub" name="sub_section">
+                        <option value="">Umum</option>
+                        {% for section in sections %}
+                        <optgroup label="{{ section.label }}" data-section="{{ section.key }}">
+                            {% for item in categories[section.key] %}<option value="{{ item.key }}"{% if editor.section == section.key and editor.sub_section == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+                        </optgroup>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label for="pa-post-qms" id="pa-post-qms-field">Kelompok dokumen
+                    <select id="pa-post-qms" name="qms_group">
+                        <option value="">Umum</option>
+                        {% for item in qms_groups %}<option value="{{ item.key }}"{% if editor.qms_group == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label class="pa-editor-wide" for="pa-post-title">Judul <span aria-hidden="true">*</span>
+                    <input id="pa-post-title" name="title" type="text" value="{{ editor.title or '' }}" maxlength="255" required>
+                </label>
+                <label for="pa-post-summary">Ringkasan
+                    <textarea id="pa-post-summary" name="summary" rows="3" maxlength="1000" aria-describedby="pa-editor-summary-help">{{ editor.summary or '' }}</textarea>
+                    <small id="pa-editor-summary-help">Opsional. Ringkasan muncul di daftar konten dan di bawah judul.</small>
+                </label>
+                <label for="pa-post-content"><span id="pa-post-content-label">Isi konten</span>
+                    <textarea id="pa-post-content" name="content" rows="5">{{ editor.content or '' }}</textarea>
+                </label>
+            </div>
+        </fieldset>
+
+        <fieldset id="pa-editor-schedule" data-schedule="{{ schedule_key }}">
+            <legend>Jadwal pemeriksaan</legend>
+            <div class="pa-editor-grid">
+                <label for="pa-event-start">Tanggal mulai <input id="pa-event-start" type="date" name="event_start_date" value="{{ editor.event_start_date or '' }}"></label>
+                <label for="pa-event-end">Tanggal selesai <input id="pa-event-end" type="date" name="event_end_date" value="{{ editor.event_end_date or '' }}"></label>
+                <label for="pa-event-time-start">Jam mulai (WIB) <input id="pa-event-time-start" type="time" name="event_start_time" value="{{ editor.event_start_time or '' }}"></label>
+                <label for="pa-event-time-end">Jam selesai (WIB) <input id="pa-event-time-end" type="time" name="event_end_time" value="{{ editor.event_end_time or '' }}"></label>
+                <label class="pa-editor-wide" for="pa-event-location">Lokasi <input id="pa-event-location" name="event_location" value="{{ editor.event_location or '' }}" maxlength="255"></label>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend>Foto dan lampiran</legend>
+            <div class="pa-editor-grid">
+                <div>
+                    <label for="pa-editor-photos">Foto</label>
+                    <input id="pa-editor-photos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-editor-photos-help">
+                    <small id="pa-editor-photos-help">JPG, PNG atau WebP. Maksimal 12 foto per unggahan, masing-masing 10 MB. Foto pertama menjadi sampul.</small>
+                    {% if saved.photo_items %}
+                    <ul class="pa-editor-photo-list" aria-label="Foto tersimpan">
+                        {% for photo in saved.photo_items %}
+                        <li><img src="{{ photo.url }}" alt="" loading="lazy"><span>{{ photo.name }}</span><button class="pa-btn pa-btn--secondary" type="submit" form="remove-photo-{{ loop.index }}" data-confirm="Hapus foto ini?" aria-label="Hapus foto {{ photo.name }}">Hapus</button></li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                    <ul class="pa-editor-photo-list" id="pa-editor-preview" aria-label="Pratinjau foto baru" hidden></ul>
+                </div>
+                <div>
+                    <label for="pa-editor-attachment">Lampiran atau video</label>
+                    <input id="pa-editor-attachment" name="attachment" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.m4v" aria-describedby="pa-editor-attachment-help">
+                    <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto, dan video.</small>
+                    {% if saved.attachment_kind %}
+                    <div class="pa-editor-actions">
+                        <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>
+                        <button class="pa-btn pa-btn--secondary" type="submit" form="remove-attachment" data-confirm="Hapus lampiran ini?">Hapus lampiran</button>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </fieldset>
+        <div class="pa-editor-options">
+            <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> Publikasikan di Portal APCA</label>
+            <label><input type="checkbox" name="is_pinned" value="1"{% if editor.is_pinned %} checked{% endif %}> Sematkan di atas</label>
+        </div>
+        <div class="pa-editor-actions">
+            <button class="pa-btn" type="submit">Simpan Konten</button>
+            {% if edit %}<a class="pa-btn pa-btn--secondary" href="{{ new_url }}#editor">Batal ubah</a>{% endif %}
+            <span role="status" id="pa-editor-progress" hidden>Konten sedang dikirim…</span>
+        </div>
+    </form>
+
+    {% for photo in saved.photo_items %}
+    <form id="remove-photo-{{ loop.index }}" action="{{ manage_url }}" method="post">
+        <input type="hidden" name="_token" value="{{ viewer.csrf }}">
+        <input type="hidden" name="action" value="remove_photo">
+        <input type="hidden" name="id" value="{{ edit }}">
+        <input type="hidden" name="photo_id" value="{{ photo.id }}">
+    </form>
+    {% endfor %}
+    {% if saved.attachment_kind %}
+    <form id="remove-attachment" action="{{ manage_url }}" method="post">
+        <input type="hidden" name="_token" value="{{ viewer.csrf }}">
+        <input type="hidden" name="action" value="remove_attachment">
+        <input type="hidden" name="id" value="{{ edit }}">
+    </form>
+    {% endif %}
+</section>
+
+<section class="pa-editor pa-editor-index" aria-labelledby="pa-editor-list-title">
+    <div class="pa-block-header">
+        <h2 class="pa-section-heading" id="pa-editor-list-title">Daftar Konten</h2>
+        <a class="pa-btn pa-btn--secondary" href="{{ new_url }}#editor">Tambah Konten</a>
+    </div>
+    <form action="{{ manage_url }}#pa-editor-list-title" method="get" class="pa-editor-filters">
+        <label for="pa-filter-section">Kanal
+            <select id="pa-filter-section" name="section">
+                <option value="">Semua kanal</option>
+                {% for section in sections %}<option value="{{ section.key }}"{% if filter_section == section.key %} selected{% endif %}>{{ section.label }}</option>{% endfor %}
+            </select>
+        </label>
+        <label for="pa-filter-sub">Kategori
+            <select id="pa-filter-sub" name="sub">
+                <option value="">Semua kategori</option>
+                {% for section in sections %}
+                <optgroup label="{{ section.label }}" data-section="{{ section.key }}">
+                    {% for item in categories[section.key] %}<option value="{{ item.key }}"{% if filter_section == section.key and filter_sub == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+        </label>
+        <label for="pa-filter-search">Cari judul atau ringkasan
+            <input id="pa-filter-search" type="search" name="q" value="{{ filter_search }}">
+        </label>
+        <button class="pa-btn" type="submit">Cari</button>
+    </form>
+    {% if posts %}
+    <div class="pa-editor-table" role="region" aria-label="Tabel konten Portal APCA" tabindex="0">
+        <table>
+            <thead><tr><th scope="col">Judul</th><th scope="col">Kanal</th><th scope="col">Status</th><th scope="col">Dibaca</th><th scope="col">Aksi</th></tr></thead>
+            <tbody>
+                {% for post in posts %}
+                <tr>
+                    <th scope="row"><a href="{{ post.url }}">{{ post.title }}</a><small>{{ post.date }}{% if post.is_pinned %} · Disematkan{% endif %}{% if post.photo_items %} · {{ post.photo_items|length }} foto{% endif %}{% if post.attachment_kind %} · Lampiran{% endif %}</small></th>
+                    <td>{{ post.section_label }}{% if post.sub_label %}<small>{{ post.sub_label }}</small>{% endif %}</td>
+                    <td data-published="{{ post.is_published }}">{% if post.is_published %}Terbit{% else %}Draf{% endif %}</td>
+                    <td>{{ post.views_count }}</td>
+                    <td>
+                        <div class="pa-editor-actions">
+                            <a class="pa-btn pa-btn--secondary" href="{{ manage_url }}?edit={{ post.id }}#editor" aria-label="Ubah {{ post.title }}">Ubah</a>
+                            <form action="{{ manage_url }}" method="post">
+                                <input type="hidden" name="_token" value="{{ viewer.csrf }}">
+                                <input type="hidden" name="action" value="publish">
+                                <input type="hidden" name="id" value="{{ post.id }}">
+                                <button class="pa-btn pa-btn--secondary" type="submit" aria-label="{% if post.is_published %}Jadikan draf{% else %}Terbitkan{% endif %} {{ post.title }}">{% if post.is_published %}Jadikan draf{% else %}Terbitkan{% endif %}</button>
+                            </form>
+                            <a class="pa-btn pa-btn--secondary" href="{{ manage_url }}?confirm={{ post.id }}" aria-label="Hapus {{ post.title }}">Hapus</a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="pa-empty">Belum ada konten yang cocok dengan filter.</p>
+    {% endif %}
+    {{ pager(pagination) }}
+</section>
+{% endblock %}

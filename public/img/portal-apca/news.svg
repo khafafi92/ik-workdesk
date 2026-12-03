@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="640" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#005fcc"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="400" fill="url(#bg)"/>
+  <circle cx="520" cy="320" r="150" fill="#ffffff" fill-opacity="0.07"/>
+  <circle cx="140" cy="90" r="90" fill="#60a5fa" fill-opacity="0.12"/>
+  <rect x="44" y="44" width="110" height="32" rx="16" fill="#ffffff" fill-opacity="0.14"/>
+  <text x="99" y="65" fill="#dbeafe" font-family="Inter, Segoe UI, sans-serif" font-size="14" font-weight="700" text-anchor="middle" letter-spacing="0.08em">NEWS</text>
+  <g stroke="#dbeafe" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <rect x="224" y="118" width="156" height="172" rx="14"/>
+    <path d="M380 158h36v108a24 24 0 0 1-24 24h-12"/>
+    <path d="M254 156h96M254 190h96M254 224h62"/>
+    <rect x="254" y="246" width="96" height="18" rx="4" fill="#dbeafe" fill-opacity="0.22" stroke="none"/>
+  </g>
+</svg>

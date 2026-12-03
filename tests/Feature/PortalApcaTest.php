@@ -1,0 +1,488 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\PortalApcaManage;
+use App\Models\Permission;
+use App\Models\PortalApcaPost;
+use App\Models\User;
+use Database\Seeders\PortalApcaSeeder;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PortalApcaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function beforeRefreshingDatabase(): void
+    {
+        $this->assertSame('testing', app()->environment());
+        $this->assertSame(':memory:', config('database.connections.sqlite.database'));
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+    }
+
+    public function test_full_rust_pages_are_forwarded_with_workdesk_access_context(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true, 'services.portal_apca_rust.pages' => true]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8792/ui/feed*' => Http::response('<main>Beranda dari Rust</main>'),
+            'http://127.0.0.1:8792/ui/manage*' => Http::response('<main>Kelola Konten dari Rust</main>'),
+        ]);
+
+        $this->get(route('portal-apca.index'))->assertOk()->assertSee('Beranda dari Rust');
+        $this->get(route('portal-apca.manage'))->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create(['is_admin' => false]))
+            ->get(route('portal-apca.manage', ['can_manage' => true]))->assertForbidden();
+        $manager = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($manager)
+            ->get(route('portal-apca.manage'))->assertOk()->assertSee('Kelola Konten dari Rust');
+
+        Http::assertSentCount(2);
+        Http::assertSent(function (ClientRequest $request) use ($manager): bool {
+            $encoded = $request->header('X-Portal-Context')[0] ?? '';
+            $viewer = json_decode(base64_decode($encoded), true);
+
+            return str_contains($request->url(), '/ui/manage') && $viewer['can_manage'] === true
+                && $viewer['id'] === $manager->id && $request->hasHeader('Authorization');
+        });
+    }
+
+    public function test_rust_feeds_render_and_paginate_without_a_laravel_post_lookup(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true]);
+        $post = [
+            'id' => 101,
+            'section' => 'news',
+            'slug' => 'berita-dari-rust',
+            'title' => 'Berita dari Rust',
+            'summary' => 'Ringkasan.',
+            'content' => 'Isi dari backend Rust.',
+            'is_published' => true,
+            'is_pinned' => false,
+            'views_count' => 3,
+        ];
+        $sidebar = ['section_counts' => ['news' => 24], 'popular' => [], 'documents' => []];
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8792/feed' => Http::response([
+                'posts' => [$post], 'total' => 24, 'gallery_albums' => [], 'sidebar' => $sidebar,
+            ]),
+            'http://127.0.0.1:8792/article' => Http::response([
+                'post' => $post, 'author' => 'Editor Portal', 'related' => [], 'sidebar' => $sidebar,
+            ]),
+        ]);
+
+        $this->get(route('portal-apca.section', ['section' => 'news', 'page' => 2, 'q' => 'Rust']))
+            ->assertOk()
+            ->assertSee('Berita dari Rust')
+            ->assertSee('Berikutnya');
+        $this->get(route('portal-apca.show', ['post' => $post['slug']]))
+            ->assertOk()
+            ->assertSee('Isi dari backend Rust.')
+            ->assertSee('Oleh Editor Portal');
+
+        Http::assertSent(fn (ClientRequest $request): bool => str_ends_with($request->url(), '/feed')
+            && $request['page'] === 2 && $request['search'] === 'Rust' && $request->hasHeader('Authorization'));
+        $this->assertDatabaseCount('portal_apca_posts', 0);
+    }
+
+    public function test_rust_media_uses_the_workdesk_session_for_content_access(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true]);
+        Storage::fake('local');
+        Storage::disk('local')->put('portal-apca-attachments/rust-test.pdf', '%PDF');
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8792/media' => fn (ClientRequest $request) => $request['can_manage']
+                ? Http::response(['attachment_path' => 'portal-apca-attachments/rust-test.pdf', 'attachment_name' => 'rust-test.pdf'])
+                : Http::response(null, 404),
+        ]);
+        $url = route('portal-apca.attachment', ['post' => 'rust-draft', 'can_manage' => 1]);
+
+        $this->get($url)->assertNotFound();
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get($url)->assertOk()->assertDownload('rust-test.pdf');
+    }
+
+    public function test_guests_can_access_portal_apca_without_logging_in(): void
+    {
+        Storage::fake('local');
+        $employee = User::factory()->create(['is_admin' => false]);
+        $published = PortalApcaPost::create([
+            'section' => 'hse',
+            'title' => 'Panduan Internal Karyawan',
+            'slug' => 'panduan-internal-karyawan',
+            'content' => 'Konten internal.',
+            'is_published' => true,
+            'published_at' => now(),
+            'created_by' => $employee->id,
+            'updated_by' => $employee->id,
+        ]);
+
+        $path = UploadedFile::fake()->create('panduan-internal.pdf', 10, 'application/pdf')
+            ->store('portal-apca-attachments', 'local');
+        $published->update(['attachment_path' => $path, 'attachment_name' => 'panduan-internal.pdf']);
+
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('Portal APCA')
+            ->assertSee(route('portal-apca.index'))
+            ->assertSee('KPMOG')
+            ->assertSee('APCA Engineering');
+
+        $this->get(route('portal-apca.index'))
+            ->assertOk()
+            ->assertSee('Panduan Internal Karyawan');
+
+        $this->get(route('portal-apca.section', 'hse'))
+            ->assertOk()
+            ->assertSee('Panduan Internal Karyawan');
+
+        $this->get(route('portal-apca.show', $published))
+            ->assertOk()
+            ->assertSee('Konten internal.');
+
+        $this->get(route('portal-apca.attachment', $published))
+            ->assertOk()
+            ->assertDownload('panduan-internal.pdf');
+    }
+
+    public function test_authenticated_employee_can_browse_sections_search_and_download_attachments(): void
+    {
+        Storage::fake('local');
+        $employee = User::factory()->create(['is_admin' => false]);
+
+        $published = PortalApcaPost::create([
+            'section' => 'hse',
+            'title' => 'Panduan Keselamatan Kerja Lapangan',
+            'slug' => 'panduan-keselamatan-kerja-lapangan',
+            'summary' => 'Prosedur keselamatan terbaru.',
+            'content' => 'Isi lengkap panduan HSE.',
+            'is_published' => true,
+            'is_pinned' => true,
+            'published_at' => now(),
+            'created_by' => $employee->id,
+            'updated_by' => $employee->id,
+        ]);
+
+        $path = UploadedFile::fake()->create('hse-guide.pdf', 10, 'application/pdf')
+            ->store('portal-apca-attachments', 'local');
+        $published->update(['attachment_path' => $path, 'attachment_name' => 'hse-guide.pdf']);
+
+        $draft = PortalApcaPost::create([
+            'section' => 'news',
+            'title' => 'Draft Berita Internal',
+            'slug' => 'draft-berita-internal',
+            'content' => 'Belum terbit.',
+            'is_published' => false,
+            'created_by' => $employee->id,
+            'updated_by' => $employee->id,
+        ]);
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.index'))
+            ->assertOk()
+            ->assertSee('Portal APCA')
+            ->assertSee('Berita Utama')
+            ->assertDontSee('Kanal Informasi')
+            ->assertSee('Layanan Cepat WorkDesk')
+            ->assertSee('Konten Populer')
+            ->assertSee('Panduan Keselamatan Kerja Lapangan')
+            ->assertDontSee('Pusat Informasi')
+            ->assertDontSee('Disclaimer')
+            ->assertDontSee('Draft Berita Internal');
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.index', ['dokumen' => 1]))
+            ->assertOk()
+            ->assertSee('Panduan Keselamatan Kerja Lapangan');
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.section', 'hse'))
+            ->assertOk()
+            ->assertSee('Panduan Keselamatan Kerja Lapangan');
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.show', $published))
+            ->assertOk()
+            ->assertSee('Isi lengkap panduan HSE.')
+            ->assertSee('hse-guide.pdf');
+
+        $this->assertSame(1, $published->fresh()->views_count);
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.attachment', $published))
+            ->assertOk();
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.show', $draft))
+            ->assertNotFound();
+    }
+
+    public function test_admin_can_manage_portal_apca_posts_and_non_admin_is_forbidden(): void
+    {
+        Storage::fake('local');
+        $employee = User::factory()->create(['is_admin' => false]);
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        Livewire::actingAs($employee)->test(PortalApcaManage::class)->assertForbidden();
+
+        $upload = UploadedFile::fake()->create('qms-sop.pdf', 12, 'application/pdf');
+
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post', [
+                'section' => 'qms',
+                'title' => 'SOP Audit Mutu 2026',
+                'summary' => 'Ringkasan SOP QMS.',
+                'content' => 'Detail SOP audit mutu internal.',
+                'is_published' => true,
+                'is_pinned' => false,
+            ])
+            ->set('attachment', $upload)
+            ->call('savePost')
+            ->assertHasNoErrors()
+            ->assertSee('SOP Audit Mutu 2026');
+
+        $post = PortalApcaPost::where('title', 'SOP Audit Mutu 2026')->sole();
+        $this->assertSame('qms', $post->section);
+        $this->assertSame('qms-sop.pdf', $post->attachment_name);
+        Storage::disk('local')->assertExists($post->attachment_path);
+
+        $oldPath = $post->attachment_path;
+        $page->call('editPost', $post->id)
+            ->call('removeExistingAttachment')
+            ->assertHasNoErrors();
+        $this->assertNull($post->fresh()->attachment_path);
+        Storage::disk('local')->assertMissing($oldPath);
+
+        $page->call('deletePost', $post->id)->assertHasNoErrors();
+        $this->assertDatabaseMissing('portal_apca_posts', ['id' => $post->id]);
+    }
+
+    public function test_portal_apca_seeder_populates_all_sections_idempotently(): void
+    {
+        $employee = User::factory()->create(['is_admin' => false]);
+
+        $this->seed(PortalApcaSeeder::class);
+        $count = PortalApcaPost::count();
+        $this->assertGreaterThanOrEqual(10, $count);
+        foreach (array_keys(PortalApcaPost::SECTIONS) as $section) {
+            $this->assertTrue(PortalApcaPost::where('section', $section)->exists(), "Missing seeded section: {$section}");
+        }
+
+        $this->seed(PortalApcaSeeder::class);
+        $this->assertSame($count, PortalApcaPost::count());
+        $this->assertDatabaseHas('permissions', ['code' => 'portal.apca.manage', 'is_active' => true]);
+
+        $this->actingAs($employee)
+            ->get(route('portal-apca.section', ['section' => 'project_info', 'sub' => 'project_apca']))
+            ->assertOk()
+            ->assertSee('Project Info · Project APCA')
+            ->assertSee('Ringkasan Status Proyek Aktif APCA 2026');
+    }
+
+    public function test_delegated_content_admin_can_create_edit_toggle_publish_and_maintain_posts(): void
+    {
+        $this->seed(PortalApcaSeeder::class);
+        $contentAdmin = User::factory()->create(['is_admin' => false]);
+        $contentAdmin->directPermissions()->attach(Permission::where('code', 'portal.apca.manage')->sole());
+
+        $page = Livewire::actingAs($contentAdmin)->test(PortalApcaManage::class)
+            ->set('post', [
+                'section' => 'marketing_tools',
+                'title' => 'Brochure APCA 2026',
+                'summary' => 'Brosur layanan terbaru.',
+                'content' => 'Materi brosur resmi.',
+                'is_published' => true,
+                'is_pinned' => false,
+            ])
+            ->call('savePost')
+            ->assertHasNoErrors()
+            ->assertSee('Brochure APCA 2026');
+
+        $post = PortalApcaPost::where('title', 'Brochure APCA 2026')->sole();
+
+        $page->call('togglePublish', $post->id)->assertHasNoErrors();
+        $this->assertFalse($post->fresh()->is_published);
+
+        $page->call('editPost', $post->id)
+            ->set('post.title', 'Brochure APCA 2026 Rev 2')
+            ->set('post.is_published', true)
+            ->call('savePost')
+            ->assertHasNoErrors()
+            ->assertSee('Brochure APCA 2026 Rev 2');
+    }
+
+    public function test_hse_info_and_gallery_sub_sections_support_pdf_and_video_previews(): void
+    {
+        Storage::fake('local');
+        $this->seed(PortalApcaSeeder::class);
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $this->get(route('portal-apca.section', ['section' => 'hse', 'sub' => 'info_hse']))
+            ->assertOk()
+            ->assertSee('Jadwal Pemeriksaan Kesehatan Karyawan (MCU)')
+            ->assertSee('Surat Instruksi Aksi Donor Darah')
+            ->assertSee('Program Kerja HSE');
+
+        $this->get(route('portal-apca.section', ['section' => 'hse', 'sub' => 'gallery_hse']))
+            ->assertOk()
+            ->assertSeeInOrder(['>Fire Drill</h2>', '>Safety Induction</h2>', '>Training Hydrant</h2>'], false)
+            ->assertSee('Lihat semua dokumentasi Fire Drill');
+
+        $pdf = UploadedFile::fake()->create('program-hse-2026.pdf', 100, 'application/pdf');
+        Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('sectionFilter', 'hse')
+            ->set('subSectionFilter', 'info_hse_program')
+            ->set('post', [
+                'section' => 'hse',
+                'sub_section' => 'info_hse_program',
+                'title' => 'Program HSE 2026 PDF',
+                'summary' => 'Dokumen resmi program HSE.',
+                'content' => 'Silakan lihat dokumen Program HSE di bawah ini.',
+                'is_published' => true,
+                'is_pinned' => false,
+            ])
+            ->set('attachment', $pdf)
+            ->call('savePost')
+            ->assertHasNoErrors();
+
+        $programPost = PortalApcaPost::where('title', 'Program HSE 2026 PDF')->sole();
+        $this->get(route('portal-apca.show', $programPost))
+            ->assertOk()
+            ->assertSee('iframe')
+            ->assertSee('program-hse-2026.pdf');
+        $this->get(route('portal-apca.attachment', ['post' => $programPost, 'inline' => 1]))
+            ->assertOk();
+
+        $video = UploadedFile::fake()->create('fire-drill-demo.mp4', 250, 'video/mp4');
+        Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post', [
+                'section' => 'hse',
+                'sub_section' => 'gallery_hse_fire_drill',
+                'title' => 'Video Simulasi Fire Drill 2026',
+                'summary' => 'Rekaman latihan evakuasi.',
+                'content' => 'Dokumentasi video simulasi fire drill.',
+                'is_published' => true,
+                'is_pinned' => false,
+            ])
+            ->set('attachment', $video)
+            ->call('savePost')
+            ->assertHasNoErrors();
+
+        $videoPost = PortalApcaPost::where('title', 'Video Simulasi Fire Drill 2026')->sole();
+        $this->get(route('portal-apca.show', $videoPost))
+            ->assertOk()
+            ->assertSee('<video', false);
+        $this->get(route('portal-apca.attachment', ['post' => $videoPost, 'inline' => 1]))
+            ->assertOk();
+    }
+
+    public function test_multiple_photos_and_a_document_can_be_saved_together_and_follow_post_access(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post.section', 'hse')
+            ->set('post.sub_section', 'gallery_hse_fire_drill')
+            ->set('post.title', 'Dokumentasi Uji Evakuasi')
+            ->set('post.is_published', false)
+            ->set('photos', [UploadedFile::fake()->create('bukan-foto.pdf', 10, 'application/pdf')])
+            ->call('savePost')
+            ->assertHasErrors(['photos.0' => 'image'])
+            ->set('photos', [])
+            ->set('photos', [
+                UploadedFile::fake()->image('latihan-1.jpg', 120, 80),
+                UploadedFile::fake()->image('latihan-2.png', 120, 80),
+            ])
+            ->set('attachment', UploadedFile::fake()->create('laporan-latihan.pdf', 12, 'application/pdf'))
+            ->call('savePost')
+            ->assertHasNoErrors();
+
+        $album = PortalApcaPost::where('title', 'Dokumentasi Uji Evakuasi')->sole();
+        $this->assertSame(['latihan-1.jpg', 'latihan-2.png'], array_column($album->photos, 'name'));
+        Storage::disk('local')->assertExists([$album->attachment_path, ...array_column($album->photos, 'path')]);
+        $photo = $album->photos[0];
+        $photoUrl = $album->photoUrl($photo);
+        $this->actingAs($admin)->get($photoUrl)->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->get($photoUrl)->assertNotFound();
+
+        $this->actingAs($admin);
+        $page->call('togglePublish', $album->id)->assertHasNoErrors();
+        $this->app['auth']->forgetGuards();
+        $this->get($photoUrl)->assertOk()->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->get(route('portal-apca.section', ['section' => 'hse', 'sub' => 'gallery_hse']))
+            ->assertOk()->assertSee($photoUrl)->assertSee('Lihat semua dokumentasi Fire Drill');
+        $this->get(route('portal-apca.section', ['section' => 'hse', 'sub' => 'gallery_hse_fire_drill']))
+            ->assertOk()->assertSee('2 foto');
+
+        $this->actingAs($admin);
+        $page->call('editPost', $album->id)
+            ->set('photos', [UploadedFile::fake()->image('latihan-3.png', 120, 80)])
+            ->call('savePost')->assertHasNoErrors();
+        $this->assertCount(3, $album->fresh()->photos);
+        $page->call('editPost', $album->id)
+            ->call('removeExistingPhoto', $photo['id'])->assertHasNoErrors();
+        Storage::disk('local')->assertMissing($photo['path']);
+        $this->assertCount(2, $album->fresh()->photos);
+        $this->get($photoUrl)->assertNotFound();
+        $paths = [$album->attachment_path, ...array_column($album->fresh()->photos, 'path')];
+        $page->call('deletePost', $album->id)->assertHasNoErrors();
+        Storage::disk('local')->assertMissing($paths);
+    }
+
+    public function test_structured_schedule_and_qms_document_groups_are_shown_in_their_sections(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post.section', 'hse')
+            ->set('post.sub_section', PortalApcaPost::HSE_SCHEDULE)
+            ->set('post.title', 'Jadwal pemeriksaan Oktober')
+            ->set('post.event_start_date', '2019-10-23')
+            ->set('post.event_end_date', '2019-10-22')
+            ->set('post.event_start_time', '08:30')
+            ->set('post.event_end_time', '11:00')
+            ->set('post.event_location', 'Kantor KPMOG, PSW Tower, Lantai 9')
+            ->call('savePost')->assertHasErrors(['event_end_date' => 'after_or_equal'])
+            ->set('post.event_end_date', '2019-10-24')
+            ->call('savePost')->assertHasNoErrors();
+
+        $scheduleUrl = route('portal-apca.section', ['section' => 'hse', 'sub' => PortalApcaPost::HSE_SCHEDULE]);
+        $this->get($scheduleUrl)->assertOk()
+            ->assertSeeInOrder(['Rabu, 23 Oktober 2019', 'Kamis, 24 Oktober 2019', '08:30–11:00 WIB', 'Kantor KPMOG, PSW Tower, Lantai 9']);
+
+        $page->set('post.section', 'qms')
+            ->set('post.sub_section', 'pedoman_kpmog')
+            ->set('post.qms_group', 'k3l')
+            ->set('post.title', 'Manual K3L KPMOG')
+            ->set('attachment', UploadedFile::fake()->create('manual-k3l.pdf', 12, 'application/pdf'))
+            ->call('savePost')->assertHasNoErrors();
+
+        $document = PortalApcaPost::where('title', 'Manual K3L KPMOG')->sole();
+        $this->get(route('portal-apca.section', ['section' => 'qms', 'sub' => 'pedoman_kpmog']))
+            ->assertOk()->assertSeeInOrder(['>K3L</h2>', 'Manual K3L KPMOG'], false)
+            ->assertSeeInOrder([
+                'aria-label="Jenis dokumen QMS"',
+                route('portal-apca.section', ['section' => 'qms', 'sub' => 'form_kpmog']),
+                'aria-labelledby="pa-qms-company-label"',
+                route('portal-apca.section', ['section' => 'qms', 'sub' => 'pedoman_apca']),
+            ], false)
+            ->assertSee(route('portal-apca.attachment', ['post' => $document, 'inline' => 1]));
+        $this->get(route('portal-apca.section', ['section' => 'qms', 'sub' => 'pedoman_apca']))
+            ->assertOk()->assertViewHas('posts', fn ($posts) => $posts->isEmpty());
+    }
+}

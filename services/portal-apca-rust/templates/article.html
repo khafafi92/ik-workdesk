@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% from "components.html" import category, event %}
+{% block content %}
+<article class="pa-article">
+    <div class="pa-card-meta">{{ category(post) }}{% if not post.is_published %}<span class="pa-badge pa-badge--pinned">Draf</span>{% endif %}</div>
+    <h1>{{ post.title }}</h1>
+    {% if post.summary %}<p class="pa-article-summary">{{ post.summary }}</p>{% endif %}
+    <div class="pa-card-meta pa-article-byline">
+        {% if author %}<span>Oleh {{ author }}</span>{% endif %}
+        <span>{{ post.date_time }}</span><span>{{ post.views_count }} kali dibaca</span>
+    </div>
+    {{ event(post.event) }}
+    {% if post.photo_items %}
+    <ul class="pa-article-photos" aria-label="Foto {{ post.title }}">
+        {% for photo in post.photo_items %}
+        <li><a href="{{ photo.url }}" aria-label="Buka foto {{ photo.name }}"><img src="{{ photo.url }}" alt="" loading="{{ 'eager' if loop.first else 'lazy' }}" decoding="async"></a></li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    {% if post.attachment_kind == "image" %}<figure class="pa-article-figure"><img src="{{ post.inline_url }}" alt="{{ post.title }}"></figure>
+    {% elif post.attachment_kind == "video" %}<figure class="pa-article-figure"><video controls preload="metadata" src="{{ post.inline_url }}"></video></figure>
+    {% endif %}
+    {% if post.content %}<div class="pa-article-body">{{ post.content }}</div>{% endif %}
+    {% if post.attachment_kind == "pdf" %}<div class="pa-pdf-viewer"><iframe src="{{ post.inline_url }}" title="{{ post.attachment_name or post.title }}" loading="lazy"></iframe></div>{% endif %}
+    <div class="pa-article-actions">
+        {% if post.attachment_kind %}<a class="pa-btn" href="{{ post.download_url }}">Unduh Lampiran{% if post.attachment_name %} ({{ post.attachment_name }}){% endif %}</a>{% endif %}
+        <a class="pa-btn pa-btn--secondary" href="{{ post.category_url }}"><span aria-hidden="true">&larr;</span> Kembali ke {{ post.sub_label or post.section_label }}</a>
+    </div>
+</article>
+{% if related %}
+<section class="pa-news-block" aria-labelledby="pa-related">
+    <div class="pa-block-header"><h2 id="pa-related" class="pa-section-heading">Informasi Terkait</h2></div>
+    <ul class="pa-side-list pa-related-list">
+        {% for item in related %}<li><a href="{{ item.url }}"><span>{{ item.title }}</span><small>{{ item.date }}</small></a></li>{% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}

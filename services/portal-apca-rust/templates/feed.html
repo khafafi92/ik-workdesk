@@ -1,0 +1,132 @@
+{% extends "layout.html" %}
+{% from "components.html" import category, event, media, pagination as pager, qms_nav %}
+{% block content %}
+{% if lead %}
+<section class="pa-newsroom-top" aria-labelledby="pa-lead-label">
+    <div class="pa-block-header"><p id="pa-lead-label" class="pa-edition-label">Berita Utama</p></div>
+    <article class="pa-headline">
+        <div class="pa-headline-body">
+            <div class="pa-card-meta">{{ category(lead) }}</div>
+            <h1 class="pa-headline-title"><a href="{{ lead.url }}">{{ lead.title }}</a></h1>
+            <p class="pa-headline-summary">{{ lead.summary or lead.lead_excerpt }}</p>
+            <div class="pa-card-meta"><span>{{ lead.date }}</span><span>{{ lead.views_count }} kali dibaca</span></div>
+            <div class="pa-headline-footer">
+                <a class="pa-readmore" href="{{ lead.url }}" aria-label="Baca artikel {{ lead.title }}">Baca artikel <span aria-hidden="true">&rarr;</span></a>
+                {% if lead.attachment_kind and lead.attachment_kind != "image" %}<a class="pa-attachment-chip" href="{{ lead.download_url }}">{{ lead.attachment_name or "Unduh lampiran" }}</a>{% endif %}
+            </div>
+        </div>
+        <a class="pa-headline-media" href="{{ lead.url }}" aria-label="{{ lead.title }}"><img src="{{ lead.thumbnail }}" alt="" fetchpriority="high"></a>
+    </article>
+</section>
+{% endif %}
+
+{% if highlights %}
+<section class="pa-news-block" aria-labelledby="pa-highlights">
+    <div class="pa-block-header"><h2 id="pa-highlights" class="pa-section-heading">Sorotan</h2></div>
+    <div class="pa-highlights-grid">
+        {% for post in highlights %}
+        <article class="pa-highlight-card">
+            <a class="pa-highlight-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async"></a>
+            <div class="pa-card-meta"><a class="pa-badge" href="{{ post.section_url }}">{{ post.section_label }}</a><span>{{ post.date }}</span></div>
+            <h3 class="pa-highlight-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if not lead or posts or pagination %}
+<section class="pa-news-block" aria-labelledby="pa-feed-heading">
+    <div class="pa-block-header">
+        {% if lead %}<h2 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h2>{% else %}<h1 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h1>{% endif %}
+        {% if search %}<span class="pa-block-meta">Hasil untuk "{{ search }}"</span>{% endif %}
+    </div>
+    {% if gallery and (sub != "gallery_hse" or general) %}
+        <a class="pa-gallery-link pa-gallery-back" href="{{ home_url }}/bagian/hse?sub=gallery_hse">Kembali ke Galeri HSE</a>
+    {% endif %}
+    {% if overview %}
+    <div class="pa-gallery-sections">
+        {% for group in gallery_groups %}
+        <section class="pa-gallery-section" aria-labelledby="pa-{{ group.key }}">
+            <div class="pa-gallery-heading">
+                <h2 class="pa-section-heading" id="pa-{{ group.key }}">{{ group.label }}</h2>
+                {% if group.albums %}<a class="pa-gallery-link" href="{{ group.url }}" aria-label="Lihat semua dokumentasi {{ group.label }}">Lihat semua</a>{% endif %}
+            </div>
+            {% if group.media %}<div class="pa-gallery-preview">{% for item in group.media %}{{ media(item, false) }}{% endfor %}</div>
+            {% elif group.albums %}<ul class="pa-side-list">{% for album in group.albums %}<li><a href="{{ album.url }}">{{ album.title }}</a></li>{% endfor %}</ul>
+            {% else %}<p class="pa-card-summary">Belum ada dokumentasi yang dipublikasikan.</p>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+    {% elif gallery and posts %}
+    <div class="pa-gallery-grid">
+        {% for album in posts %}
+        <article class="pa-gallery-card">
+            <div class="pa-gallery-body">
+                <h2 class="pa-highlight-title"><a href="{{ album.url }}">{{ album.title }}</a></h2>
+                <div class="pa-card-meta"><span>{{ album.date }}</span>{% if album.photo_items %}<span>{{ album.photo_items|length }} foto</span>{% endif %}</div>
+            </div>
+            {% if album.media %}<div class="pa-gallery-preview">{% for item in album.media %}{{ media(item, true) }}{% endfor %}</div>{% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    {% elif qms %}
+        {{ qms_nav(qms) }}
+        {% for group in qms.groups %}
+        <section class="pa-qms-group" aria-labelledby="pa-qms-{{ group.key }}">
+            <h2 class="pa-section-heading" id="pa-qms-{{ group.key }}">{{ group.label }}</h2>
+            <ul class="pa-side-list pa-qms-list">
+                {% for post in group.items %}
+                <li>
+                    <a href="{% if post.attachment_kind == 'pdf' %}{{ post.inline_url }}{% elif post.attachment_kind %}{{ post.download_url }}{% else %}{{ post.url }}{% endif %}">{{ post.title }}
+                        {% if post.attachment_name or post.sub_label %}<small>{{ post.attachment_name or post.sub_label }}</small>{% endif %}
+                    </a>
+                    {% if post.attachment_kind %}<a class="pa-qms-detail" href="{{ post.url }}" aria-label="Detail {{ post.title }}">Detail</a>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endfor %}
+    {% elif schedule and posts %}
+    <div class="pa-agenda">
+        {% for post in posts %}
+        <article class="pa-agenda-event">
+            {% if post.event %}<div class="pa-event-day" aria-hidden="true"><strong>{{ post.event.day }}</strong><span>{{ post.event.month_year }}</span></div>{% endif %}
+            <div class="pa-agenda-body">
+                <h2 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
+                {{ event(post.event) }}
+                {% if post.summary %}<p class="pa-card-summary">{{ post.summary }}</p>{% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% elif posts %}
+    <div class="pa-news-list">
+        {% for post in posts %}
+        <article class="pa-news-row">
+            <a class="pa-news-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async">{% if post.attachment_kind == "video" %}<span class="pa-video-badge">Video</span>{% endif %}</a>
+            <div class="pa-news-body">
+                <div class="pa-card-meta">{{ category(post) }} <span>{{ post.date }}</span> <span>{{ post.views_count }} kali dibaca</span>{% if post.attachment_kind %}<span>{% if post.attachment_kind == "video" %}Video tersedia{% else %}Lampiran tersedia{% endif %}</span>{% endif %}</div>
+                {% if lead %}<h3 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>{% else %}<h2 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>{% endif %}
+                <p class="pa-card-summary">{{ post.summary or post.excerpt }}</p>
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if not posts and not overview and not lead %}
+    <div class="pa-empty">
+        <p>{% if search %}Tidak ada hasil untuk "{{ search }}". Coba kata kunci lain.
+        {% elif qms %}Belum ada dokumen dalam kategori ini.
+        {% elif docs %}Belum ada artikel dengan lampiran di halaman ini.
+        {% elif section_title %}Belum ada informasi pada bagian {{ section_title }}.
+        {% else %}Belum ada informasi yang dipublikasikan di Portal APCA.{% endif %}</p>
+        {% if viewer.can_manage %}<a class="pa-btn" href="{{ manage_url }}">Kelola Konten</a>{% endif %}
+    </div>
+    {% endif %}
+    {{ pager(pagination) }}
+</section>
+{% endif %}
+{% endblock %}

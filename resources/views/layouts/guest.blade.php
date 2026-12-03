@@ -25,6 +25,12 @@
     </div>
 
     <nav class="wd-login-websites" aria-label="{{ __('Company websites') }}">
+        <a href="{{ route('portal-apca.index') }}">
+            Portal APCA
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 17 17 7M8 7h9v9" />
+            </svg>
+        </a>
         <a href="https://www.kpmog.com" target="_blank" rel="noopener noreferrer">
             KPMOG
             <svg viewBox="0 0 24 24" aria-hidden="true">
