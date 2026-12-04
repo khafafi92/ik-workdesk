@@ -236,6 +236,76 @@ class FinanceBudgetsTest extends TestCase
         $service->createLine($manager, $scope->id, ['department_id' => $other->id, 'account_id' => $account->id, 'amount' => '200']);
         Livewire::actingAs($requester)->test(DepartmentBudgets::class)->assertSee('Divisi QA satu')->assertSee('USD 100,00')->assertDontSee('Divisi QA dua');
         Livewire::actingAs($requester)->test(FinanceBudgets::class)->assertForbidden();
+
+        $supervisor = User::factory()->create(['is_admin' => false]);
+        Employee::create(['user_id' => $supervisor->id, 'department_id' => $department->id, 'name' => $supervisor->name, 'position_level' => 'manager', 'is_active' => true]);
+        $supervisor->directPermissions()->attach(Permission::where('code', 'scm.request')->sole());
+        Livewire::actingAs($supervisor)->test(DepartmentBudgets::class)
+            ->assertSee('Divisi QA satu')->assertDontSee('Divisi QA dua');
+        Livewire::actingAs($supervisor)->test(FinanceBudgets::class)->assertForbidden();
+    }
+
+    public function test_budget_usage_export_filters_department_and_dates_with_the_current_balance(): void
+    {
+        $this->seed(ScmSeeder::class);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $manager = $this->budgetManager(User::factory()->create(['is_admin' => false]));
+        $department = Department::create(['code' => 'REPORT-A', 'name' => 'Report Department A']);
+        $other = Department::create(['code' => 'REPORT-B', 'name' => 'Report Department B']);
+        $employee = Employee::create(['user_id' => $manager->id, 'department_id' => $department->id, 'name' => $manager->name, 'is_active' => true]);
+        $account = FinanceAccount::create(['company' => 'KPMOG', 'code' => 'REPORT-COA', 'name' => 'Travel Costs', 'is_active' => true,
+            'created_by' => $manager->id, 'updated_by' => $manager->id]);
+        $masters = app(BudgetMasters::class);
+        $budget = $masters->createBudget($manager, ['company' => 'KPMOG', 'year' => 2026, 'amount' => '2000']);
+        $scope = $masters->createScope($manager, $budget->id, ['need_type' => 'HO', 'amount' => '1500']);
+        $masters->createLine($manager, $scope->id, ['department_id' => $department->id, 'account_id' => $account->id, 'amount' => '800']);
+        $masters->createLine($manager, $scope->id, ['department_id' => $other->id, 'account_id' => $account->id, 'amount' => '500']);
+        $lines = $scope->lines()->get()->keyBy('department_id');
+
+        $travel = function (Department $owner, string $number, string $date, int $amount, ?TravelDocument $spd = null) use ($manager, $employee, $lines): TravelDocument {
+            return TravelDocument::create([
+                'kind' => $spd ? 'lpj' : 'spd', 'company' => 'KPMOG', 'number' => $number, 'number_key' => strtolower($number),
+                'issued_on' => $date, 'applied_on' => $date, 'employee_id' => $employee->id, 'department_id' => $owner->id,
+                'created_by' => $manager->id, 'finance_budget_line_id' => $lines->get($owner->id)->id,
+                'status' => 'approved', 'spd_id' => $spd?->id, 'data' => ['purpose' => 'Travel test'],
+                'employee_snapshot' => ['name' => $manager->name, 'department' => $owner->name], 'total_minor' => $amount,
+            ]);
+        };
+        $first = $travel($department, 'SPD-PERIOD-FIRST', '2026-11-01', 10000);
+        $travel($department, 'LPJ-PERIOD-LAST', '2026-11-30', 8000, $first);
+        $travel($department, 'SPD-PERIOD-BEFORE', '2026-10-31', 20000);
+        $travel($department, 'SPD-PERIOD-AFTER', '2026-12-01', 2500);
+        $travel($other, 'SPD-PERIOD-OTHER', '2026-11-15', 30000);
+
+        Excel::fake();
+        $page = Livewire::actingAs($manager)->test(FinanceBudgets::class)->call('openBudget', $budget->id)
+            ->assertSee('SPD-PERIOD-OTHER')
+            ->set('reportFilters', ['department' => (string) $department->id, 'from' => '2026-11-01', 'until' => '2026-11-30'])
+            ->assertSee('LPJ-PERIOD-LAST')
+            ->assertDontSee('SPD-PERIOD-BEFORE')
+            ->assertDontSee('SPD-PERIOD-AFTER')
+            ->assertDontSee('SPD-PERIOD-OTHER')
+            ->call('exportBudget')->assertHasNoErrors();
+
+        Excel::assertDownloaded("budget-usage-kpmog-2026-idr-dept-{$department->id}-from-2026-11-01-to-2026-11-30.xlsx", function (FinanceBudgetUsageExport $download): bool {
+            $rows = $download->array();
+            $this->assertSame('Report Department A', $rows[2][4]);
+            $this->assertSame('2026-11-01 – 2026-11-30', $rows[2][7]);
+            $this->assertSame(800.0, $rows[3][7]);
+            $this->assertSame(225.0, $rows[5][7]);
+            $this->assertSame(80.0, $rows[6][9]);
+            $this->assertSame(0.0, $rows[7][10]);
+            $this->assertSame(495.0, $rows[8][11]);
+            $this->assertSame(800.0, $rows[11][7]);
+            $this->assertSame('LPJ · LPJ-PERIOD-LAST', $rows[13][2]);
+            $this->assertCount(14, $rows);
+
+            return true;
+        });
+
+        $page->set('reportFilters.until', '2026-10-31')->call('exportBudget')->assertHasErrors('reportFilters.until');
+        $page->set('reportFilters.until', '2026-11-30')->set('reportFilters.department', '999999')
+            ->call('exportBudget')->assertHasErrors('reportFilters.department');
     }
 
     public function test_budget_scope_and_line_deletion_and_virement_transfer(): void

@@ -428,7 +428,7 @@ class HoApprovalsTest extends TestCase
         $data['requires_cbo3'] = true;
         $page = Livewire::actingAs($this->requester)->test(PurchaseRequests::class)
             ->call('newDraft', 'APCA')->assertSet('draft.requires_cbo3', false)
-            ->assertSee('Pengajuan di atas Rp5 juta')->assertDontSee('Estimasi total HO')
+            ->assertSee('Request exceeds IDR 5 million')->assertDontSee('Estimasi total HO')
             ->set('draft', $data)->call('saveDraft')->assertHasNoErrors()
             ->call('signPrepared')->assertHasNoErrors();
         $r = Procurement::sole();
@@ -624,15 +624,15 @@ class HoApprovalsTest extends TestCase
         $request = app(Signatures::class)->sign($this->requester, $request->id, $request->version);
         ApprovalRoute::where('company', 'APCA')->where('department_id', $this->department->id)->delete();
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $request->id)
-            ->assertSee('Belum diajukan')->assertSee('belum diatur di Pengaturan SCM')
-            ->assertSee('Pengajuan belum diteruskan kepada atasan.');
+            ->assertSee('Not Submitted')->assertSee('have not been configured in SCM Settings')
+            ->assertSee('The request has not been sent to the supervisor.');
         $jerry = $this->actor('Jerry');
         $this->requester->employee->update(['supervisor_employee_id' => $jerry->employee->id]);
         $this->approvals->saveRoute($this->scm, ['company' => 'APCA', 'department_id' => $this->department->id,
             'acknowledger_id' => $this->manager->id, 'cbo_id' => $this->cbo->id, 'cbo3_id' => null, 'version' => 0]);
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $request->id)
-            ->assertSee('Acknowledged by ditugaskan kepada Jerry')
-            ->assertSee('Klik Ajukan persetujuan HO untuk mengirim pengajuan.');
+            ->assertSee('Jerry will acknowledge the request')
+            ->assertSee('Select Submit for HO Approval to send the request.');
         $this->assertSame('draft', $request->fresh()->status);
         $this->assertSame(0, $request->approvals()->count());
     }

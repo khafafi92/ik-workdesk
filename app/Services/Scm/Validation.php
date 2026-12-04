@@ -14,7 +14,7 @@ class Validation
             }
         });
 
-        return Validator::make($data, $rules, array_replace([
+        $messages = array_replace([
             'required' => ':attribute wajib diisi.', 'present' => ':attribute harus disertakan.',
             'string' => ':attribute harus berupa teks.', 'integer' => ':attribute harus berupa nomor yang valid.',
             'boolean' => ':attribute harus bernilai ya/tidak.', 'array' => ':attribute harus berupa daftar.',
@@ -26,7 +26,9 @@ class Validation
             'max.file' => ':attribute maksimal :max KB.', 'min.array' => ':attribute minimal :min item.',
             'file' => ':attribute harus berupa file.', 'mimes' => ':attribute harus berupa PDF/JPG/PNG.',
             'mimetypes' => ':attribute harus berupa PDF/JPG/PNG yang valid.',
-        ], $messages), array_replace([
+        ], $messages);
+
+        $attributes = array_replace([
             'code' => 'Kode', 'name' => 'Nama', 'date' => 'Tanggal', 'kind' => 'Jenis permintaan',
             'need_type' => 'Jenis kebutuhan', 'request_kind' => 'Jenis PR/SR', 'supervisor_id' => 'Penandatangan SPV',
             'crosschecker_id' => 'Crosschecked by', 'approver_id' => 'Approved by', 'high_approver_id' => 'Approved by di atas Rp5 juta',
@@ -51,6 +53,8 @@ class Validation
             'has_expiry' => 'Penggunaan kedaluwarsa', 'is_required' => 'Kewajiban dokumen', 'status' => 'Status',
             'pic_name' => 'Nama PIC', 'pic_position' => 'Jabatan PIC', 'pic_phone' => 'Telepon PIC', 'pic_email' => 'Email PIC',
             'lines.*.request_item_id' => 'Item permintaan',
-        ], $attributes));
+        ], $attributes);
+
+        return Validator::make($data, $rules, array_map('__', $messages), array_map('__', $attributes));
     }
 }

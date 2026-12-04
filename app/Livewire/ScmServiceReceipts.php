@@ -41,7 +41,7 @@ class ScmServiceReceipts extends Component
         $this->resetForm();
         $this->resetValidation();
 
-        Notification::make()->title('Penerimaan jasa tersimpan.')->success()->send();
+        Notification::make()->title(__('Penerimaan jasa tersimpan.'))->success()->send();
     }
 
     private function resetForm(): void

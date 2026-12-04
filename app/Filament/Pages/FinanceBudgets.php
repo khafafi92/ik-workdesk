@@ -15,7 +15,10 @@ use App\Services\Finance\BudgetMasters;
 use App\Services\Scm\Access;
 use App\Services\Scm\Decimal;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Maatwebsite\Excel\Facades\Excel;
 use UnitEnum;
@@ -54,6 +57,8 @@ class FinanceBudgets extends Page
 
     public array $transfer = ['source_line_id' => '', 'target_line_id' => '', 'amount' => ''];
 
+    public array $reportFilters = ['department' => '', 'from' => '', 'until' => ''];
+
     public static function canAccess(): bool
     {
         return Access::has(auth()->user(), 'finance.budget.manage');
@@ -81,7 +86,7 @@ class FinanceBudgets extends Page
         abort_unless(static::canAccess(), 403);
         FinanceBudget::findOrFail($id);
         $this->selectedBudget = $id;
-        $this->reset('scope', 'line', 'transfer');
+        $this->reset('scope', 'line', 'transfer', 'reportFilters');
         $this->cancelEdit();
         $this->resetValidation();
     }
@@ -170,15 +175,57 @@ class FinanceBudgets extends Page
         abort_unless(static::canAccess(), 403);
         $budget = FinanceBudget::with(['scopes.project', 'scopes.lines.department', 'scopes.lines.account'])
             ->findOrFail($this->selectedBudget);
-        $report = app(BudgetLedger::class)->budgetReport($budget);
-        $filename = sprintf(
-            'budget-usage-%s-%d-%s.xlsx',
-            strtolower($budget->company),
-            $budget->year,
-            strtolower($budget->currency),
-        );
+        $departments = $this->reportDepartments($budget);
+        $filters = array_filter($this->reportFilterValidator($departments)->validate()['reportFilters'] ?? [], fn ($value) => filled($value));
+        $department = $departments->get($filters['department'] ?? null);
+        $from = $filters['from'] ?? null;
+        $until = $filters['until'] ?? null;
+        $report = $this->filterBudgetReport(app(BudgetLedger::class)->budgetReport($budget), $filters);
+        $filename = sprintf('budget-usage-%s-%d-%s', strtolower($budget->company), $budget->year, strtolower($budget->currency));
+        $filename .= $department ? '-dept-'.$department->id : '';
+        $filename .= $from ? '-from-'.$from : '';
+        $filename .= $until ? '-to-'.$until : '';
 
-        return Excel::download(new FinanceBudgetUsageExport($budget, $report), $filename);
+        return Excel::download(new FinanceBudgetUsageExport($budget, $report, $department?->name, $from, $until), $filename.'.xlsx');
+    }
+
+    private function reportDepartments(FinanceBudget $budget): Collection
+    {
+        return $budget->scopes->flatMap(fn (FinanceBudgetScope $scope) => $scope->lines->pluck('department'))
+            ->unique('id')->sortBy('name')->keyBy('id');
+    }
+
+    private function reportFilterValidator(Collection $departments): \Illuminate\Validation\Validator
+    {
+        return Validator::make(['reportFilters' => $this->reportFilters], [
+            'reportFilters.department' => ['nullable', 'integer', Rule::in($departments->keys()->all())],
+            'reportFilters.from' => ['nullable', 'date_format:Y-m-d'],
+            'reportFilters.until' => ['nullable', 'date_format:Y-m-d', ...(filled($this->reportFilters['from'] ?? null) ? ['after_or_equal:reportFilters.from'] : [])],
+        ], [
+            'reportFilters.department.*' => __('Choose a department allocated in this budget.'),
+            'reportFilters.from.date_format' => __('Choose a valid start date.'),
+            'reportFilters.until.date_format' => __('Choose a valid end date.'),
+            'reportFilters.until.after_or_equal' => __('End date must be on or after the start date.'),
+        ]);
+    }
+
+    private function filterBudgetReport(Collection $report, array $filters): Collection
+    {
+        $departmentId = $filters['department'] ?? null;
+        $from = $filters['from'] ?? null;
+        $until = $filters['until'] ?? null;
+
+        return $report
+            ->when($departmentId, fn (Collection $rows) => $rows->where('line.department_id', (int) $departmentId))
+            ->when($from || $until, fn (Collection $rows) => $rows->map(function (array $row) use ($from, $until): array {
+                $row['entries'] = $row['entries']->filter(function (array $entry) use ($from, $until): bool {
+                    $date = $entry['date']?->toDateString();
+
+                    return $date !== null && (! $from || $date >= $from) && (! $until || $date <= $until);
+                });
+
+                return $row;
+            }));
     }
 
     protected function getViewData(): array
@@ -189,10 +236,16 @@ class FinanceBudgets extends Page
         $budgets = $missing ? collect() : FinanceBudget::orderByDesc('year')->orderBy('company')->orderBy('currency')->get();
         $current = $missing || ! $this->selectedBudget ? null : FinanceBudget::with(['scopes.project', 'scopes.lines.department', 'scopes.lines.account'])->findOrFail($this->selectedBudget);
         $budgetReport = $current ? app(BudgetLedger::class)->budgetReport($current) : collect();
+        $reportDepartments = $current ? $this->reportDepartments($current) : collect();
+        $reportValidator = $current ? $this->reportFilterValidator($reportDepartments) : null;
+        $reportFilterError = $reportValidator?->errors()->first();
+        $reportEntries = $reportFilterError ? collect() : $this->filterBudgetReport($budgetReport, $reportValidator?->validated()['reportFilters'] ?? [])
+            ->flatMap(fn (array $row) => $row['entries']->map(fn (array $entry) => [...$entry, 'account' => $row['line']->account->code.' · '.$row['line']->account->name]))
+            ->sortBy('date');
         $projects = $missing ? collect() : ProjectNumbering::where('is_active', true)->orderBy('code')->get();
         $departments = $missing ? collect() : Department::where('is_active', true)->orderBy('name')->get();
         $accounts = $current ? FinanceAccount::where('company', $current->company)->where('is_active', true)->orderBy('code')->get() : collect();
 
-        return compact('missing', 'budgets', 'current', 'budgetReport', 'projects', 'departments', 'accounts');
+        return compact('missing', 'budgets', 'current', 'budgetReport', 'reportDepartments', 'reportFilterError', 'reportEntries', 'projects', 'departments', 'accounts');
     }
 }

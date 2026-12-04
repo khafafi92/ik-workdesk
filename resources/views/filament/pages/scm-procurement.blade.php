@@ -1,76 +1,79 @@
 <x-filament-panels::page>
 <div class="scm-workspace" x-on:scm-focus.window="$nextTick(() => document.getElementById($event.detail.id)?.focus())"
     @if($requestKind && $section === 'mine' && !$editing && !$choosingCompany && (!$record || !in_array($record->status, ['draft', 'completed'], true))) wire:poll.10s.visible="refreshProgress" @endif>
-    @if($isSuperuser)<p class="scm-help">Akses superuser: seluruh pengguna dan departemen. Tanda tangan dan riwayat tindakan memakai identitas {{ auth()->user()->name }}.</p>@endif
-    @if($isScm || $configure)<nav class="scm-actions ik-list-tabs" aria-label="Bagian pengadaan">
+    @if($isSuperuser)<p class="scm-help">{{ __('Akses superuser: seluruh pengguna dan departemen. Tanda tangan dan riwayat tindakan memakai identitas :name.', ['name' => auth()->user()->name]) }}</p>@endif
+    @if($isScm || $configure)<nav class="scm-actions ik-list-tabs" aria-label="{{ __('Bagian pengadaan') }}">
         @foreach([($requestKind ? 'mine' : 'queue') => ($requestKind ?? 'Permintaan'), 'vendors' => 'Master Vendor', 'settings' => 'Pengaturan'] as $key => $label)
             @if((in_array($key, ['mine', 'queue', 'vendors']) && $isScm) || ($key === 'settings' && ($configure || $configureTravel)))
-            <button type="button" wire:click="switchSection('{{ $key }}')" @if($section === $key) aria-current="page" @endif>{{ $label }}</button>
+            <button type="button" wire:click="switchSection('{{ $key }}')" @if($section === $key) aria-current="page" @endif>{{ __($label) }}</button>
             @endif
         @endforeach
     </nav>@endif
-    <p role="status" wire:loading.delay wire:target.except="refreshProgress">Memuat atau menyimpan data pengadaan. Mohon tunggu...</p>
-    @if($errors->any())<div class="scm-error" role="alert"><h2>Periksa data berikut</h2><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+    <p role="status" wire:loading.delay wire:target.except="refreshProgress">{{ __('Memuat atau menyimpan data pengadaan. Mohon tunggu...') }}</p>
+    @if($errors->any())<div class="scm-error" role="alert"><h2>{{ __('Periksa data berikut') }}</h2><ul>@foreach($errors->all() as $error)<li>{{ __($error) }}</li>@endforeach</ul></div>@endif
 
     @if(in_array($section, ['mine', 'queue']))
         @if(!$editing && !$choosingCompany && !$record)
-        <section class="scm-panel" aria-label="Ringkasan pengadaan sesuai akses">
-            <h2>Progres pengadaan</h2>
+        <section class="scm-panel" aria-label="{{ __('Ringkasan pengadaan sesuai akses') }}">
+            <h2>{{ __('Progres pengadaan') }}</h2>
             <dl class="scm-summary">@foreach($statusOptions as $key => $label)<div><dt>{{ $label }}</dt><dd>{{ $summary[$key] ?? 0 }}</dd></div>@endforeach</dl>
             @if($isScm)<p>Dokumen wajib yang belum lengkap pada pengadaan aktif sesuai akses: <strong>{{ $missingDocuments }}</strong>.</p>@endif
         </section>
         @endif
         @if(!$selected && !$editing && !$choosingCompany)
         <section class="scm-panel ik-list-section">
-            <header class="scm-heading"><h2>{{ $requestKind ?? 'Daftar permintaan' }}</h2>@if($canRequest)<x-filament::button wire:click="chooseCompany">Buat {{ $requestKind }}</x-filament::button>@endif</header>
-            @if($requestKind)<p class="scm-help">Ajukan PR/SR dari menu Permintaan. Setelah disetujui, HO diproses Purchasing Officer dan Project diproses SCM sesuai entitas.</p>
+            <header class="scm-heading"><h2>{{ $requestKind ?? __('Daftar permintaan') }}</h2>@if($canRequest)<x-filament::button wire:click="chooseCompany">{{ __('Buat :kind', ['kind' => $requestKind]) }}</x-filament::button>@endif</header>
+            @if($requestKind)<p class="scm-help">{{ __('Ajukan PR/SR dari menu Permintaan. Setelah disetujui, HO diproses Purchasing Officer dan Project diproses SCM sesuai entitas.') }}</p>
             @else<p class="scm-help">{{ $processorLabel === 'SCM' ? 'Antrean Project sesuai entitas dan akses departemen Anda.' : 'Antrean HO KPMOG/APCA sesuai akses departemen Anda.' }} Pengajuan PR/SR tetap dibuat melalui menu Permintaan.</p>@endif
             <div class="scm-grid ik-list-toolbar">
-                <x-scm.field model="search" label="Cari nomor atau judul" type="search" :live="true" />
-                <x-scm.select model="statusFilter" label="Status" :options="$statusOptions" :live="true" />
-                @if(!$requestKind)<x-scm.select model="kindFilter" label="Jenis" :options="['PR' => 'PR', 'SR' => 'SR']" :live="true" />@endif
-                <x-scm.select model="companyFilter" label="Entitas" :options="['KPMOG' => 'KPMOG', 'APCA' => 'APCA']" :live="true" />
-                @if($requestKind)<x-scm.select model="needTypeFilter" label="Jenis kebutuhan" :options="['HO' => 'HO', 'PROJECT' => 'Project']" :live="true" />@endif
-                <x-scm.select model="departmentFilter" label="Departemen" :options="$departments" :live="true" />
-                @if($isScm)<x-scm.select model="picFilter" :label="'PIC '.$processorLabel" :options="$pics" :live="true" />@endif
-                <x-scm.field model="dateFrom" label="Dari tanggal" type="date" :live="true" />
-                <x-scm.field model="dateUntil" label="Sampai tanggal" type="date" :live="true" />
-                <button type="button" wire:click="clearFilters">Hapus semua filter</button>
+                <x-scm.field model="search" :label="__('Cari nomor atau judul')" type="search" :live="true" />
+                <x-scm.select model="statusFilter" :label="__('Status')" :options="$statusOptions" :live="true" />
+                @if(!$requestKind)<x-scm.select model="kindFilter" :label="__('Jenis')" :options="['PR' => 'PR', 'SR' => 'SR']" :live="true" />@endif
+                <x-scm.select model="companyFilter" :label="__('Entitas')" :options="['KPMOG' => 'KPMOG', 'APCA' => 'APCA']" :live="true" />
+                @if($requestKind)<x-scm.select model="needTypeFilter" :label="__('Jenis kebutuhan')" :options="['HO' => 'HO', 'PROJECT' => 'Project']" :live="true" />@endif
+                <x-scm.select model="departmentFilter" :label="__('Departemen')" :options="$departments" :live="true" />
+                @if($isScm)<x-scm.select model="picFilter" :label="__('PIC :team', ['team' => __($processorLabel)])" :options="$pics" :live="true" />@endif
+                <x-scm.field model="dateFrom" :label="__('Dari tanggal')" type="date" :live="true" />
+                <x-scm.field model="dateUntil" :label="__('Sampai tanggal')" type="date" :live="true" />
+                <button type="button" wire:click="clearFilters">{{ __('Hapus semua filter') }}</button>
+                @if($requestKind)
+                    <x-document-list-export :total="$records->total()" :can-export="$canExportDocuments" />
+                @endif
             </div>
-            <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar permintaan" tabindex="0">
+            <div class="scm-scroll ik-list-table" role="region" aria-label="{{ __('Daftar permintaan') }}" tabindex="0">
                 <table>
                     <thead><tr>
-                        <th scope="col">Permintaan</th>
-                        <th scope="col">Entitas dan kebutuhan</th>
-                        <th scope="col">Departemen</th>
-                        <th scope="col">Tanggal</th>
-                        <th scope="col">Tahap</th>
-                        <th scope="col">Tindak lanjut</th>
+                        <th scope="col">{{ __('Permintaan') }}</th>
+                        <th scope="col">{{ __('Entitas dan kebutuhan') }}</th>
+                        <th scope="col">{{ __('Departemen') }}</th>
+                        <th scope="col">{{ __('Tanggal') }}</th>
+                        <th scope="col">{{ __('Tahap') }}</th>
+                        <th scope="col">{{ __('Tindak lanjut') }}</th>
                     </tr></thead>
                     <tbody>
                         @foreach($records as $r)
                             @php
-                                $processor = $r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM';
+                                $processor = __($r->need_type === 'HO' ? 'Purchasing Officer' : 'SCM');
                             @endphp
                             <tr wire:key="procurement-list-{{ $r->id }}">
                                 <td><span class="ik-board-task-no">{{ $r->number }}</span> {{ $r->title }}</td>
-                                <td>{{ $r->company }} / {{ $r->need_type === 'HO' ? 'HO' : 'Project' }}<br>Penangan: {{ $processor }}</td>
+                                <td>{{ $r->company }} / {{ $r->need_type === 'HO' ? 'HO' : 'Project' }}<br>{{ __('Penangan: :team', ['team' => $processor]) }}</td>
                                 <td>{{ $r->department->name }}</td>
                                 <td>{{ $r->date->format('d/m/Y') }}</td>
                                 <x-scm.request-status-cell :status="$r->status">
                                     {{ match ($r->status) {
-                                        'submitted' => 'Menunggu penerimaan '.$processor,
-                                        'sourcing' => 'Diterima '.$processor,
+                                        'submitted' => __('Menunggu penerimaan :team', ['team' => $processor]),
+                                        'sourcing' => __('Diterima :team', ['team' => $processor]),
                                         default => $statuses[$r->status],
                                     } }}
                                 </x-scm.request-status-cell>
-                                <td><button type="button" wire:click="open({{ $r->id }})">Buka permintaan</button></td>
+                                <td><button type="button" wire:click="open({{ $r->id }})">{{ __('Buka permintaan') }}</button></td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
                 @if($records->isEmpty())
-                    <p class="ik-list-empty">Belum ada permintaan sesuai filter. @if($canRequest)Gunakan Buat {{ $requestKind }} untuk mengajukan permintaan.@else Permintaan yang dikirim dan sesuai akses departemen akan tampil di sini.@endif</p>
+                    <p class="ik-list-empty">{{ __('Belum ada permintaan sesuai filter.') }} @if($canRequest){{ __('Gunakan Buat :kind untuk mengajukan permintaan.', ['kind' => $requestKind]) }}@else{{ __('Permintaan yang dikirim dan sesuai akses departemen akan tampil di sini.') }}@endif</p>
                 @endif
             </div>
             {{ $records->links() }}
@@ -78,36 +81,36 @@
         @endif
 
         @if($choosingCompany && $canRequest)
-        <section class="scm-panel" aria-label="Pilih perusahaan untuk {{ $requestKind }}">
-            <h2>Buat {{ $requestKind }} untuk perusahaan</h2>
-            <x-scm.select model="newRequestNeedType" label="Jenis kebutuhan" :options="\App\Services\Scm\ApprovalPolicies::NEED_TYPES" :live="true" required />
+        <section class="scm-panel" aria-label="{{ __('Pilih perusahaan untuk :kind', ['kind' => $requestKind]) }}">
+            <h2>{{ __('Buat :kind untuk perusahaan', ['kind' => $requestKind]) }}</h2>
+            <x-scm.select model="newRequestNeedType" :label="__('Jenis kebutuhan')" :options="array_map('__', \App\Services\Scm\ApprovalPolicies::NEED_TYPES)" :live="true" required />
             @if($newRequestNeedType === 'PROJECT')
-                <x-scm.select model="newProjectNumberingId" label="Master kode Project" :options="$projectNumberingOptions" :live="true" required />
-                @if(!$projectNumberingOptions)<p role="alert">Master nomor Project aktif belum tersedia. Minta pengelola SCM menambahkannya di menu Nomor PR/SR.</p>@endif
+                <x-scm.select model="newProjectNumberingId" :label="__('Master kode Project')" :options="$projectNumberingOptions" :live="true" required />
+                @if(!$projectNumberingOptions)<p role="alert">{{ __('Master nomor Project aktif belum tersedia. Minta pengelola SCM menambahkannya di menu Nomor PR/SR.') }}</p>@endif
             @endif
-            <p>Pilih jenis kebutuhan dan perusahaan. Untuk Project, pilih master kode sebelum nomor diterbitkan.</p>
+            <p>{{ __('Pilih jenis kebutuhan dan perusahaan. Untuk Project, pilih master kode sebelum nomor diterbitkan.') }}</p>
             <div class="scm-actions">
                 @foreach(['KPMOG', 'APCA'] as $company)
                 <button type="button" wire:click="newDraft('{{ $company }}')" wire:loading.attr="disabled" wire:target="newDraft" @disabled(blank($newRequestNeedType) || ($newRequestNeedType === 'PROJECT' && blank($newProjectNumberingId)))>{{ $company }}</button>
                 @endforeach
-                <button type="button" wire:click="switchSection('mine')">Batal</button>
+                <button type="button" wire:click="switchSection('mine')">{{ __('Batal') }}</button>
             </div>
         </section>
         @elseif($editing)
         <form class="scm-sheet-editor" wire:submit="saveDraft">
-            <p>Perusahaan: <strong>{{ $draft['company'] ?? 'APCA' }}</strong>. Untuk perusahaan lain, kembali ke daftar dan buat {{ $requestKind }} baru.</p>
-            @if($canChooseRequester && $requestKind === 'PR')<p class="scm-help">Superuser dapat memilih Requestor dan seluruh departemen. Jika menandatangani atau mengajukan atas nama pemohon, akun pelaksana tetap tercatat pada riwayat.</p>@endif
+            <p>{{ __('Perusahaan') }}: <strong>{{ $draft['company'] ?? 'APCA' }}</strong>. {{ __('Untuk perusahaan lain, kembali ke daftar dan buat :kind baru.', ['kind' => $requestKind]) }}</p>
+            @if($canChooseRequester && $requestKind === 'PR')<p class="scm-help">{{ __('Superuser dapat memilih Requestor dan seluruh departemen. Jika menandatangani atau mengajukan atas nama pemohon, akun pelaksana tetap tercatat pada riwayat.') }}</p>@endif
             @include('filament.pages.scm.partials.request-routing', ['routingEditing' => true])
-            <fieldset class="scm-sheet-inputs" wire:loading.attr="disabled" wire:target="saveDraft,signPrepared"><legend class="scm-sheet-sr">Form {{ $requestKind }}</legend>
+            <fieldset class="scm-sheet-inputs" wire:loading.attr="disabled" wire:target="saveDraft,signPrepared"><legend class="scm-sheet-sr">{{ __('Form :kind', ['kind' => $requestKind]) }}</legend>
                 @include('filament.pages.scm.partials.request-sheet', ['sheetEditing' => true])
             </fieldset>
-            <div class="scm-actions"><x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveDraft,signPrepared">Simpan draft</x-filament::button><button type="button" wire:click="switchSection('mine')">Kembali ke daftar</button></div>
-            <p class="scm-help">Nomor tetap sama sejak draft. Lengkapi isi dan lampiran, pilih alur persetujuan, lalu tanda tangani Requested by. Seluruh persetujuan harus selesai sebelum masuk antrean pengadaan.</p>
+            <div class="scm-actions"><x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveDraft,signPrepared">{{ __('Simpan draft') }}</x-filament::button><button type="button" wire:click="switchSection('mine')">{{ __('Kembali ke daftar') }}</button></div>
+            <p class="scm-help">{{ __('Nomor tetap sama sejak draft. Lengkapi isi dan lampiran, pilih alur persetujuan, lalu tanda tangani Requested by. Seluruh persetujuan harus selesai sebelum masuk antrean pengadaan.') }}</p>
         </form>
         @elseif($record)
-        <section class="{{ $tab === 'request' ? 'scm-request-view' : 'scm-panel' }}"><header class="scm-heading"><div>@if($tab !== 'request')<h2>{{ $record->number }}</h2>@endif<p>{{ $record->title }} · <span role="status">{{ $recordStatus }}</span></p></div><button type="button" wire:click="switchSection('{{ $section === 'queue' ? 'queue' : 'mine' }}')">Kembali ke daftar</button></header>
-            @if($canManage)<nav class="scm-actions" aria-label="Rincian pengadaan">@foreach(['request' => 'Permintaan', 'quotes' => 'Vendor & penawaran', 'cbe' => 'CBE', 'po' => 'Purchase Order', 'legal' => 'Legalitas', 'history' => 'Riwayat'] as $key => $label)
-            @if($key === 'request' || $canManage)<button type="button" wire:click="showTab('{{ $key }}')" @if($tab === $key) aria-current="page" @endif>{{ $label }}</button>@endif
+        <section class="{{ $tab === 'request' ? 'scm-request-view' : 'scm-panel' }}"><header class="scm-heading"><div>@if($tab !== 'request')<h2>{{ $record->number }}</h2>@endif<p>{{ $record->title }} · <span role="status">{{ $recordStatus }}</span></p></div><button type="button" wire:click="switchSection('{{ $section === 'queue' ? 'queue' : 'mine' }}')">{{ __('Kembali ke daftar') }}</button></header>
+            @if($canManage)<nav class="scm-actions" aria-label="{{ __('Rincian pengadaan') }}">@foreach(['request' => 'Permintaan', 'quotes' => 'Vendor & penawaran', 'cbe' => 'CBE', 'po' => 'Purchase Order', 'legal' => 'Legalitas', 'history' => 'Riwayat'] as $key => $label)
+            @if($key === 'request' || $canManage)<button type="button" wire:click="showTab('{{ $key }}')" @if($tab === $key) aria-current="page" @endif>{{ __($label) }}</button>@endif
             @endforeach</nav>@endif
             @if($canManage)
                 @include('filament.pages.scm.partials.next-action')
@@ -120,59 +123,63 @@
                         || \App\Services\Finance\Requests::canOpen(auth()->user(), 'reimbursement')))
                     @include('filament.pages.scm.partials.apca-finance-documents')
                 @endif
-                @if($record->status === 'submitted')<p role="status">Sudah dikirim pada {{ $record->submitted_at?->format('d/m/Y H:i') }}. Menunggu penerimaan {{ $processorLabel }}.</p>@endif
+                @if($record->status === 'submitted')<p role="status">{{ __('Sudah dikirim pada :date. Menunggu penerimaan :team.', ['date' => $record->submitted_at?->format('d/m/Y H:i'), 'team' => __($processorLabel)]) }}</p>@endif
                 @if($record->sourceAtkRequest)
-                    <p class="scm-help">Sumber permintaan ATK: {{ $record->sourceAtkRequest->request_number }}. Jumlah awal PR berasal dari kekurangan stok saat draft dibuat; periksa kembali sebelum mengajukan persetujuan.</p>
+                    <p class="scm-help">{{ __('Sumber permintaan ATK: :number. Jumlah awal PR berasal dari kekurangan stok saat draft dibuat; periksa kembali sebelum mengajukan persetujuan.', ['number' => $record->sourceAtkRequest->request_number]) }}</p>
                 @endif
                 @if($record->numberReservation && (int) $record->numberReservation->requester_id !== (int) $record->requester_id)
-                    <p class="scm-help">Permintaan dibuat oleh {{ $record->numberReservation->requester->name }} untuk pemohon {{ $record->requester->name }}.</p>
+                    <p class="scm-help">{{ __('Permintaan dibuat oleh :author untuk pemohon :requester.', ['author' => $record->numberReservation->requester->name, 'requester' => $record->requester->name]) }}</p>
                 @endif
                 @if($canEditDraft)
-                    <section class="scm-panel" aria-label="Status pengajuan">
-                        <h3>Belum diajukan</h3>
+                    <section class="scm-panel" aria-label="{{ __('Status pengajuan') }}">
+                        <h3>{{ __('Belum diajukan') }}</h3>
                         @if($submissionIssue)
-                            <p role="alert">{{ $submissionIssue }} Pengajuan belum diteruskan kepada atasan.</p>
+                            <p role="alert">{{ __($submissionIssue) }} {{ __('Pengajuan belum diteruskan kepada atasan.') }}</p>
                         @elseif($submissionPlan)
                             @if($submissionPlan['is_custom'])
-                                @if($submissionPlan['supervisor'])<p>Persetujuan SPV: {{ $submissionPlan['supervisor']->name }}.</p>@endif
-                                @if($submissionPlan['acknowledger'] && !$submissionPlan['manager_request'])<p>Setelah diajukan, Acknowledged by ditugaskan kepada {{ $submissionPlan['acknowledger']->name }}.</p>@endif
+                                @if($submissionPlan['supervisor'])<p>{{ __('Persetujuan SPV') }}: {{ $submissionPlan['supervisor']->name }}.</p>@endif
+                                @if($submissionPlan['acknowledger'] && !$submissionPlan['manager_request'])<p>{{ __('Setelah diajukan, Acknowledged by ditugaskan kepada :name.', ['name' => $submissionPlan['acknowledger']->name]) }}</p>@endif
                                 @if($submissionPlan['crosschecker'])<p>Crosschecked by: {{ $submissionPlan['crosschecker']->name }}.</p>@endif
                                 <p>Approved by: {{ $submissionPlan['approver']->name }}.</p>
                             @elseif($submissionPlan['manager_request'])
-                                <p>Pengajuan atasan akan diteruskan ke CBO {{ $submissionPlan['cbo']->name }}{{ $submissionPlan['coo'] ? ', kemudian COO '.$submissionPlan['coo']->name : '' }}.</p>
+                                <p>{{ __('Pengajuan atasan akan diteruskan ke CBO :name', ['name' => $submissionPlan['cbo']->name]) }}{{ $submissionPlan['coo'] ? __(', kemudian COO :name', ['name' => $submissionPlan['coo']->name]) : '' }}.</p>
                             @else
-                                @if($submissionPlan['supervisor'])<p>Persetujuan pertama ditugaskan kepada SPV {{ $submissionPlan['supervisor']->name }}.</p>@endif
-                                <p>Setelah diajukan, Acknowledged by ditugaskan kepada {{ $submissionPlan['acknowledger']->name }}, lalu dilanjutkan ke CBO {{ $submissionPlan['cbo']->name }}{{ $submissionPlan['coo'] ? ' dan COO '.$submissionPlan['coo']->name : '' }}.</p>
+                                @if($submissionPlan['supervisor'])<p>{{ __('Persetujuan pertama ditugaskan kepada SPV :name.', ['name' => $submissionPlan['supervisor']->name]) }}</p>@endif
+                                <p>{{ __('Setelah diajukan, Acknowledged by ditugaskan kepada :name, lalu dilanjutkan ke CBO :cbo', ['name' => $submissionPlan['acknowledger']->name, 'cbo' => $submissionPlan['cbo']->name]) }}{{ $submissionPlan['coo'] ? __(' dan COO :name', ['name' => $submissionPlan['coo']->name]) : '' }}.</p>
                             @endif
-                            @if($canSubmitRequest)<p>{{ $record->hasPreparedSignature() ? 'Tanda tangan pembuat sudah tersimpan. Klik Ajukan persetujuan '.($record->need_type === 'PROJECT' ? 'Project' : 'HO').' untuk mengirim pengajuan.' : 'Tanda tangani Requested by, lalu klik Ajukan persetujuan '.($record->need_type === 'PROJECT' ? 'Project' : 'HO').'.' }}</p>@endif
+                            @if($canSubmitRequest)
+                                <p>{{ __($record->hasPreparedSignature()
+                                    ? 'Tanda tangan pembuat sudah tersimpan. Klik Ajukan persetujuan :type untuk mengirim pengajuan.'
+                                    : 'Tanda tangani Requested by, lalu klik Ajukan persetujuan :type.', ['type' => $record->need_type === 'PROJECT' ? 'Project' : 'HO']) }}</p>
+                            @endif
                         @endif
                     </section>
                 @endif
                 @include('filament.pages.scm.partials.request-routing', ['routingEditing' => false])
                 @include('filament.pages.scm.partials.request-sheet', ['sheetEditing' => false])
                 @include('filament.pages.scm.partials.approval-progress')
-                <div class="scm-actions"><a href="{{ route('scm.request-print', $record) }}" target="_blank" rel="noopener">Cetak / PDF</a>@if($canEditDraft)<button type="button" wire:click="editDraft">Edit draft</button>@endif
-                @if($canSubmitRequest)<x-filament::button wire:click="submitRequest" wire:loading.attr="disabled" :disabled="filled($submissionIssue)">Ajukan persetujuan {{ $record->need_type === 'PROJECT' ? 'Project' : 'HO' }}</x-filament::button>@endif
+                <div class="scm-actions"><a href="{{ route('scm.request-print', $record) }}" target="_blank" rel="noopener">{{ __('Cetak / PDF') }}</a>@if($canEditDraft)<button type="button" wire:click="editDraft">{{ __('Edit draft') }}</button>@endif
+                @if($canSubmitRequest)<x-filament::button wire:click="submitRequest" wire:loading.attr="disabled" :disabled="filled($submissionIssue)">{{ __('Ajukan persetujuan :type', ['type' => $record->need_type === 'PROJECT' ? 'Project' : 'HO']) }}</x-filament::button>@endif
                 </div>
-                @if($record->status === 'draft' && $submissionIssue)<p class="scm-help">Pengajuan belum dapat dikirim. Minta administrator melengkapi pemetaan atasan dan penandatangan yang ditampilkan di atas.</p>@endif
+                @if($record->status === 'draft' && $submissionIssue)<p class="scm-help">{{ __('Pengajuan belum dapat dikirim. Minta administrator melengkapi pemetaan atasan dan penandatangan yang ditampilkan di atas.') }}</p>@endif
                 @if($canManage && $record->status === 'submitted')
                 <form wire:submit="receiveRequest" class="scm-item"><h3>Penerimaan {{ $processorLabel }}</h3><x-filament::button type="submit" wire:loading.attr="disabled">Terima oleh {{ $processorLabel }}</x-filament::button></form>
                 @endif
-                <section class="scm-doc-card" aria-label="Lampiran permintaan">
-                    <h3>Lampiran permintaan</h3>
+                <section class="scm-doc-card" aria-label="{{ __('Lampiran permintaan') }}">
+                    <h3>{{ __('Lampiran permintaan') }}</h3>
                     @if($record->attachments->isNotEmpty())
                         <div class="scm-doc-links">
-                            @foreach($record->attachments as $file)<a href="{{ route('scm.download', $file) }}">Unduh {{ $file->original_name }}</a>@endforeach
+                            @foreach($record->attachments as $file)<a href="{{ route('scm.download', $file) }}">{{ __('Unduh :file', ['file' => $file->original_name]) }}</a>@endforeach
                         </div>
                     @else
-                        <p class="scm-help">Belum ada lampiran permintaan.</p>
+                        <p class="scm-help">{{ __('Belum ada lampiran permintaan.') }}</p>
                     @endif
                 </section>
                 @include('filament.pages.scm.partials.procurement-result')
                 @if ($record->kind === 'SR' && $record->purchaseOrder)
                     <livewire:scm-service-receipts :order-id="$record->purchaseOrder->id" :key="'sr-receiving-'.$record->id" />
                 @elseif ($record->kind === 'SR' && $record->status === 'completed')
-                    <p class="scm-help">Penerimaan jasa tersedia setelah PO jasa disimpan.</p>
+                    <p class="scm-help">{{ __('Penerimaan jasa tersedia setelah PO jasa disimpan.') }}</p>
                 @endif
                 @if($canManage && $record->kind === 'PR' && $record->purchaseOrder)
                     <div class="scm-actions"><a href="{{ \App\Filament\Pages\Inventory::getUrl(['data'=>'requests','cari'=>$record->number]) }}">Lihat penerimaan barang di Inventori</a></div>
@@ -249,11 +256,11 @@
                 <h3>Riwayat tindakan</h3>@forelse($record->audits as $audit)<article class="scm-item"><h4>{{ str_replace('_',' ',$audit->action) }}</h4><p>{{ $audit->actor->name }} · {{ $audit->created_at->format('d/m/Y H:i:s') }}</p>@if($audit->reason)<p>Alasan: {{ $audit->reason }}</p>@endif<details><summary>Rincian perubahan</summary><pre>{{ json_encode($audit->changes, JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) }}</pre></details></article>@empty<p>Belum ada tindakan.</p>@endforelse
             @endif
             @if(($tab === 'request' && $canEditDraft) || ($tab === 'cbe' && $canManage && $record->cbe && in_array($record->status, ['sourcing', 'quotations', 'evaluation'])))
-            <form wire:submit="uploadAttachment" class="scm-item"><h3>Tambahkan lampiran {{ $tab === 'cbe' ? 'CBE' : 'permintaan' }}</h3><div class="scm-grid">
+            <form wire:submit="uploadAttachment" class="scm-item"><h3>{{ __($tab === 'cbe' ? 'Tambahkan lampiran CBE' : 'Tambahkan lampiran permintaan') }}</h3><div class="scm-grid">
                 @if($tab === 'cbe')
                 <x-scm.select model="attachmentTargetId" label="Target lampiran" :options="[$record->cbe->id => $record->cbe->number]" required />@endif
-                <x-scm.field model="attachmentFile" label="File lampiran PDF/JPG/PNG" type="file" accept=".pdf,.jpg,.jpeg,.png" required help="Maksimal sesuai batas unggahan SCM; file tersimpan privat." />
-            </div><button type="submit" wire:loading.attr="disabled">Unggah lampiran</button></form>@endif
+                <x-scm.field model="attachmentFile" :label="__('File lampiran PDF/JPG/PNG')" type="file" accept=".pdf,.jpg,.jpeg,.png" required :help="__('Maksimal sesuai batas unggahan SCM; file tersimpan privat.')" />
+            </div><button type="submit" wire:loading.attr="disabled">{{ __('Unggah lampiran') }}</button></form>@endif
         </section>
         @endif
     @elseif($section === 'vendors' && $isScm)

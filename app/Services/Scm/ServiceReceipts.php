@@ -48,7 +48,7 @@ class ServiceReceipts
                 $accepted = (int) $received->get($position, 0);
 
                 return [$position => [
-                    'name' => ($line['name'] ?? '') ?: 'Baris PO '.$position,
+                    'name' => ($line['name'] ?? '') ?: __('Baris PO :line', ['line' => $position]),
                     'unit' => $line['unit'] ?? '',
                     'ordered' => $ordered,
                     'accepted' => $accepted,

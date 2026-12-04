@@ -292,7 +292,7 @@ class GlobalChatRoomTest extends TestCase
         $this->actingAs($user)
             ->get('/panel/global-chat-room')
             ->assertOk()
-            ->assertSee('Chat Room Global')
+            ->assertSee('Global Chat Room')
             ->assertSee('Live updates are unavailable.');
     }
 

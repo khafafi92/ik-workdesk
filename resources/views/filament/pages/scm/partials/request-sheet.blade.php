@@ -17,7 +17,7 @@
     $sheetApprovals = !$sheetEditing && $sheetHo && $record?->status !== 'draft'
         ? $record->approvals->where('round', $record->approval_round)->keyBy('role') : collect();
 @endphp
-<section class="scm-request-sheet" aria-label="Form {{ $sheetTitle }} {{ $sheetCompany }}">
+<section class="scm-request-sheet" aria-label="{{ __('Form :title :company', ['title' => $sheetTitle, 'company' => $sheetCompany]) }}">
     <header @class(['scm-sheet-header', 'scm-sheet-header-kpmog' => $sheetCompany === 'KPMOG'])>
         @if($sheetCompany === 'KPMOG')
             <x-kpmog-document-logo />
@@ -26,7 +26,7 @@
         @endif
         <div class="scm-sheet-title">
             <h2>{{ $sheetTitle }}</h2>
-            @if($sheetEditing)<label class="scm-sheet-sr" for="scm-request-number">Nomor {{ $sheetKind }}</label><input id="scm-request-number" class="scm-sheet-number" value="{{ $sheetNumber }}" readonly aria-readonly="true">
+            @if($sheetEditing)<label class="scm-sheet-sr" for="scm-request-number">{{ __('Nomor :kind', ['kind' => $sheetKind]) }}</label><input id="scm-request-number" class="scm-sheet-number" value="{{ $sheetNumber }}" readonly aria-readonly="true">
             @else<p class="scm-sheet-number">{{ $sheetNumber }}</p>@endif
         </div>
     </header>
@@ -52,11 +52,11 @@
         </div>
     </div>
 
-    <div class="scm-sheet-table-wrap" role="region" aria-label="Rincian {{ $sheetKind }}" tabindex="0">
+    <div class="scm-sheet-table-wrap" role="region" aria-label="{{ __('Rincian :kind', ['kind' => $sheetKind]) }}" tabindex="0">
         <table class="scm-sheet-table">
-            <caption class="scm-sheet-sr">Rincian barang atau jasa {{ $sheetKind }}</caption>
+            <caption class="scm-sheet-sr">{{ __('Rincian barang atau jasa :kind', ['kind' => $sheetKind]) }}</caption>
             <colgroup><col class="scm-col-no"><col class="scm-col-brand"><col class="scm-col-item"><col class="scm-col-material"><col class="scm-col-description"><col class="scm-col-qty"><col class="scm-col-unit"><col class="scm-col-remark">@if($sheetEditing)<col class="scm-col-action">@endif</colgroup>
-            <thead><tr><th scope="col">No.</th><th scope="col">Brand</th><th scope="col">Item</th><th scope="col">Material</th><th scope="col">Description General</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Remark</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">Tindakan baris</span></th>@endif</tr></thead>
+            <thead><tr><th scope="col">No.</th><th scope="col">Brand</th><th scope="col">Item</th><th scope="col">Material</th><th scope="col">Description General</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Remark</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">{{ __('Tindakan baris') }}</span></th>@endif</tr></thead>
             <tbody>
                 @foreach($sheetItems as $index => $sheetItem)
                 <tr @if($sheetEditing) wire:key="request-item-{{ $index }}" @endif>
@@ -64,12 +64,12 @@
                     @if($sheetEditing)
                         <td><x-scm.field model="draft.items.{{ $index }}.brand" label="Brand" /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.item_reference" label="Item" /></td>
-                        <td>@if($sheetKind === 'PR')<x-scm.select model="draft.items.{{ $index }}.inventory_item_id" label="Master Barang" :options="$inventoryItemOptions ?? []" :live="true" placeholder="Pilih barang atau isi usulan baru" />@endif<x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
+                        <td>@if($sheetKind === 'PR')<x-scm.select model="draft.items.{{ $index }}.inventory_item_id" :label="__('Master Barang')" :options="$inventoryItemOptions ?? []" :live="true" :placeholder="__('Pilih barang atau isi usulan baru')" />@endif<x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
                         <td class="scm-sheet-description"><x-scm.field model="draft.items.{{ $index }}.specification" label="Description General" multiline required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.quantity" label="Qty" inputmode="decimal" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.unit" label="Unit" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.notes" label="Remark" multiline /></td>
-                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="Hapus item {{ $index + 1 }}" wire:loading.attr="disabled">×</button></td>
+                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="{{ __('Hapus item :number', ['number' => $index + 1]) }}" wire:loading.attr="disabled">×</button></td>
                     @else
                         <td><span class="scm-sheet-mobile-label">Brand</span>{{ $sheetItem['brand'] ?? '' }}</td>
                         <td><span class="scm-sheet-mobile-label">Item</span>{{ $sheetItem['item_reference'] ?? '' }}</td>
@@ -87,23 +87,23 @@
             </tbody>
         </table>
     </div>
-    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">Tambah item</button><p class="scm-help">Qty tanpa pemisah ribuan; maksimal 3 desimal.</p></div>@endif
+    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">{{ __('Tambah item') }}</button><p class="scm-help">{{ __('Qty tanpa pemisah ribuan; maksimal 3 desimal.') }}</p></div>@endif
 
     <div class="scm-sheet-footer">
-        <div class="scm-sheet-signatures{{ $sheetHo ? ' scm-sheet-signatures-ho' : '' }}" role="group" aria-label="Kolom tanda tangan formulir">
+        <div class="scm-sheet-signatures{{ $sheetHo ? ' scm-sheet-signatures-ho' : '' }}" role="group" aria-label="{{ __('Kolom tanda tangan formulir') }}">
             @foreach($sheetHo ? array_values(\App\Services\Scm\Approvals::LABELS) : ['Prepared by', 'Acknowledged by', 'Crosschecked by', 'Approved by', 'Approved by'] as $signatureIndex => $signatureLabel)
             @php($sheetStep = $sheetApprovals->get(array_keys(\App\Services\Scm\Approvals::LABELS)[$signatureIndex] ?? ''))
             <div class="scm-sheet-signature"><div>{{ $signatureLabel }}</div><div class="scm-sheet-signature-space">
                 @if($signatureIndex === 0)
                     @if($showPreparedSignature)
-                        <img src="{{ route('scm.signature-prepared', $record) }}" alt="Tanda tangan {{ $record->prepared_signed_name }}" width="180" height="60">
+                        <img src="{{ route('scm.signature-prepared', $record) }}" alt="{{ __('Tanda tangan :name', ['name' => $record->prepared_signed_name]) }}" width="180" height="60">
                     @elseif($canSignPrepared ?? false)
-                        <button type="button" wire:click="signPrepared" wire:loading.attr="disabled" wire:target="signPrepared,saveDraft">{{ $preparedSignatureLabel ?? 'Tanda tangani' }}</button>
+                        <button type="button" wire:click="signPrepared" wire:loading.attr="disabled" wire:target="signPrepared,saveDraft">{{ $preparedSignatureLabel ?? __('Tanda tangani') }}</button>
                     @elseif($waitingForRequestedSignature ?? false)
-                        <span>Menunggu tanda tangan</span>
+                        <span>{{ __('Menunggu tanda tangan') }}</span>
                     @endif
                 @elseif($sheetStep?->status === 'signed')
-                    <img src="{{ route('scm.signature-approval', $sheetStep) }}" alt="Tanda tangan {{ $sheetStep->signed_name }} sebagai {{ $signatureLabel }}" width="180" height="60">
+                    <img src="{{ route('scm.signature-approval', $sheetStep) }}" alt="{{ __('Tanda tangan :name sebagai :role', ['name' => $sheetStep->signed_name, 'role' => $signatureLabel]) }}" width="180" height="60">
                 @endif
             </div><div>{{ $signatureIndex === 0 ? ($showPreparedSignature ? $record->prepared_signed_name : $sheetRequestor) : (in_array($signatureIndex, [1, 2], true) && $sheetStep?->status !== 'signed' ? '' : ($sheetStep?->signed_name ?? $sheetStep?->user?->name ?? '')) }}</div></div>
             @endforeach
@@ -113,10 +113,10 @@
 </section>
 @if($canRequest && ($sheetEditing || $record?->status === 'draft'))
     @if($canSignPrepared ?? true)
-    <p class="scm-help">Tanda tangani Requested by sebelum mengajukan persetujuan. <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">Atur TTD di profil (tab baru)</a>. Setelah isi draft diedit, tanda tangani kembali.</p>
+    <p class="scm-help">{{ __('Tanda tangani Requested by sebelum mengajukan persetujuan.') }} <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">{{ __('Atur TTD di profil (tab baru)') }}</a>. {{ __('Setelah isi draft diedit, tanda tangani kembali.') }}</p>
     @elseif($waitingForRequestedSignature ?? false)
-    <p class="scm-help">{{ $sheetRequestor }} perlu masuk dengan akunnya untuk menandatangani Requested by.</p>
+    <p class="scm-help">{{ __(':name perlu masuk dengan akunnya untuk menandatangani Requested by.', ['name' => $sheetRequestor]) }}</p>
     @endif
 @endif
-@if($showPreparedSignature)<p class="scm-help">{{ $sheetHo ? 'Requested by' : 'Prepared by' }}: {{ $record->prepared_signed_name }}, ditandatangani {{ $record->prepared_signed_at->format('d/m/Y H:i') }}.</p>@endif
+@if($showPreparedSignature)<p class="scm-help">{{ $sheetHo ? 'Requested by' : 'Prepared by' }}: {{ __(':name, ditandatangani :date.', ['name' => $record->prepared_signed_name, 'date' => $record->prepared_signed_at->format('d/m/Y H:i')]) }}</p>@endif
 @endif

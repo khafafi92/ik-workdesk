@@ -8,6 +8,7 @@ use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
+use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use PhpOffice\PhpSpreadsheet\Cell\Cell;
@@ -20,7 +21,7 @@ use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, WithColumnFormatting, WithColumnWidths, WithCustomValueBinder, WithStyles, WithTitle
+class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, WithColumnFormatting, WithColumnWidths, WithCustomValueBinder, WithStrictNullComparison, WithStyles, WithTitle
 {
     private array $scopeRows = [];
 
@@ -29,6 +30,9 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
     public function __construct(
         private readonly FinanceBudget $budget,
         private readonly Collection $budgetReport,
+        private readonly ?string $departmentName = null,
+        private readonly ?string $from = null,
+        private readonly ?string $until = null,
     ) {}
 
     public function title(): string
@@ -42,42 +46,61 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
         $this->lineRows = [];
 
         $scopeAllocation = (int) $this->budget->scopes->sum('amount_minor');
-        $realized = (int) $this->budgetReport->sum('realized_minor');
-        $committed = (int) $this->budgetReport->sum('committed_minor');
+        $departmentFiltered = $this->departmentName !== null;
+        $dateFiltered = $this->from !== null || $this->until !== null;
+        $budgetAmount = $departmentFiltered ? (int) $this->budgetReport->sum('line.amount_minor') : $this->budget->amount_minor;
+        $totalRealized = (int) $this->budgetReport->sum('realized_minor');
+        $totalCommitted = (int) $this->budgetReport->sum('committed_minor');
+        [$realized, $committed] = $this->shownUsage($this->budgetReport);
+        $period = match (true) {
+            $this->from !== null && $this->until !== null => $this->from.' – '.$this->until,
+            $this->from !== null => __('From :date', ['date' => $this->from]),
+            $this->until !== null => __('Through :date', ['date' => $this->until]),
+            default => __('All dates'),
+        };
 
         $rows = [
             $this->row(['BUDGET USAGE REPORT']),
             $this->row(['Company', $this->budget->company, null, 'Year', $this->budget->year, null, 'Currency', $this->budget->currency]),
-            $this->row(['Export date', now()->format('d/m/Y H:i')]),
-            $this->row(['Main budget', null, null, null, null, null, null, $this->money($this->budget->amount_minor)]),
-            $this->row(['Total HO / project allocation', null, null, null, null, null, null, $this->money($scopeAllocation)]),
-            $this->row(['Unallocated to HO / project', null, null, null, null, null, null, $this->money($this->budget->amount_minor - $scopeAllocation)]),
-            $this->row(['Total realization', null, null, null, null, null, null, null, null, $this->money($realized)]),
-            $this->row(['Total commitment', null, null, null, null, null, null, null, null, null, $this->money($committed)]),
-            $this->row(['Budget remaining', null, null, null, null, null, null, null, null, null, null, $this->money($this->budget->amount_minor - $realized - $committed)]),
+            $this->row($departmentFiltered || $dateFiltered
+                ? ['Export date', now()->format('d/m/Y H:i'), null, __('Department'), $this->departmentName ?? __('All departments'), null, __('Usage period'), $period]
+                : ['Export date', now()->format('d/m/Y H:i')]),
+            $this->row([$departmentFiltered ? __('Department budget allocation') : 'Main budget', null, null, null, null, null, null, $this->money($budgetAmount)]),
+            $departmentFiltered
+                ? $this->row($dateFiltered ? [__('Total realization, all dates'), null, null, null, null, null, null, $this->money($totalRealized)] : [])
+                : $this->row(['Total HO / project allocation', null, null, null, null, null, null, $this->money($scopeAllocation)]),
+            $departmentFiltered
+                ? $this->row($dateFiltered ? [__('Total commitment, all dates'), null, null, null, null, null, null, $this->money($totalCommitted)] : [])
+                : $this->row(['Unallocated to HO / project', null, null, null, null, null, null, $this->money($budgetAmount - $scopeAllocation)]),
+            $this->row([$dateFiltered ? __('Realization of listed documents') : 'Total realization', null, null, null, null, null, null, null, null, $this->money($realized)]),
+            $this->row([$dateFiltered ? __('Commitment of listed documents') : 'Total commitment', null, null, null, null, null, null, null, null, null, $this->money($committed)]),
+            $this->row([$dateFiltered ? __('Current budget remaining') : 'Budget remaining', null, null, null, null, null, null, null, null, null, null, $this->money($budgetAmount - $totalRealized - $totalCommitted)]),
             $this->row(),
             $this->row([
                 'Service / description', 'Type / document number', 'COA / related document', 'Date',
                 'Division', 'Project / HO', 'Status', 'Budget / allocation', 'Document value',
-                'Actual spending', 'Commitment', 'Budget remaining',
+                'Actual spending', 'Commitment', $dateFiltered ? __('Current budget remaining') : 'Budget remaining',
             ]),
         ];
 
-        $reportByLine = $this->budgetReport->keyBy(fn (array $row) => $row['line']->id);
-
         foreach ($this->budget->scopes->sortBy('id') as $scope) {
             $scopeReport = $this->budgetReport->filter(fn (array $row) => (int) $row['line']->scope_id === (int) $scope->id);
-            $scopeRealized = (int) $scopeReport->sum('realized_minor');
-            $scopeCommitted = (int) $scopeReport->sum('committed_minor');
+            if ($departmentFiltered && $scopeReport->isEmpty()) {
+                continue;
+            }
+
+            [$scopeRealized, $scopeCommitted] = $this->shownUsage($scopeReport);
+            $scopeAmount = $departmentFiltered ? (int) $scopeReport->sum('line.amount_minor') : $scope->amount_minor;
+            $scopeRemaining = $scopeAmount - (int) $scopeReport->sum('realized_minor') - (int) $scopeReport->sum('committed_minor');
             $projectLabel = $scope->need_type === 'HO'
                 ? 'HO'
                 : trim(implode(' · ', array_filter([$scope->project?->code, $scope->project?->name])));
             $scopeLabel = $scope->need_type === 'HO' ? 'HEAD OFFICE ALLOCATION' : 'PROJECT ALLOCATION';
 
             $rows[] = $this->row([
-                $scopeLabel, null, null, null, null, $projectLabel, null, $this->money($scope->amount_minor),
+                $scopeLabel, null, null, null, null, $projectLabel, null, $this->money($scopeAmount),
                 null, $this->money($scopeRealized), $this->money($scopeCommitted),
-                $this->money($scope->amount_minor - $scopeRealized - $scopeCommitted),
+                $this->money($scopeRemaining),
             ]);
             $this->scopeRows[] = count($rows);
 
@@ -89,15 +112,17 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
 
             foreach ($scopeReport as $reportLine) {
                 $line = $reportLine['line'];
+                $lineRealized = $dateFiltered ? (int) $reportLine['entries']->sum('realized_minor') : $reportLine['realized_minor'];
+                $lineCommitted = $dateFiltered ? (int) $reportLine['entries']->sum('committed_minor') : $reportLine['committed_minor'];
                 $rows[] = $this->row([
                     'DIVISION / COA ALLOCATION', null, $line->account->code.' · '.$line->account->name, null,
                     $line->department->name, $projectLabel, null, $this->money($line->amount_minor), null,
-                    $this->money($reportLine['realized_minor']), $this->money($reportLine['committed_minor']),
+                    $this->money($lineRealized), $this->money($lineCommitted),
                     $this->money($reportLine['available_minor']),
                 ]);
                 $this->lineRows[] = count($rows);
 
-                foreach ($reportByLine->get($line->id)['entries'] as $entry) {
+                foreach ($reportLine['entries'] as $entry) {
                     $relatedKind = $entry['kind'] === 'SPD' ? 'LPJ' : 'PO';
                     $rows[] = $this->row([
                         $entry['purpose'] ?: 'Usage details',
@@ -121,6 +146,13 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
         }
 
         return $rows;
+    }
+
+    private function shownUsage(Collection $report): array
+    {
+        $rows = $this->from !== null || $this->until !== null ? $report->flatMap(fn (array $row) => $row['entries']) : $report;
+
+        return [(int) $rows->sum('realized_minor'), (int) $rows->sum('committed_minor')];
     }
 
     public function columnFormats(): array
@@ -153,6 +185,10 @@ class FinanceBudgetUsageExport extends DefaultValueBinder implements FromArray, 
         $sheet->mergeCells('E2:F2');
         $sheet->mergeCells('H2:L2');
         $sheet->mergeCells('B3:C3');
+        if ($this->departmentName !== null || $this->from !== null || $this->until !== null) {
+            $sheet->mergeCells('E3:F3');
+            $sheet->mergeCells('H3:L3');
+        }
         $sheet->mergeCells('A4:G4');
         $sheet->mergeCells('A5:G5');
         $sheet->mergeCells('A6:G6');

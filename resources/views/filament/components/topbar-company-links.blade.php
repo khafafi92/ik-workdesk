@@ -1,8 +1,8 @@
 @php
     $links = [
         ['label' => 'Portal APCA', 'url' => route('portal-apca.index'), 'external' => false],
-        ['label' => 'Web APCA', 'url' => 'https://www.apcaengineering.com', 'external' => true],
-        ['label' => 'Web KPMOG', 'url' => 'https://www.kpmog.com', 'external' => true],
+        ['label' => __('Web APCA'), 'url' => 'https://www.apcaengineering.com', 'external' => true],
+        ['label' => __('Web KPMOG'), 'url' => 'https://www.kpmog.com', 'external' => true],
     ];
 @endphp
 

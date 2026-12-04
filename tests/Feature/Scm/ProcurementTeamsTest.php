@@ -181,7 +181,7 @@ class ProcurementTeamsTest extends TestCase
         $sr = $this->request('APCA', 'HO', 'SR');
         $project = $this->request('KPMOG', 'PROJECT');
         Livewire::actingAs($ga)->test(PurchasingOfficer::class)->assertSee($pr->number)->assertDontSee($project->number)
-            ->call('open', $pr->id)->call('receiveRequest')->assertHasNoErrors()->assertSee('Diterima Purchasing Officer');
+            ->call('open', $pr->id)->call('receiveRequest')->assertHasNoErrors()->assertSee('Received by Head Office Procurement');
         Livewire::test(PurchasingOfficer::class)->assertSee($sr->number)->call('open', $sr->id)
             ->assertSee('Terima oleh Purchasing Officer')->call('receiveRequest')->assertHasNoErrors();
         $this->assertSame('submitted', $project->fresh()->status);

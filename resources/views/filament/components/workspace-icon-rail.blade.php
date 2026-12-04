@@ -16,7 +16,7 @@
         $isGroupActive = $items->contains(fn ($item) => $item->isActive());
         $displayLabel = $groupLabel !== ''
             ? \App\Services\ModuleAccessService::displayLabel($groupLabel)
-            : (string) $firstUrlItem->getLabel();
+            : __($firstUrlItem->getLabel());
 
         $icon = $group->getIcon() ?? $firstUrlItem->getIcon() ?? match ($groupLabel) {
             'Master Data' => 'heroicon-o-squares-2x2',
@@ -46,7 +46,6 @@
             'icon' => $icon,
             'active' => $isGroupActive,
             'items' => $items->all(),
-            'translateLabels' => ! in_array($groupLabel, ['Permintaan', 'Pengadaan'], true),
         ];
     }
 
@@ -174,7 +173,6 @@
                             @include('filament.components.sidebar-flyout-item', [
                                 'item' => $item,
                                 'nested' => false,
-                                'translateLabels' => $railItem['translateLabels'],
                             ])
                         @endforeach
                     </ul>

@@ -3,14 +3,13 @@
         <form method="post" action="{{ route('workdesk.language') }}" class="wd-language-options" aria-label="{{ __('Interface language') }}">
             @csrf
 
-            @foreach (['id' => 'Bahasa Indonesia', 'en' => 'English'] as $locale => $name)
+            @foreach (['id' => __('Indonesian'), 'en' => __('English')] as $locale => $name)
                 @php($selected = app()->isLocale($locale))
 
                 <x-filament::button
                     type="submit"
                     name="locale"
                     :value="$locale"
-                    :lang="$locale"
                     :aria-pressed="$selected ? 'true' : 'false'"
                     :color="$selected ? 'primary' : 'gray'"
                     :icon="$selected ? 'heroicon-m-check' : null"

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\ExportsDocumentList;
 use App\Models\Department;
 use App\Models\FinanceBudgetApprovalPolicy;
 use App\Models\InventoryItem;
@@ -43,6 +44,7 @@ use App\Services\Scm\Workflow;
 use App\Services\Travel\TravelAccess;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -52,11 +54,12 @@ use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use UnitEnum;
 
 class ScmProcurement extends Page
 {
-    use WithFileUploads, WithPagination;
+    use ExportsDocumentList, WithFileUploads, WithPagination;
 
     protected static ?string $slug = 'scm/pengadaan';
 
@@ -393,8 +396,18 @@ class ScmProcurement extends Page
 
     public function clearFilters(): void
     {
-        $this->reset('search', 'statusFilter', 'kindFilter', 'companyFilter', 'needTypeFilter', 'departmentFilter', 'picFilter', 'dateFrom', 'dateUntil');
+        $this->reset('search', 'statusFilter', 'kindFilter', 'companyFilter', 'needTypeFilter', 'departmentFilter', 'picFilter', 'dateFrom', 'dateUntil', 'documentMonth');
+        $this->resetValidation('documentMonth');
         $this->resetPage();
+    }
+
+    public function exportExcel(): BinaryFileResponse
+    {
+        abort_unless(static::$requestKind !== null && static::canAccess(), 403);
+        $type = strtolower(static::$requestKind);
+        abort_unless($this->canExportDocumentList($type), 403);
+
+        return $this->downloadDocumentList($this->filteredRequests($this->visibleRequests(auth()->user()))->latest('id'), $type);
     }
 
     public function open(int $id): void
@@ -619,7 +632,7 @@ class ScmProcurement extends Page
 
     private function success(string $message = 'Perubahan tersimpan.'): void
     {
-        Notification::make()->title($message)->success()->send();
+        Notification::make()->title(__($message))->success()->send();
     }
 
     private function refreshed(Procurement $request, string $tab): void
@@ -659,7 +672,9 @@ class ScmProcurement extends Page
             return app(Signatures::class)->sign(auth()->user(), $request->id, $this->editing ? $request->version : $this->version);
         }, 3);
         $this->open($request->id);
-        $this->success('Requested by sudah ditandatangani. Permintaan dapat diajukan untuk persetujuan '.($request->need_type === 'PROJECT' ? 'Project' : 'HO').'.');
+        $this->success(__('Requested by sudah ditandatangani. Permintaan dapat diajukan untuk persetujuan :type.', [
+            'type' => $request->need_type === 'PROJECT' ? 'Project' : 'HO',
+        ]));
     }
 
     public function receiveRequest(): void
@@ -1051,6 +1066,25 @@ class ScmProcurement extends Page
         }
     }
 
+    private function visibleRequests(User $user): Builder
+    {
+        return static::$requestKind !== null
+            ? Access::scopeMine(Procurement::query(), $user)->where('kind', static::$requestKind)
+            : Access::scopeProcessing(Procurement::query(), $user, static::$processingNeedType)->whereNotIn('status', ['draft', 'approval']);
+    }
+
+    private function filteredRequests(Builder $query): Builder
+    {
+        $query->when($this->search !== '', fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$this->search.'%')->orWhere('title', 'like', '%'.$this->search.'%')))
+            ->when($this->statusFilter, fn ($q) => $q->where('status', $this->statusFilter))->when($this->kindFilter, fn ($q) => $q->where('kind', $this->kindFilter))
+            ->when($this->companyFilter, fn ($q) => $q->where('company', $this->companyFilter))
+            ->when($this->needTypeFilter, fn ($q) => $q->where('need_type', $this->needTypeFilter))
+            ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))->when($this->picFilter, fn ($q) => $q->where('scm_pic_id', $this->picFilter))
+            ->when($this->dateFrom, fn ($q) => $q->whereDate('date', '>=', $this->dateFrom))->when($this->dateUntil, fn ($q) => $q->whereDate('date', '<=', $this->dateUntil));
+
+        return static::$requestKind !== null ? $this->filterDocumentMonth($query, 'date') : $query;
+    }
+
     protected function getViewData(): array
     {
         abort_unless(static::canAccess(), 403);
@@ -1078,20 +1112,13 @@ class ScmProcurement extends Page
             }
         }
         $requestDepartmentIds = $user->accessibleDepartmentIds();
-        $visible = static::$requestKind !== null
-            ? Access::scopeMine(Procurement::query(), $user)->where('kind', static::$requestKind)
-            : Access::scopeProcessing(Procurement::query(), $user, static::$processingNeedType)->whereNotIn('status', ['draft', 'approval']);
-        $query = clone $visible;
-        $summary = (clone $query)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+        $visible = $this->visibleRequests($user);
+        $query = $this->filteredRequests(clone $visible);
+        $summaryQuery = static::$requestKind !== null && $this->documentMonth !== '' ? $query : $visible;
+        $summary = (clone $summaryQuery)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $missingDocuments = $isScm ? LegalItem::whereIn('legal_case_id', LegalCase::whereNull('completed_at')->whereIn('request_id', (clone $visible)->select('id'))->select('id'))
             ->where('is_required', true)->where(fn ($q) => $q->where('status', '!=', 'diterima')->orWhereNull('vendor_document_id')
             ->orWhereHas('document', fn ($d) => $d->whereDate('expires_at', '<', today())))->count() : null;
-        $query->when($this->search !== '', fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$this->search.'%')->orWhere('title', 'like', '%'.$this->search.'%')))
-            ->when($this->statusFilter, fn ($q) => $q->where('status', $this->statusFilter))->when($this->kindFilter, fn ($q) => $q->where('kind', $this->kindFilter))
-            ->when($this->companyFilter, fn ($q) => $q->where('company', $this->companyFilter))
-            ->when($this->needTypeFilter, fn ($q) => $q->where('need_type', $this->needTypeFilter))
-            ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))->when($this->picFilter, fn ($q) => $q->where('scm_pic_id', $this->picFilter))
-            ->when($this->dateFrom, fn ($q) => $q->whereDate('date', '>=', $this->dateFrom))->when($this->dateUntil, fn ($q) => $q->whereDate('date', '<=', $this->dateUntil));
         $record = $this->selected ? (clone $visible)->with(['items', 'requester', 'numberReservation.requester', 'department', 'project', 'attachments', 'approvals.user', 'sourceAtkRequest'])->findOrFail($this->selected) : null;
         $canEditDraft = static::$requestKind !== null && $record?->status === 'draft' && Access::authors($user, $record);
         $requesterId = (int) ($this->editing ? ($this->draft['requester_id'] ?? $user->id) : $record?->requester_id);
@@ -1120,15 +1147,15 @@ class ScmProcurement extends Page
             && $vendor->supportsRequestKind($record->kind) && ! $candidateCompanies->contains(VendorIdentity::companyKey($vendor->name))) : collect();
         $documents = $isScm ? VendorDocument::with(['documentType', 'attachments'])->when($record?->legalCase, fn ($q) => $q->where('vendor_id', $record->legalCase->vendor_id))->orderByDesc('id')->get() : collect();
         $duplicate = $isScm && filled($this->vendor['name'] ?? '') ? Vendor::where('id', '!=', $this->vendorId)->where(fn ($q) => $q->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($this->vendor['name']))])->when(filled($this->vendor['email'] ?? ''), fn ($q) => $q->orWhere('email', $this->vendor['email'])))->pluck('name') : collect();
-        $statuses = Workflow::REQUEST_STATUS_LABELS;
+        $statuses = array_map('__', Workflow::REQUEST_STATUS_LABELS);
         $processorLabel = ($record?->need_type ?? static::$processingNeedType) === 'HO' ? 'Purchasing Officer' : 'SCM';
         if (static::$requestKind === null) {
-            $statuses['sourcing'] = 'Diterima '.$processorLabel;
+            $statuses['sourcing'] = __('Diterima :team', ['team' => __($processorLabel)]);
         }
         $statusOptions = static::$requestKind !== null ? $statuses : array_diff_key($statuses, ['draft' => true, 'approval' => true]);
         $recordStatus = $record ? match ($record->status) {
-            'submitted' => 'Menunggu penerimaan '.$processorLabel,
-            'sourcing' => 'Diterima '.$processorLabel,
+            'submitted' => __('Menunggu penerimaan :team', ['team' => __($processorLabel)]),
+            'sourcing' => __('Diterima :team', ['team' => __($processorLabel)]),
             default => $statuses[$record->status],
         } : null;
         $approvalTarget = null;
@@ -1181,7 +1208,9 @@ class ScmProcurement extends Page
             'canChooseRequester' => $canChooseRequester, 'canEditDraft' => $canEditDraft, 'canSignPrepared' => $canSignPrepared,
             'canSubmitRequest' => $canSubmitRequest, 'waitingForRequestedSignature' => $waitingForRequestedSignature,
             'isSuperuser' => $isSuperuser,
-            'preparedSignatureLabel' => $canSignPrepared && $requesterId !== (int) $user->id ? 'Tanda tangani sebagai '.$user->name : 'Tanda tangani',
+            'preparedSignatureLabel' => $canSignPrepared && $requesterId !== (int) $user->id
+                ? __('Tanda tangani sebagai :name', ['name' => $user->name])
+                : __('Tanda tangani'),
             'draftRequesterName' => $draftRequester?->name ?? '',
             'inventoryItemOptions' => $this->editing && static::$requestKind === 'PR' && InventoryCatalogue::installed() ? InventoryItem::where('is_active', true)->orderBy('name')->get()->mapWithKeys(fn ($item) => [$item->id => $item->code.' / '.$item->name.' / '.$item->unit])->all() : [],
             'requesterOptions' => $requesterCandidates->mapWithKeys(fn ($account) => [$account->id => $account->name])->all(),
@@ -1197,7 +1226,9 @@ class ScmProcurement extends Page
             'budgetLineOptions' => $budgetLineOptions->mapWithKeys(function ($line): array {
                 $available = app(BudgetLedger::class)->lineSummary($line)['available_minor'];
 
-                return [$line->id => 'Sisa '.($available < 0 ? '-' : '').Decimal::money(abs($available), $line->scope->budget->currency)];
+                return [$line->id => __('Sisa :amount', [
+                    'amount' => ($available < 0 ? '-' : '').Decimal::money(abs($available), $line->scope->budget->currency),
+                ])];
             })->all(),
             'budgetLine' => $budgetLine, 'budgetUsage' => $budgetUsage,
             'approvalPolicies' => $configure ? ApprovalPolicy::with(['department', 'supervisor', 'acknowledger', 'crosschecker', 'approver', 'highApprover'])->orderBy('need_type')->orderBy('company')->orderBy('department_id')->get() : collect(),
@@ -1205,6 +1236,7 @@ class ScmProcurement extends Page
                 ->filter(fn ($account) => $account->isActiveForAccess() && (($this->approvalPolicy['need_type'] ?? 'HO') !== 'PROJECT' || ! app(ApprovalPolicies::class)->isCbo($account)))
                 ->mapWithKeys(fn ($account) => [$account->id => $account->name.(filled($account->employee?->position) ? ' ('.$account->employee->position.')' : '')])->all() : [],
             'records' => $query->with('department')->latest('id')->paginate(15), 'record' => $record, 'summary' => $summary, 'statuses' => $statuses, 'statusOptions' => $statusOptions, 'approvalTarget' => $approvalTarget,
+            'canExportDocuments' => static::$requestKind !== null && $this->canExportDocumentList(strtolower(static::$requestKind)),
             'vendors' => $vendors, 'candidateVendors' => $candidateVendors,
             'vendorRegistrations' => $isScm && $this->vendorId ? VendorRegistration::where('vendor_id', $this->vendorId)->latest('id')->get() : collect(),
             'pendingRegistrations' => $isScm && $this->section === 'vendors' ? VendorRegistration::with('vendor')->where('status', 'submitted')->whereNull('revoked_at')->orderBy('submitted_at')->paginate(5, ['*'], 'registrationPage') : null,

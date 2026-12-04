@@ -17,4 +17,9 @@ class PurchaseRequests extends ScmProcurement
     protected static ?string $title = 'PR';
 
     protected static ?string $requestKind = 'PR';
+
+    public function getTitle(): string
+    {
+        return __(static::getNavigationLabel());
+    }
 }

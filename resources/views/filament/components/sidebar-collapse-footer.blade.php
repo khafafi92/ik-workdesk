@@ -21,17 +21,17 @@
         x-cloak
         x-show="$store.sidebar.isOpen"
         x-on:click="$store.sidebar.close()"
-        aria-label="Collapse sidebar"
+        aria-label="{{ __('filament-panels::layout.actions.sidebar.collapse.label') }}"
         aria-controls="fi-main-sidebar"
         x-bind:aria-expanded="$store.sidebar.isOpen"
-        title="Collapse sidebar"
+        title="{{ __('filament-panels::layout.actions.sidebar.collapse.label') }}"
     >
         <x-filament::icon
             icon="heroicon-o-chevron-left"
             class="ik-sidebar-collapse-icon"
         />
 
-        <span class="ik-sidebar-collapse-label">Collapse</span>
+        <span class="ik-sidebar-collapse-label">{{ __('filament-panels::layout.actions.sidebar.collapse.label') }}</span>
     </button>
 
     <button
@@ -40,10 +40,10 @@
         x-cloak
         x-show="! $store.sidebar.isOpen"
         x-on:click="$store.sidebar.open()"
-        aria-label="Expand sidebar"
+        aria-label="{{ __('filament-panels::layout.actions.sidebar.expand.label') }}"
         aria-controls="fi-main-sidebar"
         x-bind:aria-expanded="$store.sidebar.isOpen"
-        title="Expand sidebar"
+        title="{{ __('filament-panels::layout.actions.sidebar.expand.label') }}"
     >
         <x-filament::icon
             icon="heroicon-o-chevron-right"

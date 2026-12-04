@@ -138,7 +138,7 @@ class BudgetLedger
                         'number' => $order->request->number, 'related_number' => $order->number,
                         'department' => $order->request->department->name, 'project' => $order->request->projectNumbering?->code,
                         'purpose' => $order->request->title ?: $order->request->reason,
-                        'status' => $cancelled ? 'PO canceled, commitment off' : 'PO aktif',
+                        'status' => $cancelled ? __('Canceled PO, commitment released') : __('Active PO'),
                         'amount_minor' => $total, 'used_minor' => $cancelled ? 0 : $total,
                         'realized_minor' => $paid, 'committed_minor' => $cancelled ? 0 : max(0, $total - $paid)];
                 })
@@ -157,7 +157,7 @@ class BudgetLedger
                         'department' => $spd->department?->name ?? $spd->employee_snapshot['department'] ?? '',
                         'project' => $spd->projectNumbering?->code,
                         'purpose' => $spd->data['purpose'] ?? '',
-                        'status' => $lpj ? 'LPJ Realization' : 'SPD commitment',
+                        'status' => $lpj ? __('LPJ Realization') : __('SPD commitment'),
                         'amount_minor' => $amount, 'used_minor' => $amount, 'realized_minor' => $lpj ? $amount : 0,
                         'committed_minor' => $lpj ? 0 : $amount];
                 })

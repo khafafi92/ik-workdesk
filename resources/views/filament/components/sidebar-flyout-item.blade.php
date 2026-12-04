@@ -3,7 +3,7 @@
     $children = $item->getChildItems();
     $isActive = $item->isActive();
     $badge = $item->getBadge();
-    $label = $translateLabels ? __($item->getLabel()) : $item->getLabel();
+    $label = __($item->getLabel());
 @endphp
 
 <li @class(['ik-sidebar-flyout-entry', 'is-nested' => $nested])>

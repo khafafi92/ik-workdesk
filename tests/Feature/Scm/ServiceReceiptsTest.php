@@ -98,20 +98,23 @@ class ServiceReceiptsTest extends TestCase
     public function test_requester_records_partial_receipts_from_sr_without_changing_inventory(): void
     {
         Livewire::actingAs($this->requester)->test(ServiceRequests::class)
-            ->call('open', $this->order->request_id)->assertSee('Penerimaan Jasa')->assertSee('Belum ada jasa yang diterima.');
+            ->call('open', $this->order->request_id)->assertSee('Service Receipts')->assertSee('No services have been received.');
 
         $component = Livewire::actingAs($this->requester)->test(ScmServiceReceipts::class, ['orderId' => $this->order->id]);
         $component->set('receipt.reference', 'BAST-01')->set('receipt.quantities.1', '3')
-            ->call('save')->assertHasNoErrors()->assertSee('Sebagian jasa sudah diterima.')->assertSee('BAST-01');
+            ->call('save')->assertHasNoErrors()->assertSee('Some services have been received.')->assertSee('BAST-01');
         $component->set('receipt.reference', 'BAST-02')->set('receipt.quantities.1', '3')->call('save')->assertHasErrors('quantities');
         $component->set('receipt.quantities.1', '2')->call('save')->assertHasNoErrors()
-            ->assertSee('Seluruh jasa pada PO sudah diterima.')->assertSee('BAST-01')->assertSee('BAST-02')
-            ->assertDontSee('Konfirmasi penerimaan jasa');
+            ->assertSee('All services on this purchase order have been received.')->assertSee('BAST-01')->assertSee('BAST-02')
+            ->assertDontSee('Confirm service receipt');
 
         $this->assertDatabaseHas('scm_service_receipts', ['accepted_by' => $this->requester->id, 'reference' => 'BAST-01']);
         $this->assertDatabaseHas('scm_audits', ['action' => 'penerimaan_jasa', 'request_id' => $this->order->request_id]);
         $this->assertDatabaseCount('inventory_receipts', 0);
         $this->assertDatabaseCount('inventory_movements', 0);
+        app()->setLocale('id');
+        Livewire::actingAs($this->requester)->test(ScmServiceReceipts::class, ['orderId' => $this->order->id])
+            ->assertSee('Penerimaan Jasa')->assertSee('Seluruh jasa pada PO sudah diterima.')->assertDontSee('Receipt history');
     }
 
     public function test_finance_can_review_private_evidence_and_the_received_order_is_locked(): void
@@ -125,7 +128,7 @@ class ServiceReceiptsTest extends TestCase
         $this->actingAs($this->user($outsiderDepartment, 'finance.payments'))->get($url)->assertNotFound();
 
         Livewire::actingAs($this->finance)->test(FinancePayments::class)->call('openOrder', $this->order->id)
-            ->assertSee('BAST-01')->assertSee('Sebagian jasa sudah diterima.')->assertDontSee('Konfirmasi penerimaan jasa');
+            ->assertSee('BAST-01')->assertSee('Some services have been received.')->assertDontSee('Confirm service receipt');
         Livewire::actingAs($this->finance)->test(ScmServiceReceipts::class, ['orderId' => $this->order->id, 'readOnly' => true])
             ->call('save')->assertForbidden();
 

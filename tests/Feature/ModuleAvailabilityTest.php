@@ -35,13 +35,14 @@ class ModuleAvailabilityTest extends TestCase
             ->get(ModuleAccessSettingsPage::getUrl())
             ->assertOk()
             ->assertSee('Collaboration')
-            ->assertSee('Pengadaan');
+            ->assertSee('aria-label="Procurement"', false);
 
         $visibleGroups = collect(Filament::getCurrentOrDefaultPanel()->getNavigation())
             ->map(fn ($group): ?string => $group->getLabel())
             ->all();
 
         $this->assertContains('Collaboration', $visibleGroups);
+        $this->assertContains('Pengadaan', $visibleGroups);
         $this->assertContains('Pengaturan Sistem', $visibleGroups);
     }
 

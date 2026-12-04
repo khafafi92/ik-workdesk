@@ -824,6 +824,10 @@ class TravelDocumentsTest extends TestCase
         $document = TravelDocument::findOrFail($page->get('selected'));
         $this->assertSame(20, $document->data['days']);
         $this->assertSame(19, $document->data['nights']);
+        app()->setLocale('id');
+        Livewire::test(TravelSpd::class)->call('openDocument', $document->id)
+            ->assertSee('20 hari / 19 malam')->assertSee('Tanggal terbit SPD')
+            ->assertDontSee('20 days / 19 nights');
     }
 
     public function test_estimate_table_matches_numbered_items_and_merged_notes_while_preserving_old_item_notes(): void

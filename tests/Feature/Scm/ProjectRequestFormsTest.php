@@ -62,10 +62,11 @@ class ProjectRequestFormsTest extends TestCase
     #[DataProvider('requestPages')]
     public function test_new_request_uses_the_project_selected_for_its_number(string $page, string $kind): void
     {
-        Livewire::test($page)->call('chooseCompany')->assertSet('newRequestNeedType', '')
-            ->assertSee('Jenis kebutuhan')->set('newRequestNeedType', 'PROJECT')->set('newProjectNumberingId', (string) ProjectNumbering::where('code', 'COMP-19E001')->sole()->id)->call('newDraft', 'KPMOG')
-            ->assertSet('draft.need_type', 'PROJECT')->assertSee('COMP-19E001')
-            ->assertDontSee('Nama Project (opsional)')->assertSee($kind === 'PR' ? 'Model/PN' : 'SERVICE REQUEST AND MATERIALS');
+        Livewire::test($page)->assertSee('Create '.$kind)->assertSee('Procurement Progress')->call('chooseCompany')->assertSet('newRequestNeedType', '')
+            ->assertSee('Request Type')->set('newRequestNeedType', 'PROJECT')->set('newProjectNumberingId', (string) ProjectNumbering::where('code', 'COMP-19E001')->sole()->id)->call('newDraft', 'KPMOG')
+            ->assertSet('draft.need_type', 'PROJECT')->assertSee('COMP-19E001')->assertSee('Approval Workflow')->assertSee('Save Draft')
+            ->assertDontSee('Nama Project (opsional)')->assertSee($kind === 'PR' ? 'Model/PN' : 'SERVICE REQUEST AND MATERIALS')
+            ->call('saveDraft')->assertHasErrors()->assertSee('is required.');
         $request = app(Workflow::class)->saveDraft($this->staff, $this->data($kind));
         $this->assertNull($request->work_project_id);
         $this->assertSame('PROJECT', $request->need_type);

@@ -116,9 +116,9 @@ class DelegatedPurchaseRequestTest extends TestCase
         $this->assertTrue(Access::views($this->owner, $request));
         $this->assertTrue(Access::views($this->requester, $request));
         $this->assertFalse(Access::views($this->other, $request));
-        Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->assertSee($request->number)->call('open', $request->id)->assertSee('Permintaan dibuat oleh Pemilik sistem untuk pemohon Pemohon terpilih.');
-        Livewire::actingAs($this->owner)->test(PurchaseRequests::class)->assertSee($request->number)->call('open', $request->id)->assertSee('Edit draft')
-            ->assertSeeHtml('wire:click="signPrepared"')->assertSee('Tanda tangani sebagai Pemilik sistem');
+        Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->assertSee($request->number)->call('open', $request->id)->assertSee('Request created by Pemilik sistem on behalf of Pemohon terpilih.');
+        Livewire::actingAs($this->owner)->test(PurchaseRequests::class)->assertSee($request->number)->call('open', $request->id)->assertSee('Edit Draft')
+            ->assertSeeHtml('wire:click="signPrepared"')->assertSee('Sign as Pemilik sistem');
     }
 
     public function test_superuser_form_offers_all_requesters_and_departments_and_previews_the_selected_requester_approval(): void
@@ -217,26 +217,26 @@ class DelegatedPurchaseRequestTest extends TestCase
         $request = app(Workflow::class)->saveDraft($this->owner, $this->data(['kind' => 'SR', 'need_type' => $type]));
 
         Livewire::test(ServiceRequests::class)->call('open', $request->id)->call('editDraft')
-            ->assertSee('Menunggu tanda tangan')->assertDontSeeHtml('wire:click="signPrepared"')->call('signPrepared')->assertForbidden();
+            ->assertSee('Awaiting Signature')->assertDontSeeHtml('wire:click="signPrepared"')->call('signPrepared')->assertForbidden();
         $this->assertSame($request->version, $request->fresh()->version);
         $this->assertNull($request->fresh()->prepared_signature_id);
 
         $request->update(['prepared_signature_id' => app(Signatures::class)->current($this->owner)->id,
             'prepared_signed_name' => $this->owner->name, 'prepared_signed_at' => now()]);
         Livewire::test(ServiceRequests::class)->call('open', $request->id)
-            ->assertSee($this->requester->name.' perlu masuk dengan akunnya untuk menandatangani Requested by.')
-            ->assertDontSeeHtml('alt="Tanda tangan '.$this->owner->name.'"')->assertDontSeeHtml('wire:click="submitRequest"')
+            ->assertSee($this->requester->name.' must sign in with their account to sign the Requested by field.')
+            ->assertDontSeeHtml('alt="Signature of '.$this->owner->name.'"')->assertDontSeeHtml('wire:click="submitRequest"')
             ->call('submitRequest')->assertHasErrors('scm');
         $this->get(route('scm.signature-prepared', $request))->assertNotFound();
 
         Livewire::actingAs($this->requester)->test(ServiceRequests::class)->call('open', $request->id)
             ->assertSeeHtml('wire:click="signPrepared"')->call('signPrepared')->assertHasNoErrors()
-            ->assertSeeHtml('alt="Tanda tangan '.$this->requester->name.'"');
+            ->assertSeeHtml('alt="Signature of '.$this->requester->name.'"');
         $this->assertSame($this->requester->id, $request->fresh()->preparedSignature->user_id);
         $this->get(route('scm.signature-prepared', $request))->assertOk();
 
         Livewire::actingAs($this->owner)->test(ServiceRequests::class)->call('open', $request->id)
-            ->assertDontSee('Menunggu tanda tangan')->assertSeeHtml('wire:click="submitRequest"')->call('submitRequest')->assertHasNoErrors();
+            ->assertDontSee('Awaiting Signature')->assertSeeHtml('wire:click="submitRequest"')->call('submitRequest')->assertHasNoErrors();
         $request->refresh();
         $this->assertSame('approval', $request->status);
         $requested = $request->approvals->firstWhere('role', 'requested');

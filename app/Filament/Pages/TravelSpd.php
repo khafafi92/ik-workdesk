@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Concerns\ExportsDocumentList;
 use App\Filament\LocalizedPage as Page;
 use App\Models\Scm\ProjectNumbering;
 use App\Services\Finance\BudgetLedger;
@@ -12,17 +13,19 @@ use App\Services\Travel\TravelDocumentAdministration;
 use App\Services\Travel\TravelSchedule;
 use App\Services\Travel\TravelWorkflow;
 use Filament\Notifications\Notification;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use UnitEnum;
 
 class TravelSpd extends Page
 {
-    use WithFileUploads, WithPagination;
+    use ExportsDocumentList, WithFileUploads, WithPagination;
 
     protected static string $kind = 'spd';
 
@@ -86,6 +89,13 @@ class TravelSpd extends Page
         $this->resetPage();
     }
 
+    public function exportExcel(): BinaryFileResponse
+    {
+        abort_unless(static::canAccess() && $this->canExportDocumentList(static::$kind), 403);
+
+        return $this->downloadDocumentList($this->filteredDocuments()->latest('id'), static::$kind);
+    }
+
     public function updatedInputDepartAt(): void
     {
         $this->refreshDuration();
@@ -139,7 +149,7 @@ class TravelSpd extends Page
         }
         $requester = app(TravelDocumentAdministration::class)->requesters()->find($this->input['requester_id']);
         if (! $requester) {
-            throw ValidationException::withMessages(['input.requester_id' => 'Select the active driver/juggler connected to Master Employee and department.']);
+            throw ValidationException::withMessages(['input.requester_id' => __('Select an active requester linked to an employee and a department.')]);
         }
         $this->input['employee_id'] = (string) $requester->employee->id;
         $this->syncBudgetLineSelection();
@@ -325,7 +335,7 @@ class TravelSpd extends Page
     {
         $document = app(TravelWorkflow::class)->save(auth()->user(), static::$kind, $this->selected ?: null, $this->version, $this->input, $this->uploads);
         $this->openDocument($document->id);
-        Notification::make()->title('Draft '.strtoupper(static::$kind).__(' saved'))->success()->send();
+        Notification::make()->title(__(':kind draft saved.', ['kind' => strtoupper(static::$kind)]))->success()->send();
     }
 
     public function submitDocument(): void
@@ -360,6 +370,17 @@ class TravelSpd extends Page
         app(TravelWorkflow::class)->document(auth()->user(), $this->selected, static::$kind);
         $document = app(TravelWorkflow::class)->removeFile(auth()->user(), $this->selected, $this->version, $fileId);
         $this->openDocument($document->id);
+    }
+
+    private function filteredDocuments(): Builder
+    {
+        $search = trim($this->search);
+        $query = TravelAccess::query(auth()->user(), static::$kind)
+            ->when($search !== '', fn ($query) => $query->where(fn ($scope) => $scope
+                ->where('number', 'like', '%'.$search.'%')->orWhere('employee_snapshot->name', 'like', '%'.$search.'%')))
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('status', $this->statusFilter));
+
+        return $this->filterDocumentMonth($query, 'issued_on');
     }
 
     protected function getViewData(): array
@@ -450,12 +471,12 @@ class TravelSpd extends Page
                 $durationError = collect($exception->errors())->flatten()->first();
             }
         }
-        $records = $missing ? null : TravelAccess::query(auth()->user(), $kind)
+        $records = $missing ? null : $this->filteredDocuments()
             ->withCount(['events as returned_events_count' => fn ($events) => $events->where('action', 'returned')])
-            ->when(trim($this->search) !== '', fn ($query) => $query->where(fn ($search) => $search->where('number', 'like', '%'.trim($this->search).'%')->orWhere('employee_snapshot->name', 'like', '%'.trim($this->search).'%')))
-            ->when($this->statusFilter !== '', fn ($query) => $query->where('status', $this->statusFilter))->latest('id')->paginate(15);
+            ->latest('id')->paginate(15);
+        $canExportDocuments = ! $missing && $this->canExportDocumentList($kind);
 
-        return compact('kind', 'missing', 'record', 'editable', 'canCreate', 'employees', 'employee', 'totals', 'records', 'spds', 'spd', 'projectCodes', 'employeeReimbursement',
+        return compact('kind', 'missing', 'record', 'editable', 'canCreate', 'employees', 'employee', 'totals', 'records', 'canExportDocuments', 'spds', 'spd', 'projectCodes', 'employeeReimbursement',
             'approvalPlan', 'approvalPlanError', 'canArrange', 'canChooseRequester', 'onBehalf', 'requesters', 'requesterSnapshot', 'arrangingApprovals', 'approvers', 'duration', 'durationError',
             'budgetLineOptions', 'budgetLine', 'budgetUsage');
     }

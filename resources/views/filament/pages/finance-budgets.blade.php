@@ -67,11 +67,23 @@
     </section>
     <section class="scm-panel"><h2>{{ __('Budget usage details') }}</h2>
         <p>{{ __('The active pos are listed as commitment until paid. and switch to actual value after LPJ is approved.') }}</p>
-        <div class="scm-actions"><button type="button" wire:click="exportBudget" wire:loading.attr="disabled" wire:target="exportBudget">{{ __('Export to Excel') }}</button></div>
+        <div class="scm-grid ik-list-toolbar">
+            <x-scm.select model="reportFilters.department" :label="__('Department')" :options="$reportDepartments->pluck('name', 'id')" :placeholder="__('All departments')" :live="true" />
+            <x-scm.field model="reportFilters.from" :label="__('Start Date')" type="date" :live="true" />
+            <x-scm.field model="reportFilters.until" :label="__('End Date')" type="date" :live="true" />
+            <x-filament::button color="gray" wire:click="exportBudget" wire:loading.attr="disabled" wire:target="reportFilters.department,reportFilters.from,reportFilters.until,exportBudget" :disabled="filled($reportFilterError)">
+                {{ __('Export to Excel') }}
+            </x-filament::button>
+        </div>
+        <p class="scm-help">{{ __('The period filters the dates shown in this table. Remaining budget reflects all recorded usage.') }}</p>
+        @if($reportFilterError && ! $errors->hasAny(['reportFilters.department', 'reportFilters.from', 'reportFilters.until']))
+            <p role="alert">{{ $reportFilterError }}</p>
+        @endif
         <div class="scm-scroll ik-list-table" role="region" aria-label="{{ __('Details of PR, SR, and SPD usage') }}" tabindex="0"><table><thead><tr><th>{{ __('Date') }}</th><th>{{ __('Division') }}</th><th>{{ __('Formation') }}</th><th>{{ __('Type / document number') }}</th><th>{{ __('Project') }}</th><th>{{ __('Status') }}</th><th>{{ __('Document value') }}</th><th>{{ __('Actual spending') }}</th><th>{{ __('Commitment') }}</th></tr></thead><tbody>
-            @php($entries = $budgetReport->flatMap(fn ($row) => collect($row['entries'])->map(fn ($entry) => [...$entry, 'account' => $row['line']->account->code.' · '.$row['line']->account->name]))->sortBy('date'))
-            @forelse($entries as $entry)<tr><td>{{ $entry['date']->format('d/m/Y') }}<br>{{ $entry['date']->format('m/Y') }}</td><td>{{ $entry['department'] }}</td><td>{{ $entry['account'] }}</td><td>{{ $entry['kind'] }} · {{ $entry['number'] }}@if($entry['related_number'])<br>{{ $entry['kind'] === 'SPD' ? 'LPJ' : 'PO' }} · {{ $entry['related_number'] }}@endif</td><td>{{ $entry['project'] ?: 'HO' }}</td><td>{{ $entry['status'] }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['amount_minor'], $current->currency) }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['realized_minor'], $current->currency) }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['committed_minor'], $current->currency) }}</td></tr>
-            @empty<tr><td colspan="9">{{ __('No PO or SPD has yet used this budget allocation.') }}</td></tr>@endforelse
+            @forelse($reportEntries as $entry)<tr><td>{{ $entry['date']?->format('d/m/Y') ?? '–' }}<br>{{ $entry['date']?->format('m/Y') }}</td><td>{{ $entry['department'] }}</td><td>{{ $entry['account'] }}</td><td>{{ $entry['kind'] }} · {{ $entry['number'] }}@if($entry['related_number'])<br>{{ $entry['kind'] === 'SPD' ? 'LPJ' : 'PO' }} · {{ $entry['related_number'] }}@endif</td><td>{{ $entry['project'] ?: 'HO' }}</td><td>{{ $entry['status'] }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['amount_minor'], $current->currency) }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['realized_minor'], $current->currency) }}</td><td>{{ \App\Services\Scm\Decimal::money($entry['committed_minor'], $current->currency) }}</td></tr>
+            @empty
+                @unless($reportFilterError)<tr><td colspan="9">{{ __('No budget usage matches the selected filters.') }}</td></tr>@endunless
+            @endforelse
         </tbody></table></div>
     </section>
     @endif

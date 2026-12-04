@@ -9,6 +9,7 @@ use App\Filament\Pages\GlobalChatRoom;
 use App\Filament\Pages\Inventory;
 use App\Filament\Pages\LanguageSettings;
 use App\Filament\Pages\ModuleAccessSettingsPage;
+use App\Filament\Pages\PortalApcaManage;
 use App\Filament\Pages\PurchasingOfficer;
 use App\Filament\Pages\ScmApprovals;
 use App\Filament\Pages\ScmProcurement;
@@ -67,7 +68,9 @@ class MenuAccessCatalogTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));
         $service = app(UserAdditionalAccessService::class);
-        $groups = collect($service->menuGroups())->mapWithKeys(fn (array $group): array => [$group['label'] => array_values($service->menuOptionsForModule($group))]);
+        $groups = collect($service->menuGroups())->mapWithKeys(fn (array $group): array => [
+            ModuleAccessService::displayLabel($group['label']) => array_values($service->menuOptionsForModule($group)),
+        ]);
         $exceptions = [
             Dashboard::class => 'Default page for signed-in users',
             AiAssistantChat::class => 'Signed-in users, own conversations',
@@ -85,7 +88,8 @@ class MenuAccessCatalogTest extends TestCase
             SignatureProfile::class => 'SCM requester, processor or assigned approver',
             Inventory::class => 'Catalogue, stock, and transactions follow inventory and existing module permissions',
         ];
-        $aliases = ['Business Travel' => ['SPD' => 'View department SPD', 'LPJ' => 'View department LPJ', 'Master Approval' => 'Manage Master Approval SPD/LPJ'], 'Permintaan' => ['PR' => 'PR dan SR', 'SR' => 'PR dan SR', 'Department budget' => 'Anggaran departemen'], 'SCM' => ['SCM' => 'Proses Pengadaan SCM', 'Data Vendor' => 'Proses Pengadaan SCM'],
+        $aliases = ['Business Travel' => ['SPD' => 'View department SPD', 'LPJ' => 'View department LPJ', 'Master Approval' => 'Manage Master Approval SPD/LPJ'], 'Requests' => ['PR' => 'PR dan SR', 'SR' => 'PR dan SR', 'Department budget' => 'Anggaran departemen'], 'SCM' => ['SCM' => 'Proses Pengadaan SCM', 'Data Vendor' => 'Proses Pengadaan SCM'],
+            'Portal APCA' => ['Kelola Portal APCA' => 'Kelola Konten Portal APCA'],
             'Finance' => ['Payment Voucher (PV)' => 'Buat Payment Voucher (PV) KPMOG', 'Payment Request' => 'Buat Payment Request APCA',
                 'Expense Report (ER)' => 'Buat Expense Report (ER) KPMOG', 'Reimbursement' => 'Buat Form Reimbursement APCA'],
             'Reports' => ['Laporan Pengajuan' => 'Lihat Laporan Pengajuan'], 'IT Infrastructure' => [
@@ -99,7 +103,9 @@ class MenuAccessCatalogTest extends TestCase
             if (! $class::shouldRegisterNavigation() || isset($exceptions[$class])) {
                 continue;
             }
-            $group = ModuleAccessService::displayLabel($class::getNavigationGroup() ?? 'Master Data');
+            $group = $class === PortalApcaManage::class
+                ? 'Portal APCA'
+                : ModuleAccessService::displayLabel($class::getNavigationGroup() ?? 'Master Data');
             $label = $class::getNavigationLabel();
             $this->assertContains($aliases[$group][$label] ?? $label, $groups[$group] ?? [], "Missing checklist entry: {$class}");
         }

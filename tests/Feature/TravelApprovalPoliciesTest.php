@@ -107,8 +107,11 @@ class TravelApprovalPoliciesTest extends TestCase
     public function test_kpmog_employee_lpj_submits_without_spd_after_receipts_are_attached(): void
     {
         $this->savePolicy(['company' => 'KPMOG', 'document_kind' => 'LPJ']);
-        $this->get(TravelLpj::getUrl(['reimbursement' => 1]))->assertOk()->assertSee('LPJ REIMBURSEMENT')
-            ->assertSee('Keperluan reimbursement');
+        $this->get(TravelLpj::getUrl(['reimbursement' => 1]))->assertOk()->assertSee('REIMBURSEMENT REPORT (LPJ)')
+            ->assertSee('Reimbursement purpose');
+        $this->author->forceFill(['preferred_locale' => 'id'])->save();
+        $this->get(TravelLpj::getUrl(['reimbursement' => 1]))->assertOk()->assertSee('LAPORAN PENGGANTIAN BIAYA (LPJ)')
+            ->assertSee('Keperluan penggantian biaya')->assertSee('Kembali ke daftar?')->assertDontSee('Reimbursement purpose');
         $workflow = app(TravelWorkflow::class);
         $input = [...$workflow->defaults($this->author, 'lpj'), 'company' => 'KPMOG', 'lpj_mode' => 'reimbursement',
             'purpose' => 'Penggantian bensin', 'expenses' => [['date' => '2026-11-25', 'description' => 'Bensin', 'transport' => '50000']]];
@@ -249,7 +252,7 @@ class TravelApprovalPoliciesTest extends TestCase
         $spd->update(['status' => 'approved']);
         $lpj = Livewire::actingAs($khafafi)->test(TravelLpj::class)->call('createDocument')
             ->set('input.spd_id', (string) $spd->id)->assertSet('input.requester_id', (string) $this->author->id)
-            ->assertSee('Pemohon sesuai SPD')->set('input.expenses.0.description', 'Taksi')->set('input.expenses.0.transport', '50000')
+            ->assertSee('Requester on the SPD')->set('input.expenses.0.description', 'Taksi')->set('input.expenses.0.transport', '50000')
             ->call('saveDraft')->assertHasNoErrors();
         $linked = TravelDocument::findOrFail($lpj->get('selected'));
         $this->assertSame($this->author->id, $linked->data['requester_id']);

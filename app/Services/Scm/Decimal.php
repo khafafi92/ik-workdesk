@@ -38,7 +38,10 @@ class Decimal
 
     public static function money(int $value, string $currency = 'IDR'): string
     {
-        return $currency.' '.number_format(intdiv($value, 100), 0, ',', '.').','.str_pad((string) ($value % 100), 2, '0', STR_PAD_LEFT);
+        $whole = number_format(abs(intdiv($value, 100)), 0, ',', '.');
+        $fraction = str_pad((string) abs($value % 100), 2, '0', STR_PAD_LEFT);
+
+        return $currency.' '.($value < 0 ? '-' : '').$whole.','.$fraction;
     }
 
     public static function quantityInput(int $value): string

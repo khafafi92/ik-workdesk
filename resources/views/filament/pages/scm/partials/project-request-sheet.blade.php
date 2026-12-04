@@ -11,7 +11,7 @@
 @if($projectKind === 'SR')
     @include('filament.pages.scm.partials.project-service-sheet')
 @else
-<section class="scm-request-sheet scm-project-sheet scm-project-pr" aria-label="Form PURCHASE REQUEST Project {{ $projectCompany }}">
+<section class="scm-request-sheet scm-project-sheet scm-project-pr" aria-label="{{ __('Form PURCHASE REQUEST Project :company', ['company' => $projectCompany]) }}">
     <header @class(['scm-sheet-header', 'scm-sheet-header-kpmog' => $projectCompany === 'KPMOG'])>
         @if($projectCompany === 'KPMOG')
             <x-kpmog-document-logo />
@@ -19,7 +19,7 @@
             <img src="{{ asset($projectBrand['logo']) }}" alt="{{ $projectBrand['logo_alt'] }}" width="140" height="105">
         @endif
         <div class="scm-sheet-title"><h2>PURCHASE REQUEST</h2><p class="scm-project-number-label">No.</p>
-            @if($sheetEditing)<label class="scm-sheet-sr" for="scm-request-number">Nomor PR</label><input id="scm-request-number" class="scm-sheet-number" value="{{ $projectNumber }}" readonly aria-readonly="true">
+            @if($sheetEditing)<label class="scm-sheet-sr" for="scm-request-number">{{ __('Nomor PR') }}</label><input id="scm-request-number" class="scm-sheet-number" value="{{ $projectNumber }}" readonly aria-readonly="true">
             @else<p class="scm-sheet-number">{{ $projectNumber }}</p>@endif
         </div>
     </header>
@@ -44,11 +44,11 @@
             @endif
         </div>
     </div>
-    <div class="scm-sheet-table-wrap" role="region" aria-label="Rincian PR Project" tabindex="0">
+    <div class="scm-sheet-table-wrap" role="region" aria-label="{{ __('Rincian PR Project') }}" tabindex="0">
         <table class="scm-sheet-table">
-            <caption class="scm-sheet-sr">Rincian barang PR Project</caption>
+            <caption class="scm-sheet-sr">{{ __('Rincian barang PR Project') }}</caption>
             <colgroup><col class="scm-col-no"><col class="scm-col-brand"><col class="scm-col-item"><col class="scm-col-material"><col class="scm-col-description"><col class="scm-col-qty"><col class="scm-col-unit"><col class="scm-col-remark">@if($sheetEditing)<col class="scm-col-action">@endif</colgroup>
-            <thead><tr><th scope="col">No.</th><th scope="col">Size</th><th scope="col">Model/PN</th><th scope="col">Material</th><th scope="col">Description General</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Remark</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">Tindakan baris</span></th>@endif</tr></thead>
+            <thead><tr><th scope="col">No.</th><th scope="col">Size</th><th scope="col">Model/PN</th><th scope="col">Material</th><th scope="col">Description General</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Remark</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">{{ __('Tindakan baris') }}</span></th>@endif</tr></thead>
             <tbody>
                 @foreach($projectItems as $index => $projectItem)
                 <tr @if($sheetEditing) wire:key="project-pr-item-{{ $index }}" @endif>
@@ -56,12 +56,12 @@
                     @if($sheetEditing)
                         <td><x-scm.field model="draft.items.{{ $index }}.size" label="Size" /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.model_part_number" label="Model/PN" /></td>
-                        <td><x-scm.select model="draft.items.{{ $index }}.inventory_item_id" label="Master Barang" :options="$inventoryItemOptions ?? []" :live="true" placeholder="Pilih barang atau isi usulan baru" /><x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
+                        <td><x-scm.select model="draft.items.{{ $index }}.inventory_item_id" :label="__('Master Barang')" :options="$inventoryItemOptions ?? []" :live="true" :placeholder="__('Pilih barang atau isi usulan baru')" /><x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
                         <td class="scm-sheet-description"><x-scm.field model="draft.items.{{ $index }}.specification" label="Description General" multiline required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.quantity" label="Qty" inputmode="decimal" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.unit" label="Unit" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.notes" label="Remark" multiline /></td>
-                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="Hapus item {{ $index + 1 }}" wire:loading.attr="disabled">×</button></td>
+                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="{{ __('Hapus item :number', ['number' => $index + 1]) }}" wire:loading.attr="disabled">×</button></td>
                     @else
                         <td><span class="scm-sheet-mobile-label">Size</span>{{ $projectItem['size'] ?? '' }}</td>
                         <td><span class="scm-sheet-mobile-label">Model/PN</span>{{ $projectItem['model_part_number'] ?? '' }}</td>
@@ -77,9 +77,9 @@
             </tbody>
         </table>
     </div>
-    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">Tambah item</button><p class="scm-help">Qty tanpa pemisah ribuan; maksimal 3 desimal.</p></div>@endif
+    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">{{ __('Tambah item') }}</button><p class="scm-help">{{ __('Qty tanpa pemisah ribuan; maksimal 3 desimal.') }}</p></div>@endif
     <div class="scm-sheet-footer">
-        <div class="scm-sheet-signatures scm-sheet-signatures-ho" role="group" aria-label="Kolom tanda tangan formulir">
+        <div class="scm-sheet-signatures scm-sheet-signatures-ho" role="group" aria-label="{{ __('Kolom tanda tangan formulir') }}">
             @foreach(\App\Services\Scm\Approvals::LABELS as $projectRole => $projectLabel)
                 @include('filament.pages.scm.partials.project-signature', ['showSignatureDate' => true])
             @endforeach
@@ -91,9 +91,9 @@
 @endif
 @if($canRequest && ($sheetEditing || $record?->status === 'draft'))
     @if($canSignPrepared ?? true)
-    <p class="scm-help">Tanda tangani Requested by sebelum mengajukan persetujuan. <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">Atur TTD di profil (tab baru)</a>. Setelah isi draft diedit, tanda tangani kembali.</p>
+    <p class="scm-help">{{ __('Tanda tangani Requested by sebelum mengajukan persetujuan.') }} <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">{{ __('Atur TTD di profil (tab baru)') }}</a>. {{ __('Setelah isi draft diedit, tanda tangani kembali.') }}</p>
     @elseif($waitingForRequestedSignature ?? false)
-    <p class="scm-help">{{ $projectRequestor }} perlu masuk dengan akunnya untuk menandatangani Requested by.</p>
+    <p class="scm-help">{{ __(':name perlu masuk dengan akunnya untuk menandatangani Requested by.', ['name' => $projectRequestor]) }}</p>
     @endif
 @endif
-@if($showPreparedSignature)<p class="scm-help">Requested by: {{ $record->prepared_signed_name }}, ditandatangani {{ $record->prepared_signed_at->format('d/m/Y H:i') }}.</p>@endif
+@if($showPreparedSignature)<p class="scm-help">Requested by: {{ __(':name, ditandatangani :date.', ['name' => $record->prepared_signed_name, 'date' => $record->prepared_signed_at->format('d/m/Y H:i')]) }}</p>@endif

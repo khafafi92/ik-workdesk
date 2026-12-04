@@ -152,7 +152,7 @@ class FinanceRequestsTest extends TestCase
         $url = PaymentRequests::getUrl(['pr' => $pr->id]);
         $this->actingAs($other)->get($url)->assertNotFound();
         $this->actingAs($applicant)->get(PurchaseRequests::getUrl(['permintaan' => $pr->id]))
-            ->assertOk()->assertSee('Buat Payment Request');
+            ->assertOk()->assertSee('Create Payment Request');
         $this->get($url)->assertOk()->assertSee('Biaya kunjungan')->assertSee('Parkir');
         $input = $this->input($applicant, 'APCA', 'payment', $pr);
 
@@ -237,7 +237,7 @@ class FinanceRequestsTest extends TestCase
         $payment = FinanceRequest::sole();
         $this->actingAs($other)->get($url)->assertNotFound();
         $this->actingAs($applicant)->get(PurchaseRequests::getUrl(['permintaan' => $pr->id]))
-            ->assertOk()->assertSee('Tambahkan Form Reimbursement');
+            ->assertOk()->assertSee('Create Reimbursement Request');
         $this->get($url)->assertOk()->assertSee('Biaya kunjungan')->assertSee('Parkir');
         $pr->update(['submitted_at' => now(), 'status' => 'submitted']);
         $paymentPage->call('submitRequest')->assertHasNoErrors();
@@ -537,7 +537,7 @@ class FinanceRequestsTest extends TestCase
         $access->sync($actor, ['finance-er', 'finance-reimbursement', 'scm-requests', 'report-submissions', 'report-submissions-export']);
         $this->get(ExpenseReports::getUrl(['pv' => $voucher->id]))->assertOk()->assertSee('IDR 12.000,00');
         $pr = $payment->procurement;
-        $this->get(PurchaseRequests::getUrl(['permintaan' => $pr->id]))->assertOk()->assertSee('Tambahkan Form Reimbursement');
+        $this->get(PurchaseRequests::getUrl(['permintaan' => $pr->id]))->assertOk()->assertSee('Create Reimbursement Request');
         $this->get(Reimbursements::getUrl(['pr' => $pr->id]))->assertOk()->assertSee('Parkir');
         $this->get(route('reports.submissions.download', ['type' => 'reimbursement']))->assertOk()->assertDownload('laporan-reimbursement.csv');
         $this->get(route('finance.requests.excel', $voucher->id))->assertNotFound();

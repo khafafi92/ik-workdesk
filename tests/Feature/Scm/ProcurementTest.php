@@ -159,8 +159,8 @@ class ProcurementTest extends TestCase
 
         $page = Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('newDraft', 'KPMOG')
             ->assertSet('draft.finance_budget_line_id', (string) $line->id)
-            ->assertSeeHtml('value="'.$line->id.'">Sisa IDR 550,00</option>')
-            ->assertSee('Sisa IDR 550,00')
+            ->assertSeeHtml('value="'.$line->id.'">Available: IDR 550,00</option>')
+            ->assertSee('Available: IDR 550,00')
             ->assertDontSee('Mata uang estimasi anggaran')
             ->assertDontSee('Estimasi anggaran pengajuan')
             ->set('draft.items.0.name', 'Barang uji')
@@ -171,7 +171,7 @@ class ProcurementTest extends TestCase
 
         $this->assertSame($line->id, $request->finance_budget_line_id);
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $request->id)
-            ->assertSee('Sisa IDR 550,00')->assertDontSee('BUDGET-QA')->assertDontSee('Biaya pengujian');
+            ->assertSee('Available: IDR 550,00')->assertDontSee('BUDGET-QA')->assertDontSee('Biaya pengujian');
 
         try {
             $this->flow->saveDraft($this->requester, [
@@ -434,7 +434,7 @@ class ProcurementTest extends TestCase
         $this->assertNull($request->prepared_signed_at);
         $page->call('submitRequest')->assertHasErrors('scm');
         $this->assertSame('draft', $request->fresh()->status);
-        $page->call('signPrepared')->assertHasNoErrors()->assertSee('ditandatangani')->call('submitRequest')->assertHasNoErrors();
+        $page->call('signPrepared')->assertHasNoErrors()->assertSee('signed on')->call('submitRequest')->assertHasNoErrors();
         $request->refresh();
         $this->assertSame('approval', $request->status);
         $this->assertSame($this->requester->name, $request->prepared_signed_name);
@@ -443,7 +443,7 @@ class ProcurementTest extends TestCase
 
         $page->assertSee('wire:poll.10s.visible', false);
         $request = $this->approve($request);
-        $page->call('refreshProgress')->assertSet('version', $request->version)->assertSee('Menunggu penerimaan');
+        $page->call('refreshProgress')->assertSet('version', $request->version)->assertSee('Awaiting receipt by Head Office Procurement');
     }
 
     public function test_signature_is_invalidated_by_draft_and_attachment_changes_but_not_profile_replacement(): void
@@ -563,7 +563,7 @@ class ProcurementTest extends TestCase
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $sr->id)->assertForbidden();
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $foreign->id)->assertForbidden();
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
-            ->assertDontSee($pr->number)->assertDontSee($sr->number)->assertDontSee('Buat PR');
+            ->assertDontSee($pr->number)->assertDontSee($sr->number)->assertDontSee('Create PR');
         $this->actingAs($this->requester)->get('/panel/permintaan/pr')->assertOk();
         $this->get('/panel/permintaan/sr')->assertOk();
         $this->get('/panel/scm/pengadaan')->assertForbidden();
@@ -601,7 +601,7 @@ class ProcurementTest extends TestCase
         $this->assertSame('submitted', $request->fresh()->status);
         $this->assertNull($request->fresh()->category_id);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)
-            ->assertDontSee('Kategori pengadaan')->call('receiveRequest')->assertHasNoErrors()->assertSee('Diterima Purchasing Officer');
+            ->assertDontSee('Kategori pengadaan')->call('receiveRequest')->assertHasNoErrors()->assertSee('Received by Head Office Procurement');
         $this->assertSame('sourcing', $request->fresh()->status);
         $this->assertNull($request->fresh()->category_id);
         $this->assertSame($request->number, $request->fresh()->number);
@@ -666,7 +666,7 @@ class ProcurementTest extends TestCase
     {
         $pageClass = $kind === 'PR' ? PurchaseRequests::class : ServiceRequests::class;
         $page = Livewire::actingAs($this->requester)->test($pageClass)
-            ->call('chooseCompany')->assertSee('Buat '.$kind.' untuk perusahaan')->assertSee('KPMOG')->assertSee('APCA');
+            ->call('chooseCompany')->assertSee('Create '.$kind.' for a Company')->assertSee('KPMOG')->assertSee('APCA');
         $this->assertSame(0, RequestNumber::count());
         $page->call('switchSection', 'mine')->assertSet('choosingCompany', false);
         $page->call('chooseCompany')->call('newDraft', 'KPMOG')->assertHasNoErrors()
@@ -782,14 +782,14 @@ class ProcurementTest extends TestCase
         $this->assertSame(0, Procurement::count());
         $number = $page->get('requestNumber');
         $page->set('draft', $this->draftData($kind))->call('signPrepared')->assertHasNoErrors()->call('submitRequest')->assertHasNoErrors()
-            ->assertSee('Menunggu persetujuan');
+            ->assertSee('Pending Approval');
         $request = $this->approve(Procurement::sole());
         $this->assertSame($number, $request->number);
         $this->assertSame('Draft', Workflow::STATUSES[$request->status]);
         $this->assertNotNull($request->submitted_at);
         $this->assertEquals($request->id, RequestNumber::sole()->request_id);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)
-            ->call('receiveRequest')->assertHasNoErrors()->assertSee('Diterima Purchasing Officer');
+            ->call('receiveRequest')->assertHasNoErrors()->assertSee('Received by Head Office Procurement');
         $this->assertSame($number, $request->fresh()->number);
         $this->assertNotNull($request->fresh()->received_at);
         $this->travelBack();
@@ -851,6 +851,8 @@ class ProcurementTest extends TestCase
         $quote = $r->candidates->first()->quotations->first();
         $this->assertSame(36237, (int) $quote->total_minor);
         $this->assertSame(2, Decimal::gross(100, 20));
+        $this->assertSame('IDR -1.234,56', Decimal::money(-123456));
+        $this->assertSame('IDR -0,05', Decimal::money(-5));
         $this->rejects(fn () => Decimal::parse(''));
         $this->rejects(fn () => Decimal::parse('-1'));
         $this->rejects(fn () => Decimal::parse(['100']));
@@ -1648,7 +1650,7 @@ class ProcurementTest extends TestCase
         $r = $this->finalized();
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $r->id)
             ->assertSet('cbeForm', [])->assertSet('legal', [])->assertSee($r->number)
-            ->assertSee('Hasil pengadaan')->assertSee('Penawaran harga vendor terpilih')->assertDontSee('Simpan draft CBE');
+            ->assertSee('Procurement Results')->assertSee('Selected Vendor Quotation')->assertDontSee('Simpan draft CBE');
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->assertSee($r->number)
             ->call('open', $r->id)->call('showTab', 'cbe')->assertSee('CBE final terkunci');
         $page->call('switchSection', 'vendors')->assertSee('Versi dokumen vendor');
@@ -1690,7 +1692,7 @@ class ProcurementTest extends TestCase
         $this->get(route('scm.print', $request->cbe))->assertForbidden();
         $this->get(route('scm.selected-quotation', $request->cbe))->assertForbidden();
         $pageClass = $kind === 'PR' ? PurchaseRequests::class : ServiceRequests::class;
-        Livewire::actingAs($this->requester)->test($pageClass)->call('open', $request->id)->assertDontSee('Hasil pengadaan');
+        Livewire::actingAs($this->requester)->test($pageClass)->call('open', $request->id)->assertDontSee('Procurement Results');
 
         $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data, true);
         $document = $this->flow->saveDocument($this->scm, ['vendor_id' => $request->cbe->selected_vendor_id,
@@ -1825,16 +1827,16 @@ class ProcurementTest extends TestCase
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
             ->call('open', $request->id)->call('showTab', 'cbe')
             ->set('cbeForm', $this->cbeData($request))->call('saveCbe')->assertHasNoErrors()
-            ->assertSee('Tambahkan lampiran CBE');
+            ->assertSee('Add CBE Attachment');
         $cbe = $request->fresh()->cbe;
         $page->assertSet('attachmentTargetId', $cbe->id)
             ->set('attachmentFile', $this->pdf())->call('uploadAttachment')->assertHasNoErrors();
         $this->assertDatabaseHas('scm_attachments', ['cbe_id' => $cbe->id, 'quotation_id' => null]);
         $page->call('showTab', 'quotes')->assertSet('attachmentTargetId', 0)
             ->assertSee('Dokumen penawaran: penawaran-lama.pdf')->assertDontSeeHtml('wire:submit="uploadAttachment"')
-            ->call('showTab', 'history')->assertDontSee('Tambahkan lampiran')
-            ->call('showTab', 'legal')->assertDontSee('Tambahkan lampiran')
-            ->call('showTab', 'request')->assertDontSee('Tambahkan lampiran');
+            ->call('showTab', 'history')->assertDontSee('Add CBE Attachment')
+            ->call('showTab', 'legal')->assertDontSee('Add CBE Attachment')
+            ->call('showTab', 'request')->assertDontSee('Add CBE Attachment');
         $page->call('showTab', 'quotes')->call('uploadAttachment')->assertForbidden();
     }
 

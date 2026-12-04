@@ -157,7 +157,7 @@
                             :aria-current="$itemIsActive ? 'page' : null"
                             :attributes="\Filament\Support\prepare_inherited_attributes($itemExtraAttributes)"
                         >
-                            {{ $item->getLabel() }}
+                            {{ __($item->getLabel()) }}
                         </x-filament::dropdown.list.item>
                     @endforeach
                 </x-filament::dropdown.list>
@@ -225,7 +225,7 @@
                 :url="$itemUrl"
                 :attributes="\Filament\Support\prepare_inherited_attributes($itemExtraAttributes)"
             >
-                {{ $item->getLabel() }}
+                {{ __($item->getLabel()) }}
 
                 @if ($itemIcon instanceof Htmlable)
                     <x-slot name="icon">

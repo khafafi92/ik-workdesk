@@ -37,6 +37,10 @@ class WorkdeskLocaleTest extends TestCase
             ->assertOk()
             ->assertSee('data-group-label="Pengaturan Sistem"', false)
             ->assertSee('System Settings')
+            ->assertSeeText('Indonesian')
+            ->assertSeeText('English')
+            ->assertSeeText('APCA Website')
+            ->assertSeeText('KPMOG Website')
             ->assertSee('Choose a language to save it to your account.');
         $this->get('/panel/module-access-settings')->assertForbidden();
 
@@ -47,7 +51,14 @@ class WorkdeskLocaleTest extends TestCase
         $this->assertSame('id', $user->fresh()->preferred_locale);
         $this->assertNull($other->fresh()->preferred_locale);
 
-        $this->get($url)->assertOk()->assertSee('Pilihan bahasa Anda tersimpan.');
+        $this->get($url)
+            ->assertOk()
+            ->assertSeeText('Bahasa Indonesia')
+            ->assertSeeText('Bahasa Inggris')
+            ->assertDontSeeText('English')
+            ->assertSeeText('Situs APCA')
+            ->assertSeeText('Situs KPMOG')
+            ->assertSee('Pilihan bahasa Anda tersimpan.');
         $this->post(route('logout'))->assertRedirect(route('login'));
         $this->post(route('login'), ['email' => $other->email, 'password' => 'password'])
             ->assertRedirect('/panel');
@@ -74,6 +85,21 @@ class WorkdeskLocaleTest extends TestCase
         $this->get('/panel/it-devices/create')
             ->assertOk()
             ->assertSee('lang="id"', false)
+            ->assertSee('aria-label="Data Induk"', false)
+            ->assertSee('aria-label="Infrastruktur TI"', false)
+            ->assertSee('aria-label="Layanan TI"', false)
+            ->assertSee('aria-label="Permintaan"', false)
+            ->assertSee('aria-label="Pengadaan"', false)
+            ->assertSee('<span>Anggaran Departemen</span>', false)
+            ->assertSee('<span>Permintaan Pembelian (PR)</span>', false)
+            ->assertSee('<span>Permintaan Jasa (SR)</span>', false)
+            ->assertSee('<span>Pengadaan Proyek (SCM)</span>', false)
+            ->assertSee('<span>Pengadaan Kantor Pusat</span>', false)
+            ->assertSee('<span>Permintaan Pembayaran</span>', false)
+            ->assertSee('<span>Formulir Pembayaran (PV)</span>', false)
+            ->assertSee('<span>Saldo Stok Departemen</span>', false)
+            ->assertDontSee('<span>Purchasing Officer</span>', false)
+            ->assertDontSee('<span>Payment Request</span>', false)
             ->assertSee('Tambah Perangkat')
             ->assertSee('Nama Perangkat')
             ->assertDontSee(route('workdesk.language'), false);
@@ -83,6 +109,22 @@ class WorkdeskLocaleTest extends TestCase
         $this->get('/panel/it-devices/create')
             ->assertOk()
             ->assertSee('lang="en"', false)
+            ->assertSee('aria-label="Master Data"', false)
+            ->assertSee('aria-label="IT Infrastructure"', false)
+            ->assertSee('aria-label="Service Desk"', false)
+            ->assertSee('aria-label="Requests"', false)
+            ->assertSee('aria-label="Procurement"', false)
+            ->assertSee('<span>Department Budgets</span>', false)
+            ->assertSee('<span>Purchase Requests (PR)</span>', false)
+            ->assertSee('<span>Service Requests (SR)</span>', false)
+            ->assertSee('<span>Approvals</span>', false)
+            ->assertSee('<span>Head Office Procurement</span>', false)
+            ->assertSee('<span>Vendor Directory</span>', false)
+            ->assertSee('<span>Submission Reports</span>', false)
+            ->assertSee('<span>Manage APCA Portal</span>', false)
+            ->assertSee('<span>Payment Request</span>', false)
+            ->assertDontSee('<span>Persetujuan</span>', false)
+            ->assertDontSee('<span>Data Vendor</span>', false)
             ->assertSee('Add Device')
             ->assertSee('Device Name');
     }
