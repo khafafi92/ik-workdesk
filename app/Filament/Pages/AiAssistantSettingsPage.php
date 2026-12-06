@@ -3,7 +3,9 @@
 namespace App\Filament\Pages;
 
 use App\Enums\AiProvider;
+use App\Models\AiAssistantMessage;
 use App\Models\AiAssistantSettings;
+use App\Models\AiAssistantSource;
 use App\Services\AiChatService;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -28,6 +30,8 @@ class AiAssistantSettingsPage extends Page
 
     public string $apiKey = '';
 
+    public string $baseUrl = '';
+
     public string $monthlyTokenLimit = '';
 
     public bool $isEnabled = false;
@@ -35,6 +39,8 @@ class AiAssistantSettingsPage extends Page
     public bool $apiKeyConfigured = false;
 
     public bool $isDefault = false;
+
+    public bool $allowsPersonalSources = true;
 
     public static function canAccess(): bool
     {
@@ -91,6 +97,7 @@ class AiAssistantSettingsPage extends Page
         $settings = AiAssistantSettings::current($this->provider);
 
         $this->apiKey = '';
+        $this->baseUrl = $settings->base_url ?? '';
         $this->model = $settings->model;
         $this->monthlyTokenLimit = $settings->monthly_token_limit > 0
             ? (string) $settings->monthly_token_limit
@@ -98,6 +105,7 @@ class AiAssistantSettingsPage extends Page
         $this->isEnabled = $settings->is_enabled;
         $this->apiKeyConfigured = $settings->hasApiKey();
         $this->isDefault = $settings->is_default;
+        $this->allowsPersonalSources = $settings->allows_personal_sources ?? true;
     }
 
     public function save(): void
@@ -105,15 +113,25 @@ class AiAssistantSettingsPage extends Page
         abort_unless(static::canAccess(), 403);
         $this->model = trim($this->model);
         $this->apiKey = trim($this->apiKey);
+        $this->baseUrl = rtrim(trim($this->baseUrl), '/');
 
         $validated = $this->validate([
             'provider' => ['required', Rule::enum(AiProvider::class)],
             'model' => ['required', 'string', 'max:100'],
             'apiKey' => ['nullable', 'string', 'max:500'],
+            'baseUrl' => [$this->provider === 'sumopod' ? 'required' : 'nullable', 'string', 'max:500', 'url:https'],
             'monthlyTokenLimit' => ['required', 'integer', 'min:1', 'max:1000000000'],
             'isEnabled' => ['boolean'],
             'isDefault' => ['boolean'],
+            'allowsPersonalSources' => ['boolean'],
         ]);
+
+        if ($this->provider === 'sumopod') {
+            $urlParts = parse_url($validated['baseUrl']);
+            if (! is_array($urlParts) || isset($urlParts['user']) || isset($urlParts['pass']) || isset($urlParts['query']) || isset($urlParts['fragment'])) {
+                throw ValidationException::withMessages(['baseUrl' => 'Masukkan Base URL tanpa kredensial, parameter, atau fragmen.']);
+            }
+        }
 
         $settings = AiAssistantSettings::current($validated['provider']);
         $hasApiKey = filled($validated['apiKey']) || $settings->hasApiKey();
@@ -125,9 +143,13 @@ class AiAssistantSettingsPage extends Page
         }
 
         $settings->model = trim($validated['model']);
+        if ($this->provider === 'sumopod') {
+            $settings->base_url = $validated['baseUrl'];
+        }
         $settings->monthly_token_limit = (int) $validated['monthlyTokenLimit'];
         $settings->is_enabled = (bool) $validated['isEnabled'];
         $settings->is_default = $settings->is_enabled && $validated['isDefault'];
+        $settings->allows_personal_sources = $validated['allowsPersonalSources'];
 
         if (filled($validated['apiKey'])) {
             $settings->api_key = trim($validated['apiKey']);
@@ -158,13 +180,24 @@ class AiAssistantSettingsPage extends Page
     protected function getViewData(): array
     {
         $settings = AiAssistantSettings::query()->where('provider', $this->provider)->first();
-        $usedTokens = app(AiChatService::class)->monthlyTokenUsage($this->provider);
+        $service = app(AiChatService::class);
+        $usedTokens = $service->monthlyTokenUsage($this->provider);
         $limit = $settings?->monthly_token_limit ?? 0;
         $remainingTokens = max(0, $limit - $usedTokens);
+
+        $userUsage = AiAssistantMessage::query()
+            ->fromSub($service->monthlyUsage($this->provider), 'ai_assistant_messages')
+            ->with('user:id,name')
+            ->selectRaw('user_id, SUM(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)) as total_tokens, COUNT(*) as reply_count')
+            ->groupBy('user_id')
+            ->orderByDesc('total_tokens')
+            ->limit(10)
+            ->get();
 
         return [
             'providers' => AiProvider::options(),
             'providerLabel' => AiProvider::tryFrom($this->provider)?->label() ?? 'AI provider',
+            'suggestedModels' => AiProvider::tryFrom($this->provider)?->suggestedModels() ?? [],
             'usedTokens' => $usedTokens,
             'limit' => $limit,
             'remainingTokens' => $remainingTokens,
@@ -172,6 +205,8 @@ class AiAssistantSettingsPage extends Page
                 ? (int) floor($remainingTokens / $limit * 100)
                 : null,
             'periodLabel' => now()->translatedFormat('F Y'),
+            'userUsage' => $userUsage,
+            'personalSourceCount' => AiAssistantSource::query()->count(),
         ];
     }
 }

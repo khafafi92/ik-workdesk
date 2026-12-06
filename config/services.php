@@ -34,6 +34,11 @@ return [
         'url' => env('PORTAL_APCA_RUST_URL', 'http://127.0.0.1:8792'),
     ],
 
+    'tanya_aku_ocr' => [
+        'enabled' => env('TANYA_AKU_OCR_ENABLED', false),
+        'wsl' => env('TANYA_AKU_OCR_WSL'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

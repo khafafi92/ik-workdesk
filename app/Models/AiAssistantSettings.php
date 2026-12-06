@@ -14,9 +14,11 @@ class AiAssistantSettings extends Model
         'provider',
         'model',
         'api_key',
+        'base_url',
         'monthly_token_limit',
         'is_enabled',
         'is_default',
+        'allows_personal_sources',
     ];
 
     protected function casts(): array
@@ -26,6 +28,7 @@ class AiAssistantSettings extends Model
             'monthly_token_limit' => 'integer',
             'is_enabled' => 'boolean',
             'is_default' => 'boolean',
+            'allows_personal_sources' => 'boolean',
         ];
     }
 

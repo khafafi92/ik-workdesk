@@ -23,6 +23,16 @@
             <form wire:submit="save" wire:key="ai-settings-{{ $provider }}">
                 <fieldset class="ik-ai-settings-form" wire:loading.attr="disabled" wire:target="provider,save">
                     <legend class="ik-ai-provider-legend">Pengaturan {{ $providerLabel }}</legend>
+                    @if ($provider === 'sumopod')
+                        <div class="ik-ai-field">
+                            <label for="ai-base-url">Base URL API</label>
+                            <input id="ai-base-url" type="url" wire:model="baseUrl" maxlength="500" required placeholder="https://ai.sumopod.com/v1" aria-describedby="ai-base-url-help">
+                            <p class="ik-ai-help" id="ai-base-url-help">Masukkan Base URL dari penyedia API yang kompatibel dengan OpenAI, tanpa /chat/completions.</p>
+                            @error('baseUrl')
+                                <p class="ik-ai-error" role="alert">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    @endif
                     <div class="ik-ai-field">
                         <label for="ai-model">ID model {{ $providerLabel }}</label>
                         <input
@@ -38,6 +48,19 @@
                             <p class="ik-ai-error" role="alert">{{ $message }}</p>
                         @enderror
                         <p class="ik-ai-help" id="ai-model-help">Masukkan ID model yang tersedia pada akun {{ $providerLabel }} Anda.</p>
+                        @if (! empty($suggestedModels))
+                            <div class="ik-ai-starters" aria-label="Contoh ID model">
+                                @foreach ($suggestedModels as $suggestedModel)
+                                    <button
+                                        type="button"
+                                        class="ik-ai-starter-chip"
+                                        wire:click="$set('model', '{{ $suggestedModel }}')"
+                                    >
+                                        {{ $suggestedModel }}
+                                    </button>
+                                @endforeach
+                            </div>
+                        @endif
                     </div>
 
                     <div class="ik-ai-field">
@@ -96,12 +119,31 @@
                         <p class="ik-ai-error" role="alert">{{ $message }}</p>
                     @enderror
 
+                    <div class="ik-ai-master-source">
+                        <label class="ik-ai-toggle">
+                            <input type="checkbox" wire:model="allowsPersonalSources" aria-describedby="ai-master-source-help">
+                            <span>Izinkan Sumber Saya untuk {{ $providerLabel }}</span>
+                        </label>
+                        <p class="ik-ai-help" id="ai-master-source-help">Saat pengguna memilih sumber pribadi, WorkDesk mengirim potongan teks yang relevan ke penyedia ini untuk menyusun jawaban.</p>
+                        @error('allowsPersonalSources')
+                            <p class="ik-ai-error" role="alert">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     <button class="ik-ai-primary-button" type="submit" wire:loading.attr="disabled" wire:target="save">
                         <span wire:loading.remove wire:target="save">Simpan pengaturan</span>
                         <span wire:loading wire:target="save">Menyimpan...</span>
                     </button>
                 </fieldset>
             </form>
+        </section>
+
+        <section class="ik-ai-settings-panel" aria-labelledby="ai-master-sources-title">
+            <header>
+                <h2 id="ai-master-sources-title">Sumber pribadi</h2>
+                <p>WorkDesk menyimpan {{ number_format($personalSourceCount) }} sumber pribadi. Setiap pengguna mengelola dokumen dan referensi miliknya di Sumber Saya.</p>
+            </header>
+            <a class="ik-ai-source-link" href="{{ \App\Filament\Pages\AiAssistantSourcesPage::getUrl() }}" wire:navigate>Buka Sumber Saya</a>
         </section>
 
         <section class="ik-ai-settings-panel" aria-labelledby="ai-usage-title">
@@ -132,6 +174,20 @@
                 <p class="ik-ai-empty" role="status">
                     {{ __('The token limit is not set. Set the month limit above to start monitoring the use.') }}
                 </p>
+            @endif
+
+            @if ($userUsage->isNotEmpty())
+                <div class="ik-ai-user-usage">
+                    <h3>Pemakaian per pengguna ({{ $periodLabel }})</h3>
+                    <ul>
+                        @foreach ($userUsage as $usageRow)
+                            <li>
+                                <span>{{ $usageRow->user?->name ?? 'Pengguna #'.$usageRow->user_id }}</span>
+                                <span>{{ number_format((int) $usageRow->total_tokens) }} token ({{ (int) $usageRow->reply_count }} balasan)</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
             @endif
         </section>
     </div>

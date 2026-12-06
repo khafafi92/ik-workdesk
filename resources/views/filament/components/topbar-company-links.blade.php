@@ -1,5 +1,6 @@
 @php
     $links = [
+        ['label' => 'Tanya Aku', 'url' => \App\Filament\Pages\AiAssistantChat::getUrl(), 'external' => false],
         ['label' => 'Portal APCA', 'url' => route('portal-apca.index'), 'external' => false],
         ['label' => 'Web APCA', 'url' => 'https://www.apcaengineering.com', 'external' => true],
         ['label' => 'Web KPMOG', 'url' => 'https://www.kpmog.com', 'external' => true],
