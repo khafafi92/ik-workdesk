@@ -64,6 +64,13 @@ class ModuleAccessService
         return $this->availabilityByKey[$this->keyForLabel($label)] ?? true;
     }
 
+    public function isNavigationGroupEnabled(string|UnitEnum|null $group): bool
+    {
+        $module = $this->definitionForGroup($group);
+
+        return $module === null || $this->isEnabled($module['label']);
+    }
+
     public function clearCache(): void
     {
         $this->availabilityByKey = null;

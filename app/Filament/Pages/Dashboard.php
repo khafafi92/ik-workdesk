@@ -19,6 +19,7 @@ use App\Models\Ticket;
 use App\Models\TravelDocument;
 use App\Models\User;
 use App\Models\WorkTask;
+use App\Services\ModuleAccessService;
 use App\Services\Scm\Access as ScmAccess;
 use App\Services\Scm\Approvals;
 use App\Services\Scm\CbeApprovals;
@@ -286,6 +287,7 @@ class Dashboard extends BaseDashboard
         }
 
         $options = [];
+        $modules = app(ModuleAccessService::class);
 
         if ($this->canViewStatistics()) {
             $options['work_overview'] = 'Service Desk and Work Logs summary';
@@ -295,7 +297,7 @@ class Dashboard extends BaseDashboard
             $options['atk'] = 'Office Supplies';
         }
 
-        if ($user->hasPermission('ltro.view')) {
+        if ($modules->isEnabled('LTRO Management') && $user->hasPermission('ltro.view')) {
             $options['ltro'] = 'LTRO';
         }
 

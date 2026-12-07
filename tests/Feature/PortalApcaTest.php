@@ -231,6 +231,23 @@ class PortalApcaTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_portal_content_menu_is_visible_only_to_authorized_users(): void
+    {
+        $this->seed(PortalApcaSeeder::class);
+        $employee = User::factory()->create(['is_admin' => false, 'preferred_locale' => 'id']);
+        $manager = User::factory()->create(['is_admin' => false, 'preferred_locale' => 'id']);
+        $manager->directPermissions()->attach(Permission::where('code', 'portal.apca.manage')->sole());
+
+        $this->actingAs($employee)->get('/panel')
+            ->assertDontSee('Kelola Konten Portal APCA');
+        $this->actingAs($manager)->get('/panel')
+            ->assertSee('Kelola Konten Portal APCA')
+            ->assertSee(PortalApcaManage::getUrl(), false);
+
+        $menuItems = collect(Filament::getNavigation())->flatMap(fn ($group) => $group->getItems());
+        $this->assertCount(1, $menuItems->filter(fn ($item) => $item->getUrl() === PortalApcaManage::getUrl()));
+    }
+
     public function test_admin_can_manage_portal_apca_posts_and_non_admin_is_forbidden(): void
     {
         Storage::fake('local');

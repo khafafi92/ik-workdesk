@@ -9,6 +9,8 @@ use App\Models\AiAssistantSettings;
 use App\Models\User;
 use App\Services\AiAssistantException;
 use App\Services\AiChatService;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request as TransportRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,40 @@ class AiAssistantProvidersTest extends TestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
+    }
+
+    public function test_greeting_context_uses_only_the_current_accounts_first_name(): void
+    {
+        $this->configure('deepseek', 'deepseek-chat');
+        $this->fakeChatCompletion('api.deepseek.com/chat/completions');
+        foreach (['Fajar Satu', 'Khafafi Dua'] as $name) {
+            $user = User::factory()->create(['name' => $name]);
+            Livewire::actingAs($user)->test(AiAssistantChat::class)
+                ->set('question', 'halo')->call('send')->assertHasNoErrors()
+                ->call('regenerate')->assertHasNoErrors();
+        }
+
+        $prompts = Http::recorded()->map(fn (array $pair): string => $pair[0]['messages'][0]['content']);
+        $this->assertCount(4, $prompts);
+        foreach ($prompts as $index => $prompt) {
+            $this->assertStringContainsString($index < 2 ? 'Fajar' : 'Khafafi', $prompt);
+            $this->assertStringNotContainsString($index < 2 ? 'Khafafi' : 'Fajar', $prompt);
+            $this->assertStringNotContainsString($index < 2 ? 'Satu' : 'Dua', $prompt);
+        }
+    }
+
+    public function test_gemini_timeout_preserves_the_question_and_explains_the_failure(): void
+    {
+        $this->configure('gemini', 'test-model');
+        Http::fake(function () {
+            throw new ConnectException('Transfer timed out', new TransportRequest('POST', 'https://example.test'), null, ['errno' => 28]);
+        });
+        Livewire::actingAs(User::factory()->create())->test(AiAssistantChat::class)
+            ->set('provider', 'gemini')->set('question', 'halo')->call('send')
+            ->assertHasErrors('question')->assertSet('question', 'halo')
+            ->assertSee('Permintaan ke Gemini (Google) melewati batas waktu.');
+        $this->assertDatabaseCount('ai_assistant_messages', 0);
+        $this->assertDatabaseCount('ai_assistant_threads', 0);
     }
 
     public function test_admin_can_keep_separate_encrypted_keys_and_switch_provider_without_exposing_them(): void
@@ -104,12 +140,32 @@ class AiAssistantProvidersTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.deepseek.com/chat/completions'
             && $request->hasHeader('Authorization', 'Bearer deepseek-secret')
             && $request['model'] === 'deepseek-chat'
-            && $request['max_tokens'] === 1200
+            && $request['max_tokens'] === 4096
             && ! isset($request['max_completion_tokens']));
         $this->assertDatabaseHas('ai_assistant_messages', [
             'user_id' => $user->id, 'role' => 'assistant', 'provider' => 'deepseek', 'model' => 'deepseek-chat',
             'prompt_tokens' => 12, 'completion_tokens' => 6,
         ]);
+    }
+
+    public function test_sumopod_can_be_configured_and_receives_chat_requests(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        Livewire::actingAs($admin)->test(AiAssistantSettingsPage::class)
+            ->set('provider', 'sumopod')
+            ->fill(['model' => 'example-model', 'baseUrl' => 'https://ai.sumopod.com/v1', 'apiKey' => 'sumopod-secret', 'monthlyTokenLimit' => '50000', 'isEnabled' => true])
+            ->call('save')->assertHasNoErrors();
+
+        $this->fakeChatCompletion('ai.sumopod.com/v1/chat/completions');
+        $user = User::factory()->create();
+        Livewire::actingAs($user)->test(AiAssistantChat::class)
+            ->set('provider', 'sumopod')->set('question', 'Halo')->call('send')
+            ->assertHasNoErrors()->assertSee('Jawaban uji');
+
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://ai.sumopod.com/v1/chat/completions'
+            && $request->hasHeader('Authorization', 'Bearer sumopod-secret')
+            && $request['model'] === 'example-model');
+        $this->assertDatabaseHas('ai_assistant_messages', ['user_id' => $user->id, 'role' => 'assistant', 'provider' => 'sumopod', 'model' => 'example-model']);
     }
 
     public function test_claude_uses_messages_api_and_only_displays_text_blocks_with_total_input_usage(): void
@@ -135,7 +191,7 @@ class AiAssistantProvidersTest extends TestCase
             && $request->hasHeader('anthropic-version', '2023-06-01')
             && ! $request->hasHeader('Authorization')
             && $request['model'] === 'claude-sonnet-4-6'
-            && $request['max_tokens'] === 1200
+            && $request['max_tokens'] === 4096
             && is_string($request['system'])
             && $request['messages'] === [['role' => 'user', 'content' => 'Pertanyaan Claude']]);
     }

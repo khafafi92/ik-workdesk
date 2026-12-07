@@ -1,0 +1,10 @@
+FROM docker.io/library/debian:trixie-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ocrmypdf poppler-utils tesseract-ocr-ind tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV HOME=/tmp
+COPY read-pages.sh /usr/local/bin/read-pages
+USER 65534:65534
+ENTRYPOINT ["/usr/bin/prlimit", "--as=2147483648", "--", "sh", "/usr/local/bin/read-pages"]

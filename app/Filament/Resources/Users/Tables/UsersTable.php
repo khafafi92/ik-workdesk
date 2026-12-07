@@ -31,7 +31,7 @@ class UsersTable
 
                 TextColumn::make('employee.name')
                     ->label(__('Employee'))
-                    ->placeholder('Not connected')
+                    ->placeholder(__('Not connected'))
                     ->searchable(),
 
                 TextColumn::make('employee.department.name')
@@ -44,22 +44,22 @@ class UsersTable
                     ->label(__('Role'))
                     ->badge()
                     ->separator(',')
-                    ->placeholder('No Role'),
+                    ->placeholder(__('No Role')),
 
                 TextColumn::make('accessibleDepartments.name')
-                    ->label('Additional Departments')
+                    ->label(__('Additional Departments'))
                     ->badge()
                     ->separator(',')
                     ->placeholder('-'),
 
                 TextColumn::make('email')
-                    ->label('Login Email')
+                    ->label(__('Login Email'))
                     ->searchable()
                     ->sortable()
                     ->copyable(),
 
                 IconColumn::make('is_admin')
-                    ->label('Sys Administrator')
+                    ->label(__('Sys Administrator'))
                     ->boolean(),
 
                 TextColumn::make('created_at')

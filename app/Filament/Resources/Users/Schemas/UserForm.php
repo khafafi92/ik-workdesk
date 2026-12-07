@@ -21,7 +21,7 @@ class UserForm
     {
         return $schema
             ->components([
-                Section::make('Login Account')
+                Section::make(__('Login Account'))
                     ->description(
                         __('Connect login accounts to employee data.')
                     )
@@ -56,7 +56,7 @@ class UserForm
                                                         $employee
                                                             ->department
                                                             ?->name
-                                                        ?? 'No Department'
+                                                        ?? __('No Department')
                                                     ),
                                             ]
                                         )
@@ -97,7 +97,7 @@ class UserForm
                             ->maxLength(255),
 
                         TextInput::make('email')
-                            ->label('Login Email')
+                            ->label(__('Login Email'))
                             ->email()
                             ->required()
                             ->unique(ignoreRecord: true)
@@ -119,7 +119,7 @@ class UserForm
                             ),
 
                         Toggle::make('is_admin')
-                            ->label('Sys Administrator')
+                            ->label(__('Sys Administrator'))
                             ->default(false)
                             ->visible(
                                 fn (): bool => auth()->user()?->isSystemAdministrator() === true
@@ -142,8 +142,10 @@ class UserForm
                         Select::make('access_level')
                             ->label(__('Main Level'))
                             ->options(function (): array {
-                                return app(UserAccessHierarchyService::class)
-                                    ->optionsFor(auth()->user());
+                                return array_map(
+                                    fn (string $label): string => __($label),
+                                    app(UserAccessHierarchyService::class)->optionsFor(auth()->user()),
+                                );
                             })
                             ->default(UserAccessHierarchyService::REQUESTER)
                             ->required()
@@ -153,13 +155,13 @@ class UserForm
                     ])
                     ->columnSpanFull(),
 
-                Section::make('Department Access')
+                Section::make(__('Department Access'))
                     ->description(
                         __('Select additional departments that the user can access.')
                     )
                     ->schema([
                         CheckboxList::make('accessibleDepartments')
-                            ->label('Accessible Departments')
+                            ->label(__('Accessible Departments'))
                             ->relationship(
                                 name: 'accessibleDepartments',
                                 titleAttribute: 'name',
@@ -184,14 +186,16 @@ class UserForm
                     ->schema(
                         collect(app(UserAdditionalAccessService::class)->menuGroups())
                             ->map(function (array $module, string $key): Section {
-                                return Section::make($module['label'])
-                                    ->description($module['description'])
+                                return Section::make(__($module['label']))
+                                    ->description(__($module['description']))
                                     ->schema([
                                         CheckboxList::make("menu_access.{$key}")
-                                            ->label($module['field_label'] ?? 'Submenu')
+                                            ->label(__($module['field_label'] ?? 'Submenu'))
                                             ->extraAttributes(['class' => 'menu-access-checklist'])
-                                            ->options(fn (): array => app(UserAdditionalAccessService::class)
-                                                ->menuOptionsForModule($module))
+                                            ->options(fn (): array => array_map(
+                                                fn (string $label): string => __($label),
+                                                app(UserAdditionalAccessService::class)->menuOptionsForModule($module),
+                                            ))
                                             ->bulkToggleable($module['bulk_toggleable'] ?? true)
                                             ->columns(1)
                                             ->columnSpanFull(),

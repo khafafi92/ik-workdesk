@@ -13,6 +13,8 @@ php artisan portal-apca:serve-rust
 
 Perintah Artisan memakai koneksi PostgreSQL dari konfigurasi Laravel dan menurunkan token internal dari `APP_KEY`. Alamat default adalah `127.0.0.1:8792`. Semua endpoint internal memerlukan token tersebut.
 
+Untuk pengembangan lokal dengan aset frontend yang sudah dibangun, jalankan `composer dev:portal` dari root WorkDesk setelah kompilasi Rust. Perintah ini memulai server Laravel dan Portal APCA bersama-sama serta mencoba menyalakan kembali proses yang berhenti hingga tiga kali. Jika keduanya sudah berjalan, hentikan proses yang lama sebelum menggunakan perintah ini.
+
 Setel variabel berikut pada instance Laravel yang melayani Portal APCA setelah service berjalan.
 
 ```dotenv

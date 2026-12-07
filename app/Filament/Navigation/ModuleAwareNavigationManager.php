@@ -13,9 +13,7 @@ class ModuleAwareNavigationManager extends NavigationManager
         $access = app(ModuleAccessService::class);
 
         return collect(parent::get())
-            ->filter(fn (NavigationGroup $group): bool => $access->isEnabled(
-                $group->getLabel() ?? 'Main Menu',
-            ))
+            ->filter(fn (NavigationGroup $group): bool => $access->isNavigationGroupEnabled($group->getLabel()))
             ->values()
             ->all();
     }

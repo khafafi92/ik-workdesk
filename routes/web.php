@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\AttendanceReportDownloadController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DepartmentController;
+use App\Http\Controllers\AiAssistantAttachmentController;
+use App\Http\Controllers\AiAssistantSourceController;
 use App\Http\Controllers\FinancePaymentFileController;
 use App\Http\Controllers\FinanceRequestDocumentController;
 use App\Http\Controllers\FindingAttachmentDownloadController;
@@ -158,6 +160,16 @@ Route::middleware('auth')->prefix('perjalanan-dinas')->name('travel.')->group(fu
     Route::get('/dokumen/{document}/cetak', [TravelDocumentController::class, 'print'])->whereNumber('document')->name('print');
     Route::get('/lampiran/{file}', [TravelDocumentController::class, 'file'])->whereNumber('file')->name('file');
 });
+
+Route::get('/tanya-aku/lampiran/{message}/{index}', [AiAssistantAttachmentController::class, 'show'])
+    ->middleware('auth')
+    ->whereNumber(['message', 'index'])
+    ->name('ai-assistant.attachment');
+
+Route::get('/tanya-aku/sumber/{source}/unduh', [AiAssistantSourceController::class, 'download'])
+    ->middleware('auth')
+    ->whereNumber('source')
+    ->name('ai-assistant.source.download');
 
 Route::prefix('portal-apca')->name('portal-apca.')->group(function (): void {
     Route::get('/', [PortalApcaController::class, 'index'])->name('index');

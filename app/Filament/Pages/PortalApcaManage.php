@@ -30,7 +30,7 @@ class PortalApcaManage extends Page
 
     protected static ?string $title = 'Portal APCA';
 
-    protected static ?string $navigationLabel = 'Kelola Portal APCA';
+    protected static bool $shouldRegisterNavigation = false;
 
     protected static string|UnitEnum|null $navigationGroup = 'Pengaturan Sistem';
 

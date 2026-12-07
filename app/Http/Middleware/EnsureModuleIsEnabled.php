@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Filament\Pages\Dashboard;
+use App\Filament\Pages\LanguageSettings;
 use App\Services\ModuleAccessService;
 use Closure;
 use Illuminate\Http\Request;
@@ -20,6 +22,10 @@ class EnsureModuleIsEnabled
             $module !== null
             && ! app(ModuleAccessService::class)->isEnabled($module['label'])
         ) {
+            if ($action === Dashboard::class && $request->isMethod('GET')) {
+                return redirect(LanguageSettings::getUrl());
+            }
+
             abort(403, __('This module is currently disabled.'));
         }
 

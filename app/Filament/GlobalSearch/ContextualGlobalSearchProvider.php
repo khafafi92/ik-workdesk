@@ -2,32 +2,32 @@
 
 namespace App\Filament\GlobalSearch;
 
+use App\Services\ModuleAccessService;
 use Filament\Facades\Filament;
 use Filament\GlobalSearch\GlobalSearchResults;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
-use Filament\GlobalSearch\Providers\DefaultGlobalSearchProvider;
 use Filament\Resources\Resource;
 
 class ContextualGlobalSearchProvider implements GlobalSearchProvider
 {
     public function getResults(string $query): ?GlobalSearchResults
     {
-        $resource = $this->resolveCurrentResource();
-
-        if ($resource === null) {
-            return app(DefaultGlobalSearchProvider::class)->getResults($query);
-        }
-
         $results = GlobalSearchResults::make();
+        $modules = app(ModuleAccessService::class);
+        $currentResource = $this->resolveCurrentResource();
+        $resources = $currentResource === null
+            ? collect(Filament::getResources())->sortBy(fn (string $resource): int => $resource::getGlobalSearchSort() ?? 0)
+            : collect([$currentResource]);
 
-        if (! $resource::canGloballySearch()) {
-            return $results;
-        }
+        foreach ($resources as $resource) {
+            if (! $modules->isNavigationGroupEnabled($resource::getNavigationGroup()) || ! $resource::canGloballySearch()) {
+                continue;
+            }
 
-        $resourceResults = $resource::getGlobalSearchResults($query);
-
-        if ($resourceResults->isNotEmpty()) {
-            $results->category($resource::getPluralModelLabel(), $resourceResults);
+            $resourceResults = $resource::getGlobalSearchResults($query);
+            if ($resourceResults->isNotEmpty()) {
+                $results->category($resource::getPluralModelLabel(), $resourceResults);
+            }
         }
 
         return $results;

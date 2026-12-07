@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Filament\Pages\GlobalChatRoom;
 use App\Models\PermitCompany;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,6 +26,10 @@ class GlobalChatAccessService
 
     public function canAccessCompany(User $user, PermitCompany|int $company): bool
     {
+        if (! app(ModuleAccessService::class)->isNavigationGroupEnabled(GlobalChatRoom::getNavigationGroup())) {
+            return false;
+        }
+
         $companyId = $company instanceof PermitCompany
             ? (int) $company->getKey()
             : $company;
