@@ -269,23 +269,48 @@ fn qms_navigation(sub: &str, posts: &[Value]) -> Value {
                 .collect();
         }
     }
-    let groups: Vec<_> = catalog::QMS_GROUPS
-        .iter()
-        .copied()
-        .chain([("umum", "Umum")])
-        .filter_map(|(key, label)| {
-            let items: Vec<_> = posts
-                .iter()
-                .filter(|post| post["qms_group"].as_str().unwrap_or("umum") == key)
-                .collect();
-            if items.is_empty() {
-                None
-            } else {
-                Some(json!({"key": key, "label": label, "items": items}))
-            }
-        })
-        .collect();
+    let groups = if matches!(sub, "instruksi_kerja_apca" | "instruksi_kerja_kpmog") {
+        if posts.is_empty() {
+            Vec::new()
+        } else {
+            vec![json!({"items": posts})]
+        }
+    } else {
+        catalog::QMS_GROUPS
+            .iter()
+            .copied()
+            .chain([("umum", "Umum")])
+            .filter_map(|(key, label)| {
+                let items: Vec<_> = posts
+                    .iter()
+                    .filter(|post| post["qms_group"].as_str().unwrap_or("umum") == key)
+                    .collect();
+                (!items.is_empty()).then(|| json!({"key": key, "label": label, "items": items}))
+            })
+            .collect()
+    };
     json!({"types": types, "companies": companies, "groups": groups})
+}
+
+#[cfg(test)]
+mod qms_tests {
+    use super::*;
+
+    #[test]
+    fn work_instruction_pages_list_documents_without_group_headings() {
+        let posts = [
+            json!({"title": "IKR-001"}),
+            json!({"title": "IKR-002", "qms_group": "mutu"}),
+        ];
+        for section in ["instruksi_kerja_apca", "instruksi_kerja_kpmog"] {
+            let navigation = qms_navigation(section, &posts);
+            assert_eq!(navigation["groups"], json!([{"items": posts}]));
+            assert_eq!(qms_navigation(section, &[])["groups"], json!([]));
+        }
+        let navigation = qms_navigation("pedoman_apca", &posts);
+        assert_eq!(navigation["groups"][0]["label"], "Mutu");
+        assert_eq!(navigation["groups"][1]["label"], "Umum");
+    }
 }
 
 fn navigation(section: &str, sub: &str) -> Vec<Value> {

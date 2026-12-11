@@ -559,6 +559,24 @@ class PortalApcaTest extends TestCase
         Storage::disk('local')->assertMissing($paths);
     }
 
+    public function test_work_instructions_list_documents_without_group_headings_for_each_company(): void
+    {
+        foreach (['apca', 'kpmog'] as $company) {
+            $section = 'instruksi_kerja_'.$company;
+            $first = PortalApcaPost::create(['section' => 'qms', 'sub_section' => $section, 'slug' => 'ikr-001-'.$company,
+                'title' => 'IKR-001 '.strtoupper($company), 'content' => '', 'is_published' => true, 'published_at' => now(),
+                'attachment_path' => 'portal-apca-attachments/ikr-001.pdf', 'attachment_name' => 'ikr-001.pdf']);
+            PortalApcaPost::create(['section' => 'qms', 'sub_section' => $section, 'slug' => 'ikr-002-'.$company,
+                'title' => 'IKR-002 '.strtoupper($company), 'content' => '', 'qms_group' => 'mutu', 'is_published' => true, 'published_at' => now()]);
+
+            $this->get(route('portal-apca.section', ['section' => 'qms', 'sub' => $section]))
+                ->assertOk()->assertSeeText('Instruksi Kerja '.strtoupper($company))
+                ->assertSeeText($first->title)->assertSeeText('IKR-002 '.strtoupper($company))
+                ->assertSee(route('portal-apca.attachment', ['post' => $first, 'inline' => 1]))
+                ->assertDontSee('id="pa-qms-umum"', false)->assertDontSee('id="pa-qms-mutu"', false);
+        }
+    }
+
     public function test_structured_schedule_and_qms_document_groups_are_shown_in_their_sections(): void
     {
         Storage::fake('local');

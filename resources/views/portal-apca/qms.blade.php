@@ -42,12 +42,14 @@
     </div>
 @else
     @php
-        $byGroup = $documents->groupBy(fn ($document) => $document->qms_group ?? 'umum');
+        $isInstruction = in_array($activeSubSection, ['instruksi_kerja_apca', 'instruksi_kerja_kpmog'], true);
+        $groupLabels = $isInstruction ? ['instructions' => null] : \App\Models\PortalApcaPost::QMS_GROUPS + ['umum' => 'Umum'];
+        $byGroup = $isInstruction ? collect(['instructions' => $documents]) : $documents->groupBy(fn ($document) => $document->qms_group ?? 'umum');
     @endphp
-    @foreach(\App\Models\PortalApcaPost::QMS_GROUPS + ['umum' => 'Umum'] as $key => $label)
+    @foreach($groupLabels as $key => $label)
         @if($byGroup->has($key))
-            <section class="pa-qms-group" aria-labelledby="pa-qms-{{ $key }}">
-                <h2 id="pa-qms-{{ $key }}" class="pa-section-heading">{{ $label }}</h2>
+            <section class="pa-qms-group" @if($label) aria-labelledby="pa-qms-{{ $key }}" @endif>
+                @if($label)<h2 id="pa-qms-{{ $key }}" class="pa-section-heading">{{ $label }}</h2>@endif
                 <ul class="pa-side-list pa-qms-list">
                     @foreach($byGroup[$key] as $document)
                         @php

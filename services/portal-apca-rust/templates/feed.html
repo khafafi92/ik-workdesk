@@ -74,8 +74,8 @@
     {% elif qms %}
         {{ qms_nav(qms) }}
         {% for group in qms.groups %}
-        <section class="pa-qms-group" aria-labelledby="pa-qms-{{ group.key }}">
-            <h2 class="pa-section-heading" id="pa-qms-{{ group.key }}">{{ group.label }}</h2>
+        <section class="pa-qms-group"{% if group.label %} aria-labelledby="pa-qms-{{ group.key }}"{% endif %}>
+            {% if group.label %}<h2 class="pa-section-heading" id="pa-qms-{{ group.key }}">{{ group.label }}</h2>{% endif %}
             <ul class="pa-side-list pa-qms-list">
                 {% for post in group.items %}
                 <li>
