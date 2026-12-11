@@ -7,9 +7,36 @@
 {% if status %}<p class="pa-editor-notice" role="status">{{ status }}</p>{% endif %}
 {% if error %}<p class="pa-editor-notice pa-editor-error" role="alert">{{ error }}</p>{% endif %}
 
+{% if not edit %}
+<details class="pa-editor pa-editor-details"{% if bulk_open or bulk_category %} open{% endif %}>
+    <summary>Unggah beberapa PDF QMS</summary>
+    <form id="pa-bulk-pdf-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
+        <input type="hidden" name="_token" value="{{ viewer.csrf }}">
+        <input type="hidden" name="action" value="bulk_pdfs">
+        <div class="pa-editor-grid">
+            <label for="pa-bulk-category">Kategori QMS
+                <select id="pa-bulk-category" name="sub_section" required>
+                    <option value="">Pilih kategori</option>
+                    {% for item in bulk_categories %}<option value="{{ item.key }}"{% if bulk_category == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
+                </select>
+            </label>
+            <label for="pa-bulk-pdfs">File PDF
+                <input id="pa-bulk-pdfs" name="pdfs[]" type="file" accept=".pdf,application/pdf" multiple required aria-describedby="pa-bulk-pdfs-help">
+                <small id="pa-bulk-pdfs-help">Maksimal 10 PDF, 10 MB per file dan 50 MB total. Nama file menjadi judul dokumen.</small>
+            </label>
+        </div>
+        <label><input type="checkbox" name="is_published" value="1"{% if bulk_published %} checked{% endif %}> Publikasikan dokumen di Portal APCA</label>
+        <div class="pa-editor-actions">
+            <button class="pa-btn" type="submit">Simpan PDF</button>
+            <span role="status" hidden>Mengunggah PDF…</span>
+        </div>
+    </form>
+</details>
+{% endif %}
+
 <section class="pa-editor" id="editor" aria-labelledby="pa-editor-title">
     <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% else %}Tambah Konten{% endif %}</h2>
-    <form action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
+    <form id="pa-post-editor-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
         <input type="hidden" name="_token" value="{{ viewer.csrf }}">
         <input type="hidden" name="action" value="save">
         {% if edit %}<input type="hidden" name="id" value="{{ edit }}">{% endif %}

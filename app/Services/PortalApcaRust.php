@@ -101,7 +101,7 @@ class PortalApcaRust
         try {
             if ($request->isMethod('POST')) {
                 $client->asMultipart();
-                foreach (['photos' => 'photos[]', 'attachment' => 'attachment'] as $key => $part) {
+                foreach (['photos' => 'photos[]', 'attachment' => 'attachment', 'pdfs' => 'pdfs[]'] as $key => $part) {
                     $files = $request->file($key, []);
                     foreach (is_array($files) ? $files : [$files] as $upload) {
                         abort_unless($upload instanceof UploadedFile && $upload->isValid(), 422, 'Berkas unggahan tidak dapat dibaca.');

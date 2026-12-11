@@ -15,7 +15,7 @@ function filterCategories(section, select, follow) {
     refresh();
 }
 
-const editor = document.querySelector('.pa-editor-form');
+const editor = document.querySelector('#pa-post-editor-form');
 if (editor) {
     const schedule = document.querySelector('#pa-editor-schedule');
     const qms = document.querySelector('#pa-post-qms-field');
@@ -87,6 +87,29 @@ if (editor) {
     editor.addEventListener('submit', () => {
         document.querySelector('#pa-editor-progress').hidden = false;
         editor.querySelector('button[type="submit"]:not([form])').disabled = true;
+    });
+}
+
+const pdfForm = document.querySelector('#pa-bulk-pdf-form');
+if (pdfForm) {
+    const input = pdfForm.querySelector('input[type="file"]');
+    const megabyte = 1024 * 1024;
+    input.addEventListener('change', () => {
+        const files = Array.from(input.files);
+        let message = '';
+        if (files.length > 10) message = 'Maksimal 10 PDF per unggahan.';
+        else if (files.some(file => file.size > 10 * megabyte)) message = 'Setiap PDF maksimal 10 MB.';
+        else if (files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total PDF maksimal 50 MB.';
+        input.setCustomValidity(message);
+        if (message) input.reportValidity();
+    });
+    pdfForm.addEventListener('submit', () => {
+        pdfForm.querySelector('[role="status"]').hidden = false;
+        pdfForm.querySelector('button[type="submit"]').disabled = true;
+    });
+    window.addEventListener('pageshow', () => {
+        pdfForm.querySelector('[role="status"]').hidden = true;
+        pdfForm.querySelector('button[type="submit"]').disabled = false;
     });
 }
 

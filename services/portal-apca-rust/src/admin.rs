@@ -31,6 +31,9 @@ const FORM_FIELDS: &[&str] = &[
 ];
 const MAX_PHOTO: usize = 10 * 1024 * 1024;
 const MAX_ATTACHMENT: usize = 50 * 1024 * 1024;
+const MAX_PDFS: usize = 10;
+const MAX_PDF: usize = 10 * 1024 * 1024;
+const MAX_PDF_BATCH: usize = 50 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
 pub struct AdminQuery {
@@ -46,6 +49,14 @@ pub struct AdminQuery {
 struct Upload {
     path: String,
     name: String,
+    size: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum UploadKind {
+    Photo,
+    Attachment,
+    QmsPdf,
 }
 
 #[derive(Default)]
@@ -53,6 +64,7 @@ struct FormData {
     values: BTreeMap<String, String>,
     photos: Vec<files::Photo>,
     attachment: Option<Upload>,
+    pdfs: Vec<Upload>,
     created: Vec<PathBuf>,
     keep_uploads: bool,
 }
@@ -114,7 +126,7 @@ pub async fn index(
             }),
         );
     }
-    render_editor(&state, &viewer, query, None, None).await
+    render_editor(&state, &viewer, query, None, None, None).await
 }
 
 pub async fn submit(
@@ -131,7 +143,33 @@ pub async fn submit(
         };
         return invalid_form(&state, &viewer, &form, message).await;
     }
+    if !form.pdfs.is_empty() && form.value("action") != "bulk_pdfs" {
+        return invalid_form(
+            &state,
+            &viewer,
+            &form,
+            "Gunakan formulir unggah beberapa PDF QMS.".to_owned(),
+        )
+        .await;
+    }
     match form.value("action") {
+        "bulk_pdfs" => {
+            if let Err(error) = save_bulk_pdfs(&state, actor, &mut form).await {
+                let ApiError::Invalid(message) = error else {
+                    return Err(error);
+                };
+                return invalid_form(&state, &viewer, &form, message).await;
+            }
+            Ok(Redirect::to(&pages::query_url(
+                pages::MANAGE,
+                &[
+                    ("status", "pdfs_saved"),
+                    ("section", "qms"),
+                    ("sub", form.value("sub_section")),
+                ],
+            ))
+            .into_response())
+        }
         "save" => {
             if !form.value("id").is_empty() && form.id().is_none() {
                 return Err(ApiError::Missing);
@@ -177,16 +215,20 @@ async fn invalid_form(
     form: &FormData,
     message: String,
 ) -> Result<Response, ApiError> {
-    let submitted = form.editor_values();
+    let is_bulk = form.value("action") == "bulk_pdfs";
+    let submitted = (!is_bulk).then(|| form.editor_values());
     let mut response = render_editor(
         state,
         viewer,
         AdminQuery {
             edit: form.id(),
+            section: is_bulk.then(|| "qms".to_owned()),
+            sub: is_bulk.then(|| form.value("sub_section").to_owned()),
             ..Default::default()
         },
-        Some(submitted),
+        submitted,
         Some(message),
+        is_bulk.then(|| form.value("is_published") == "1"),
     )
     .await?;
     *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
@@ -199,6 +241,7 @@ async fn render_editor(
     query: AdminQuery,
     submitted: Option<Value>,
     error: Option<String>,
+    bulk_published: Option<bool>,
 ) -> Result<Response, ApiError> {
     let section = query
         .section
@@ -265,6 +308,7 @@ async fn render_editor(
         .collect::<Vec<_>>();
     let pagination = pages::paginate(pages::MANAGE, &params, page, total, 15);
     let status = match query.status.as_deref() {
+        Some("pdfs_saved") => Some("Dokumen PDF tersimpan."),
         Some("saved") => Some("Konten Portal APCA tersimpan."),
         Some("publish") => Some("Status publikasi diperbarui."),
         Some("deleted") => Some("Konten Portal APCA dihapus."),
@@ -283,6 +327,9 @@ async fn render_editor(
             "filter_section": section, "filter_sub": subsection, "filter_search": search,
             "new_url": pages::query_url(pages::MANAGE, &params),
             "pagination": pagination, "error": error, "status": status,
+            "bulk_categories": catalog::options(catalog::QMS_PDF_CATEGORIES),
+            "bulk_category": subsection.filter(|sub| catalog::label(catalog::QMS_PDF_CATEGORIES, sub).is_some()),
+            "bulk_open": bulk_published.is_some(), "bulk_published": bulk_published.unwrap_or(true),
         }),
     )
 }
@@ -316,7 +363,8 @@ async fn receive_form(
         if field.file_name().is_some() {
             match key.as_str() {
                 "photos[]" | "photos" if form.photos.len() < 12 => {
-                    let upload = write_upload(root, field, true, &mut form.created).await?;
+                    let upload =
+                        write_upload(root, field, UploadKind::Photo, &mut form.created).await?;
                     form.photos.push(files::Photo {
                         id: Uuid::new_v4().to_string(),
                         path: upload.path,
@@ -325,9 +373,20 @@ async fn receive_form(
                 }
                 "photos[]" | "photos" => return Err(invalid("Maksimal 12 foto per unggahan.")),
                 "attachment" if form.attachment.is_none() => {
-                    form.attachment =
-                        Some(write_upload(root, field, false, &mut form.created).await?);
+                    form.attachment = Some(
+                        write_upload(root, field, UploadKind::Attachment, &mut form.created)
+                            .await?,
+                    );
                 }
+                "pdfs[]" if form.pdfs.len() < MAX_PDFS => {
+                    let upload =
+                        write_upload(root, field, UploadKind::QmsPdf, &mut form.created).await?;
+                    form.pdfs.push(upload);
+                    if form.pdfs.iter().map(|pdf| pdf.size).sum::<usize>() > MAX_PDF_BATCH {
+                        return Err(invalid("Ukuran total PDF maksimal 50 MB per unggahan."));
+                    }
+                }
+                "pdfs[]" => return Err(invalid("Maksimal 10 PDF per unggahan.")),
                 _ => return Err(invalid("Pilihan berkas tidak valid.")),
             }
         } else if FORM_FIELDS.contains(&key.as_str())
@@ -361,7 +420,7 @@ async fn receive_form(
 async fn write_upload(
     root: &Path,
     mut field: Field<'_>,
-    photo: bool,
+    kind: UploadKind,
     created: &mut Vec<PathBuf>,
 ) -> Result<Upload, ApiError> {
     let name: String = field
@@ -378,11 +437,15 @@ async fn write_upload(
         .rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
         .unwrap_or_default();
+    let photo = kind == UploadKind::Photo;
     let directory = if photo {
         "portal-apca-photos"
     } else {
         "portal-apca-attachments"
     };
+    if kind == UploadKind::QmsPdf && extension != "pdf" {
+        return Err(invalid("Pilih file berformat PDF."));
+    }
     let valid_extension = matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp")
         || !photo
             && matches!(
@@ -416,7 +479,11 @@ async fn write_upload(
     created.push(path);
     let mut header = Vec::new();
     let mut size: usize = 0;
-    let limit = if photo { MAX_PHOTO } else { MAX_ATTACHMENT };
+    let (limit, size_error) = match kind {
+        UploadKind::Photo => (MAX_PHOTO, "Setiap foto maksimal 10 MB."),
+        UploadKind::Attachment => (MAX_ATTACHMENT, "Lampiran maksimal 50 MB."),
+        UploadKind::QmsPdf => (MAX_PDF, "Setiap PDF maksimal 10 MB."),
+    };
     while let Some(chunk) = field
         .chunk()
         .await
@@ -424,11 +491,7 @@ async fn write_upload(
     {
         size = size.saturating_add(chunk.len());
         if size > limit {
-            return Err(invalid(if photo {
-                "Setiap foto maksimal 10 MB."
-            } else {
-                "Lampiran maksimal 50 MB."
-            }));
+            return Err(invalid(size_error));
         }
         if header.len() < 65536 {
             header.extend_from_slice(&chunk[..chunk.len().min(65536 - header.len())]);
@@ -444,6 +507,7 @@ async fn write_upload(
     Ok(Upload {
         path: format!("{directory}/{basename}"),
         name,
+        size,
     })
 }
 
@@ -628,10 +692,49 @@ mod tests {
             form.attachment = Some(Upload {
                 path: "portal-apca-attachments/upload.mp4".to_owned(),
                 name: "upload.mp4".to_owned(),
+                size: 100,
             });
             assert!(validated(&form).is_err());
         }
     }
+}
+
+fn pdf_title(pdf: &Upload) -> &str {
+    pdf.name
+        .rsplit_once('.')
+        .map(|(title, _)| title.trim())
+        .filter(|title| !title.is_empty())
+        .unwrap_or("Dokumen QMS")
+}
+
+async fn save_bulk_pdfs(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
+    if catalog::label(catalog::QMS_PDF_CATEGORIES, form.value("sub_section")).is_none() {
+        return Err(invalid(
+            "Pilih kategori Instruksi Kerja atau Prosedur APCA atau KPMOG.",
+        ));
+    }
+    if form.pdfs.is_empty() {
+        return Err(invalid("Pilih paling sedikit satu PDF."));
+    }
+    if !form.value("id").is_empty() || form.attachment.is_some() || !form.photos.is_empty() {
+        return Err(invalid("Gunakan formulir unggah beberapa PDF QMS."));
+    }
+
+    let mut tx = state.db.begin().await?;
+    form.pdfs
+        .sort_by_cached_key(|pdf| slug_prefix(pdf_title(pdf)));
+    for pdf in &form.pdfs {
+        let title = pdf_title(pdf);
+        let data = json!({
+            "section": "qms", "sub_section": form.value("sub_section"), "title": title,
+            "content": "", "is_published": form.value("is_published") == "1", "is_pinned": false,
+            "attachment_path": pdf.path, "attachment_name": pdf.name,
+        });
+        insert_post(&mut tx, actor, title, data).await?;
+    }
+    tx.commit().await?;
+    form.keep_uploads = true;
+    Ok(())
 }
 
 async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
@@ -685,21 +788,10 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
              FROM jsonb_populate_record(NULL::portal_apca_posts, $1) i WHERE p.id = $2",
         ).bind(Json(data)).bind(id).bind(actor).execute(&mut *tx).await?;
     } else {
-        let slug = next_slug(&mut tx, form.value("title")).await?;
-        sqlx::query(
-            "INSERT INTO portal_apca_posts (
-                section, sub_section, slug, title, summary, content, video_url, is_published, is_pinned, published_at,
-                attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
-                event_start_time, event_end_time, event_location, created_by, updated_by, created_at, updated_at
-             )
-             SELECT section, sub_section, $2, title, summary, content, video_url, is_published, is_pinned, CASE WHEN is_published THEN LOCALTIMESTAMP END,
-                    attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
-                    event_start_time, event_end_time, event_location, $3, $3, LOCALTIMESTAMP, LOCALTIMESTAMP
-             FROM jsonb_populate_record(NULL::portal_apca_posts, $1)",
-        ).bind(Json(data)).bind(slug).bind(actor).execute(&mut *tx).await?;
+        insert_post(&mut tx, actor, form.value("title"), data).await?;
     }
-    form.keep_uploads = true;
     tx.commit().await?;
+    form.keep_uploads = true;
     if form.attachment.is_some()
         && let Some(path) = old["attachment_path"].as_str()
     {
@@ -708,22 +800,48 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
     Ok(())
 }
 
-async fn next_slug(tx: &mut Transaction<'_, Postgres>, title: &str) -> Result<String, sqlx::Error> {
+async fn insert_post(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    title: &str,
+    data: Value,
+) -> Result<(), sqlx::Error> {
+    let slug = next_slug(tx, title).await?;
+    sqlx::query(
+        "INSERT INTO portal_apca_posts (
+            section, sub_section, slug, title, summary, content, video_url, is_published, is_pinned, published_at,
+            attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
+            event_start_time, event_end_time, event_location, created_by, updated_by, created_at, updated_at
+         )
+         SELECT section, sub_section, $2, title, summary, content, video_url, is_published, is_pinned, CASE WHEN is_published THEN LOCALTIMESTAMP END,
+                attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
+                event_start_time, event_end_time, event_location, $3, $3, LOCALTIMESTAMP, LOCALTIMESTAMP
+         FROM jsonb_populate_record(NULL::portal_apca_posts, $1)",
+    ).bind(Json(data)).bind(slug).bind(actor).execute(&mut **tx).await?;
+    Ok(())
+}
+
+fn slug_prefix(title: &str) -> String {
     let slug = title
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
         .join("-")
         .to_ascii_lowercase();
-    let slug = if slug.is_empty() {
-        "portal-apca"
+    if slug.is_empty() {
+        "portal-apca".to_owned()
     } else {
         slug.get(..slug.len().min(235))
             .unwrap_or("portal-apca")
             .trim_end_matches('-')
-    };
+            .to_owned()
+    }
+}
+
+async fn next_slug(tx: &mut Transaction<'_, Postgres>, title: &str) -> Result<String, sqlx::Error> {
+    let slug = slug_prefix(title);
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(slug)
+        .bind(&slug)
         .execute(&mut **tx)
         .await?;
     let mut selected = slug.to_owned();

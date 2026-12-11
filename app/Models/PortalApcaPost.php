@@ -9,6 +9,13 @@ use Illuminate\Support\Str;
 
 class PortalApcaPost extends Model
 {
+    public const QMS_PDF_CATEGORIES = [
+        'instruksi_kerja_apca' => 'Instruksi Kerja APCA',
+        'instruksi_kerja_kpmog' => 'Instruksi Kerja KPMOG',
+        'prosedur_apca' => 'Prosedur APCA',
+        'prosedur_kpmog' => 'Prosedur KPMOG',
+    ];
+
     public const SECTIONS = [
         'project_info' => 'Project Info',
         'news' => 'News',

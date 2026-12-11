@@ -8,6 +8,25 @@
     $textRequired = ! ($isSchedule || $isGallery || $isQms || $supportsVideoLink);
 @endphp
 
+@unless($postId)
+    <details class="scm-panel pa-editor" @if($errors->hasAny(['bulkCategory', 'bulkPdfs', 'bulkPdfs.*'])) open @endif>
+        <summary>Unggah beberapa PDF QMS</summary>
+        <form wire:submit="saveBulkPdfs" class="pa-editor-form">
+            <x-scm.select model="bulkCategory" label="Kategori QMS" :options="\App\Models\PortalApcaPost::QMS_PDF_CATEGORIES" required />
+            <div class="scm-field">
+                <label for="pa-bulk-pdfs">File PDF</label>
+                <input id="pa-bulk-pdfs" type="file" wire:model="bulkPdfs" accept=".pdf,application/pdf" aria-describedby="pa-bulk-pdfs-help" multiple>
+                <p id="pa-bulk-pdfs-help" class="scm-help">Maksimal 10 PDF, 10 MB per file dan 50 MB total. Nama file menjadi judul dokumen.</p>
+                <p wire:loading wire:target="bulkPdfs" role="status">Mengunggah PDF…</p>
+            </div>
+            <x-scm.check model="publishBulk" label="Publikasikan dokumen di Portal APCA" />
+            <div class="scm-actions">
+                <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveBulkPdfs,bulkPdfs">Simpan PDF</x-filament::button>
+            </div>
+        </form>
+    </details>
+@endunless
+
 <section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
     x-on:portal-editor-opened.window="$nextTick(() => $refs.heading.focus())">
     <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : 'Tambah Konten' }}</h2>

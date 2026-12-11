@@ -133,6 +133,28 @@ class PortalApcaTest extends TestCase
         Http::assertSent(fn (ClientRequest $request): bool => $request->hasFile('video_url', $url));
     }
 
+    public function test_portal_editor_forwards_multiple_pdfs_to_rust(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true, 'services.portal_apca_rust.pages' => true]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8792/ui/manage' => function (ClientRequest $request) {
+                $body = $request->body();
+                $this->assertStringContainsString('name="pdfs[]"; filename="PR-001.pdf"', $body);
+                $this->assertStringContainsString('name="pdfs[]"; filename="PR-002.pdf"', $body);
+
+                return Http::response('', 303, ['Location' => '/portal-apca/kelola?status=pdfs_saved']);
+            },
+        ]);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('portal-apca.manage'), ['action' => 'bulk_pdfs', 'sub_section' => 'prosedur_apca', 'pdfs' => [
+                UploadedFile::fake()->createWithContent('PR-001.pdf', "%PDF-1.4\n"),
+                UploadedFile::fake()->createWithContent('PR-002.pdf', "%PDF-1.4\n"),
+            ]])->assertRedirect('/portal-apca/kelola?status=pdfs_saved');
+
+    }
+
     public function test_guests_can_access_portal_apca_without_logging_in(): void
     {
         Storage::fake('local');
@@ -575,6 +597,38 @@ class PortalApcaTest extends TestCase
                 ->assertSee(route('portal-apca.attachment', ['post' => $first, 'inline' => 1]))
                 ->assertDontSee('id="pa-qms-umum"', false)->assertDontSee('id="pa-qms-mutu"', false);
         }
+    }
+
+    public function test_multiple_qms_pdfs_create_one_document_per_file_in_the_selected_category(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $files = fn (): array => [
+            UploadedFile::fake()->create('IKR-001.pdf', 2, 'application/pdf'),
+            UploadedFile::fake()->create('IKR-002.pdf', 2, 'application/pdf'),
+        ];
+
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)->assertSee('Unggah beberapa PDF QMS');
+        $page->set('bulkCategory', 'pedoman_apca')->set('bulkPdfs', $files())
+            ->call('saveBulkPdfs')->assertHasErrors(['bulkCategory']);
+        $page->set('bulkCategory', 'instruksi_kerja_apca')->set('bulkPdfs', [])
+            ->set('bulkPdfs', [$files()[0], UploadedFile::fake()->image('bukan-pdf.png')])
+            ->call('saveBulkPdfs')->assertHasErrors(['bulkPdfs.1']);
+        $this->assertDatabaseCount('portal_apca_posts', 0);
+        Storage::disk('local')->assertDirectoryEmpty('portal-apca-attachments');
+
+        $page->set('bulkPdfs', [])->set('bulkPdfs', $files())->call('saveBulkPdfs')->assertHasNoErrors();
+        $page->set('bulkCategory', 'prosedur_kpmog')->set('publishBulk', false)->set('bulkPdfs', $files())
+            ->call('saveBulkPdfs')->assertHasNoErrors();
+
+        $published = PortalApcaPost::where('sub_section', 'instruksi_kerja_apca')->published()->orderBy('title')->get();
+        $this->assertSame(['IKR-001', 'IKR-002'], $published->pluck('title')->all());
+        $this->assertSame(['IKR-001.pdf', 'IKR-002.pdf'], $published->pluck('attachment_name')->all());
+        foreach ($published as $document) {
+            Storage::disk('local')->assertExists($document->attachment_path);
+        }
+        $this->assertDatabaseCount('portal_apca_posts', 4);
+        $this->assertSame(0, PortalApcaPost::where('sub_section', 'prosedur_kpmog')->published()->count());
     }
 
     public function test_structured_schedule_and_qms_document_groups_are_shown_in_their_sections(): void

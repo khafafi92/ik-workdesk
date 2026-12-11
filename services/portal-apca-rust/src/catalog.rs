@@ -31,6 +31,13 @@ pub const QMS_GROUPS: &[(&str, &str)] = &[
     ("mutu", "Mutu"),
 ];
 
+pub const QMS_PDF_CATEGORIES: &[(&str, &str)] = &[
+    ("instruksi_kerja_apca", "Instruksi Kerja APCA"),
+    ("instruksi_kerja_kpmog", "Instruksi Kerja KPMOG"),
+    ("prosedur_apca", "Prosedur APCA"),
+    ("prosedur_kpmog", "Prosedur KPMOG"),
+];
+
 pub const QMS_TYPES: &[(&str, &str, &str)] = &[
     ("pedoman", "Pedoman", "Pedoman"),
     ("prosedur", "Prosedur Perusahaan", "Prosedur"),

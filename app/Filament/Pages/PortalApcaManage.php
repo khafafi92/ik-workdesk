@@ -62,6 +62,12 @@ class PortalApcaManage extends Page
 
     public array $photos = [];
 
+    public string $bulkCategory = '';
+
+    public array $bulkPdfs = [];
+
+    public bool $publishBulk = true;
+
     public string $sectionFilter = '';
 
     public string $subSectionFilter = '';
@@ -268,14 +274,7 @@ class PortalApcaManage extends Page
                 }
 
                 if (! $record->exists) {
-                    $baseSlug = Str::slug($data['title']) ?: 'portal-apca';
-                    $slug = $baseSlug;
-                    $counter = 2;
-                    while (PortalApcaPost::where('slug', $slug)->exists()) {
-                        $slug = "{$baseSlug}-{$counter}";
-                        $counter++;
-                    }
-                    $record->slug = $slug;
+                    $record->slug = $this->nextSlug($data['title']);
                     $record->created_by = auth()->id();
                 }
 
@@ -316,7 +315,66 @@ class PortalApcaManage extends Page
         }
 
         $this->newPost();
-        Notification::make()->title('Konten Portal APCA tersimpan.')->success()->send();
+        Notification::make()->title('Konten Portal Apca Group tersimpan.')->success()->send();
+    }
+
+    public function saveBulkPdfs(): void
+    {
+        $this->authorizeLegacyEditor();
+        $this->validate([
+            'bulkCategory' => ['required', Rule::in(array_keys(PortalApcaPost::QMS_PDF_CATEGORIES))],
+            'bulkPdfs' => ['required', 'array', 'max:10'],
+            'bulkPdfs.*' => ['required', 'file', 'extensions:pdf', 'mimes:pdf', 'max:10240'],
+        ], [], ['bulkCategory' => 'kategori QMS', 'bulkPdfs' => 'daftar PDF', 'bulkPdfs.*' => 'file PDF']);
+
+        if (collect($this->bulkPdfs)->sum(fn ($pdf): int => $pdf->getSize()) > 50 * 1024 * 1024) {
+            throw ValidationException::withMessages(['bulkPdfs' => 'Ukuran total PDF maksimal 50 MB per unggahan.']);
+        }
+
+        $storedPaths = [];
+        try {
+            DB::transaction(function () use (&$storedPaths): void {
+                foreach ($this->bulkPdfs as $pdf) {
+                    $title = Str::limit(trim(pathinfo($pdf->getClientOriginalName(), PATHINFO_FILENAME)), 251, '') ?: 'Dokumen QMS';
+                    $path = $pdf->store('portal-apca-attachments', 'local');
+                    if (! $path) {
+                        throw ValidationException::withMessages(['bulkPdfs' => 'PDF gagal disimpan. Coba unggah lagi.']);
+                    }
+                    $storedPaths[] = $path;
+
+                    PortalApcaPost::create([
+                        'section' => 'qms', 'sub_section' => $this->bulkCategory, 'title' => $title, 'slug' => $this->nextSlug($title),
+                        'content' => '', 'is_published' => $this->publishBulk, 'published_at' => $this->publishBulk ? now() : null,
+                        'attachment_path' => $path, 'attachment_name' => $title.'.pdf',
+                        'created_by' => auth()->id(), 'updated_by' => auth()->id(),
+                    ]);
+                }
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete($storedPaths);
+            throw $exception;
+        }
+
+        $count = count($this->bulkPdfs);
+        $this->sectionFilter = 'qms';
+        $this->subSectionFilter = $this->bulkCategory;
+        $this->search = '';
+        $this->resetPage();
+        $this->reset('bulkPdfs');
+        Notification::make()->title("{$count} dokumen PDF tersimpan.")->success()->send();
+    }
+
+    private function nextSlug(string $title): string
+    {
+        $baseSlug = substr(Str::slug($title), 0, 235) ?: 'portal-apca';
+        $slug = $baseSlug;
+        $counter = 2;
+        while (PortalApcaPost::where('slug', $slug)->exists()) {
+            $slug = "{$baseSlug}-{$counter}";
+            $counter++;
+        }
+
+        return $slug;
     }
 
     public function togglePublish(int $id): void
