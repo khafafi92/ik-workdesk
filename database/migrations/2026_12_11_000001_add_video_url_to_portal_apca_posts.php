@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasColumn('portal_apca_posts', 'video_url')) {
+            return;
+        }
+
         Schema::table('portal_apca_posts', function (Blueprint $table): void {
             $table->text('video_url')->nullable();
         });
