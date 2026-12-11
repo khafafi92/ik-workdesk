@@ -154,7 +154,7 @@ class PortalApcaTest extends TestCase
 
         $this->get('/login')
             ->assertOk()
-            ->assertSee('Portal APCA')
+            ->assertSee('Portal Apca Group')
             ->assertSee(route('portal-apca.index'))
             ->assertSee('KPMOG')
             ->assertSee('APCA Engineering');
@@ -211,7 +211,7 @@ class PortalApcaTest extends TestCase
         $this->actingAs($employee)
             ->get(route('portal-apca.index'))
             ->assertOk()
-            ->assertSee('Portal APCA')
+            ->assertSee('Portal Apca Group')
             ->assertSee('Berita Utama')
             ->assertDontSee('Kanal Informasi')
             ->assertSee('Layanan Cepat WorkDesk')
@@ -256,9 +256,9 @@ class PortalApcaTest extends TestCase
         $manager->directPermissions()->attach(Permission::where('code', 'portal.apca.manage')->sole());
 
         $this->actingAs($employee)->get('/panel')
-            ->assertDontSee('Kelola Konten Portal APCA');
+            ->assertDontSee('Kelola Konten Portal Apca Group');
         $this->actingAs($manager)->get('/panel')
-            ->assertSee('Kelola Konten Portal APCA')
+            ->assertSee('Kelola Konten Portal Apca Group')
             ->assertSee(PortalApcaManage::getUrl(), false);
 
         $menuItems = collect(Filament::getNavigation())->flatMap(fn ($group) => $group->getItems());
