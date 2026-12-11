@@ -113,7 +113,7 @@ class PortalApcaRust
                 }
                 $fields = array_filter($request->only([
                     'action', 'id', 'photo_id', 'section', 'sub_section', 'qms_group', 'title', 'summary',
-                    'content', 'event_start_date', 'event_end_date', 'event_start_time', 'event_end_time',
+                    'content', 'video_url', 'event_start_date', 'event_end_date', 'event_start_time', 'event_end_time',
                     'event_location', 'is_published', 'is_pinned',
                 ]), 'is_scalar');
                 $upstream = $client->post($endpoint, $fields);

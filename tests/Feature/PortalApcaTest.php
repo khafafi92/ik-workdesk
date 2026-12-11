@@ -116,6 +116,23 @@ class PortalApcaTest extends TestCase
             ->get($url)->assertOk()->assertDownload('rust-test.pdf');
     }
 
+    public function test_portal_editor_forwards_the_video_url_to_rust(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true, 'services.portal_apca_rust.pages' => true]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8792/ui/manage' => Http::response('', 303, ['Location' => '/portal-apca/kelola?status=saved']),
+        ]);
+        $url = 'https://video.example.test/watch?v=apca&source=portal';
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('portal-apca.manage'), ['action' => 'save', 'section' => 'pojok_serba_serbi',
+                'sub_section' => 'gallery_project', 'title' => 'Rekaman proyek', 'video_url' => $url])
+            ->assertRedirect('/portal-apca/kelola?status=saved');
+
+        Http::assertSent(fn (ClientRequest $request): bool => $request->hasFile('video_url', $url));
+    }
+
     public function test_guests_can_access_portal_apca_without_logging_in(): void
     {
         Storage::fake('local');
