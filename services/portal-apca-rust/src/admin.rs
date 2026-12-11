@@ -44,7 +44,6 @@ pub struct AdminQuery {
     q: Option<String>,
     page: Option<i64>,
     status: Option<String>,
-    mode: Option<String>,
 }
 
 struct Upload {
@@ -57,7 +56,6 @@ struct Upload {
 enum UploadKind {
     Photo,
     Attachment,
-    QmsPdf,
 }
 
 #[derive(Default)]
@@ -127,7 +125,7 @@ pub async fn index(
             }),
         );
     }
-    render_editor(&state, &viewer, query, None, None, None).await
+    render_editor(&state, &viewer, query, None, None).await
 }
 
 pub async fn submit(
@@ -144,45 +142,40 @@ pub async fn submit(
         };
         return invalid_form(&state, &viewer, &form, message).await;
     }
-    if !form.pdfs.is_empty() && form.value("action") != "bulk_pdfs" {
+    if !form.pdfs.is_empty() && form.value("action") != "save" {
         return invalid_form(
             &state,
             &viewer,
             &form,
-            "Gunakan formulir unggah beberapa PDF QMS.".to_owned(),
+            "Simpan lampiran melalui Tambah Konten.".to_owned(),
         )
         .await;
     }
     match form.value("action") {
-        "bulk_pdfs" => {
-            if let Err(error) = save_bulk_pdfs(&state, actor, &mut form).await {
-                let ApiError::Invalid(message) = error else {
-                    return Err(error);
-                };
-                return invalid_form(&state, &viewer, &form, message).await;
-            }
-            Ok(Redirect::to(&pages::query_url(
-                pages::MANAGE,
-                &[
-                    ("status", "pdfs_saved"),
-                    ("mode", "bulk"),
-                    ("section", "qms"),
-                    ("sub", form.value("sub_section")),
-                ],
-            ))
-            .into_response())
-        }
         "save" => {
             if !form.value("id").is_empty() && form.id().is_none() {
                 return Err(ApiError::Missing);
             }
-            if let Err(error) = save(&state, actor, &mut form).await {
+            let bulk = form.pdfs.len() > 1;
+            if let Err(error) = save_editor(&state, actor, &mut form).await {
                 let ApiError::Invalid(message) = error else {
                     return Err(error);
                 };
                 return invalid_form(&state, &viewer, &form, message).await;
             }
-            Ok(Redirect::to(&format!("{}?status=saved", pages::MANAGE)).into_response())
+            let redirect = if bulk {
+                pages::query_url(
+                    pages::MANAGE,
+                    &[
+                        ("status", "pdfs_saved"),
+                        ("section", "qms"),
+                        ("sub", form.value("sub_section")),
+                    ],
+                )
+            } else {
+                format!("{}?status=saved", pages::MANAGE)
+            };
+            Ok(Redirect::to(&redirect).into_response())
         }
         "publish" => {
             let id = form.id().ok_or(ApiError::Missing)?;
@@ -217,20 +210,15 @@ async fn invalid_form(
     form: &FormData,
     message: String,
 ) -> Result<Response, ApiError> {
-    let is_bulk = form.value("action") == "bulk_pdfs";
-    let submitted = (!is_bulk).then(|| form.editor_values());
     let mut response = render_editor(
         state,
         viewer,
         AdminQuery {
             edit: form.id(),
-            section: is_bulk.then(|| "qms".to_owned()),
-            sub: is_bulk.then(|| form.value("sub_section").to_owned()),
             ..Default::default()
         },
-        submitted,
+        Some(form.editor_values()),
         Some(message),
-        is_bulk.then(|| form.value("is_published") == "1"),
     )
     .await?;
     *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
@@ -243,7 +231,6 @@ async fn render_editor(
     query: AdminQuery,
     submitted: Option<Value>,
     error: Option<String>,
-    bulk_published: Option<bool>,
 ) -> Result<Response, ApiError> {
     let section = query
         .section
@@ -301,10 +288,13 @@ async fn render_editor(
     .into_iter()
     .filter_map(|(key, value)| value.map(|value| (key, value)))
     .collect::<Vec<_>>();
-    let bulk_mode =
-        query.edit.is_none() && (query.mode.as_deref() == Some("bulk") || bulk_published.is_some());
-    let mut bulk_params = params.clone();
-    bulk_params.push(("mode", "bulk"));
+    let pdf_categories: Vec<_> = catalog::QMS_PDF_CATEGORIES
+        .iter()
+        .map(|(key, _)| *key)
+        .collect();
+    let supports_batch = query.edit.is_none()
+        && pages::text(&editor, "section") == "qms"
+        && pdf_categories.contains(&pages::text(&editor, "sub_section"));
     let posts = rows
         .as_array()
         .into_iter()
@@ -332,11 +322,8 @@ async fn render_editor(
             "qms_groups": catalog::options(catalog::QMS_GROUPS), "schedule_key": catalog::SCHEDULE,
             "filter_section": section, "filter_sub": subsection, "filter_search": search,
             "new_url": pages::query_url(pages::MANAGE, &params),
-            "bulk_url": pages::query_url(pages::MANAGE, &bulk_params), "bulk_mode": bulk_mode,
             "pagination": pagination, "error": error, "status": status,
-            "bulk_categories": catalog::options(catalog::QMS_PDF_CATEGORIES),
-            "bulk_category": subsection.filter(|sub| catalog::label(catalog::QMS_PDF_CATEGORIES, sub).is_some()),
-            "bulk_published": bulk_published.unwrap_or(true),
+            "pdf_categories": pdf_categories.join(","), "supports_batch": supports_batch,
         }),
     )
 }
@@ -387,7 +374,8 @@ async fn receive_form(
                 }
                 "pdfs[]" if form.pdfs.len() < MAX_PDFS => {
                     let upload =
-                        write_upload(root, field, UploadKind::QmsPdf, &mut form.created).await?;
+                        write_upload(root, field, UploadKind::Attachment, &mut form.created)
+                            .await?;
                     form.pdfs.push(upload);
                     if form.pdfs.iter().map(|pdf| pdf.size).sum::<usize>() > MAX_PDF_BATCH {
                         return Err(invalid("Ukuran total PDF maksimal 50 MB per unggahan."));
@@ -450,9 +438,6 @@ async fn write_upload(
     } else {
         "portal-apca-attachments"
     };
-    if kind == UploadKind::QmsPdf && extension != "pdf" {
-        return Err(invalid("Pilih file berformat PDF."));
-    }
     let valid_extension = matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp")
         || !photo
             && matches!(
@@ -489,7 +474,6 @@ async fn write_upload(
     let (limit, size_error) = match kind {
         UploadKind::Photo => (MAX_PHOTO, "Setiap foto maksimal 10 MB."),
         UploadKind::Attachment => (MAX_ATTACHMENT, "Lampiran maksimal 50 MB."),
-        UploadKind::QmsPdf => (MAX_PDF, "Setiap PDF maksimal 10 MB."),
     };
     while let Some(chunk) = field
         .chunk()
@@ -662,18 +646,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn editor_shows_only_the_selected_form() {
+    fn editor_uses_the_same_attachment_field_for_single_and_batch_uploads() {
         let env = pages::templates().unwrap();
         let editor = env.get_template("admin.html").unwrap();
-        for bulk_mode in [false, true] {
+        for supports_batch in [false, true] {
             let html = editor
                 .render(json!({
-                    "bulk_mode": bulk_mode, "view": {}, "viewer": {}, "manage_page": true,
+                    "supports_batch": supports_batch, "view": {}, "viewer": {}, "manage_page": true,
                     "saved": {}, "editor": {}, "sections": [], "posts": [],
                 }))
                 .unwrap();
-            assert_eq!(html.contains("id=\"pa-bulk-pdf-form\""), bulk_mode);
-            assert_eq!(html.contains("id=\"pa-post-editor-form\""), !bulk_mode);
+            assert!(html.contains("id=\"pa-post-editor-form\""));
+            assert_eq!(html.matches("id=\"pa-editor-attachment\"").count(), 1);
+            assert_eq!(html.contains("name=\"pdfs[]\""), supports_batch);
         }
     }
 
@@ -730,19 +715,43 @@ fn pdf_title(pdf: &Upload) -> &str {
         .unwrap_or("Dokumen QMS")
 }
 
-async fn save_bulk_pdfs(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
-    if catalog::label(catalog::QMS_PDF_CATEGORIES, form.value("sub_section")).is_none() {
+async fn save_editor(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
+    if form.pdfs.is_empty() {
+        return save(state, actor, form).await;
+    }
+    if !form.value("id").is_empty()
+        || form.value("section") != "qms"
+        || catalog::label(catalog::QMS_PDF_CATEGORIES, form.value("sub_section")).is_none()
+        || form.attachment.is_some()
+    {
         return Err(invalid(
-            "Pilih kategori Instruksi Kerja atau Prosedur APCA atau KPMOG.",
+            "Unggah beberapa file saat menambah Instruksi Kerja atau Prosedur di QMS.",
         ));
     }
-    if form.pdfs.is_empty() {
-        return Err(invalid("Pilih paling sedikit satu PDF."));
+    if form.pdfs.len() == 1
+        && let Some(attachment) = form.pdfs.pop()
+    {
+        if form.value("title").is_empty() {
+            form.values
+                .insert("title".to_owned(), pdf_title(&attachment).to_owned());
+        }
+        form.attachment = Some(attachment);
+        return save(state, actor, form).await;
     }
-    if !form.value("id").is_empty() || form.attachment.is_some() || !form.photos.is_empty() {
-        return Err(invalid("Gunakan formulir unggah beberapa PDF QMS."));
+    if !form.photos.is_empty()
+        || form
+            .pdfs
+            .iter()
+            .any(|pdf| !pdf.path.ends_with(".pdf") || pdf.size > MAX_PDF)
+    {
+        return Err(invalid(
+            "Untuk beberapa lampiran, pilih file PDF saja dengan ukuran maksimal 10 MB per file.",
+        ));
     }
+    save_bulk_pdfs(state, actor, form).await
+}
 
+async fn save_bulk_pdfs(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
     let mut tx = state.db.begin().await?;
     form.pdfs
         .sort_by_cached_key(|pdf| slug_prefix(pdf_title(pdf)));

@@ -8,37 +8,7 @@
 {% if error %}<p class="pa-editor-notice pa-editor-error" role="alert">{{ error }}</p>{% endif %}
 
 <section class="pa-editor" id="editor" aria-labelledby="pa-editor-title">
-    {% if not edit %}
-    <nav class="pa-editor-actions pa-editor-modes" aria-label="Cara menambah konten">
-        <a class="pa-btn{% if bulk_mode %} pa-btn--secondary{% endif %}" href="{{ new_url }}#editor"{% if not bulk_mode %} aria-current="page"{% endif %}>Tambah Konten</a>
-        <a class="pa-btn{% if not bulk_mode %} pa-btn--secondary{% endif %}" href="{{ bulk_url }}#editor"{% if bulk_mode %} aria-current="page"{% endif %}>Unggah beberapa PDF QMS</a>
-    </nav>
-    {% endif %}
-    <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% elif bulk_mode %}Unggah beberapa PDF QMS{% else %}Tambah Konten{% endif %}</h2>
-
-    {% if bulk_mode %}
-    <form id="pa-bulk-pdf-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
-        <input type="hidden" name="_token" value="{{ viewer.csrf }}">
-        <input type="hidden" name="action" value="bulk_pdfs">
-        <div class="pa-editor-grid">
-            <label for="pa-bulk-category">Kategori QMS
-                <select id="pa-bulk-category" name="sub_section" required>
-                    <option value="">Pilih kategori</option>
-                    {% for item in bulk_categories %}<option value="{{ item.key }}"{% if bulk_category == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
-                </select>
-            </label>
-            <label for="pa-bulk-pdfs">File PDF
-                <input id="pa-bulk-pdfs" name="pdfs[]" type="file" accept=".pdf,application/pdf" multiple required aria-describedby="pa-bulk-pdfs-help">
-                <small id="pa-bulk-pdfs-help">Maksimal 10 PDF, 10 MB per file dan 50 MB total. Nama file menjadi judul dokumen.</small>
-            </label>
-        </div>
-        <label><input type="checkbox" name="is_published" value="1"{% if bulk_published %} checked{% endif %}> Publikasikan dokumen di Portal APCA</label>
-        <div class="pa-editor-actions">
-            <button class="pa-btn" type="submit">Simpan PDF</button>
-            <span role="status" hidden>Mengunggah PDF…</span>
-        </div>
-    </form>
-    {% else %}
+    <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% else %}Tambah Konten{% endif %}</h2>
     <form id="pa-post-editor-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
         <input type="hidden" name="_token" value="{{ viewer.csrf }}">
         <input type="hidden" name="action" value="save">
@@ -68,14 +38,14 @@
                         {% for item in qms_groups %}<option value="{{ item.key }}"{% if editor.qms_group == item.key %} selected{% endif %}>{{ item.label }}</option>{% endfor %}
                     </select>
                 </label>
-                <label class="pa-editor-wide" for="pa-post-title">Judul <span aria-hidden="true">*</span>
-                    <input id="pa-post-title" name="title" type="text" value="{{ editor.title or '' }}" maxlength="255" required>
+                <label class="pa-editor-wide" for="pa-post-title" data-pa-batch-hide>Judul <span id="pa-post-title-required" aria-hidden="true">*</span>
+                    <input id="pa-post-title" name="title" type="text" value="{{ editor.title or '' }}" maxlength="255"{% if not supports_batch %} required{% endif %}>
                 </label>
-                <label for="pa-post-summary">Ringkasan
+                <label for="pa-post-summary" data-pa-batch-hide>Ringkasan
                     <textarea id="pa-post-summary" name="summary" rows="3" maxlength="1000" aria-describedby="pa-editor-summary-help">{{ editor.summary or '' }}</textarea>
                     <small id="pa-editor-summary-help">Opsional. Ringkasan muncul di daftar konten dan di bawah judul.</small>
                 </label>
-                <label for="pa-post-content"><span id="pa-post-content-label">Isi konten</span>
+                <label for="pa-post-content" data-pa-batch-hide><span id="pa-post-content-label">Isi konten</span>
                     <textarea id="pa-post-content" name="content" rows="5">{{ editor.content or '' }}</textarea>
                 </label>
                 <label class="pa-editor-wide" for="pa-post-video-url" id="pa-post-video-field"{% if not supports_video_link %} hidden{% endif %}>Tautan video
@@ -99,7 +69,7 @@
         <fieldset>
             <legend>Foto dan lampiran</legend>
             <div class="pa-editor-grid">
-                <div>
+                <div data-pa-batch-hide>
                     <label for="pa-editor-photos">Foto</label>
                     <input id="pa-editor-photos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-editor-photos-help">
                     <small id="pa-editor-photos-help">JPG, PNG atau WebP. Maksimal 12 foto per unggahan, masing-masing 10 MB. Foto pertama menjadi sampul.</small>
@@ -116,8 +86,9 @@
                     {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
                     {% set videos = ",.mp4,.webm,.mov,.m4v" %}
                     <label for="pa-editor-attachment">Lampiran</label>
-                    <input id="pa-editor-attachment" name="attachment" type="file" accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help">
+                    <input id="pa-editor-attachment" name="{{ 'pdfs[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" data-pdf-categories="{{ pdf_categories if not edit else '' }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-pdf-help{% endif %}">
                     <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
+                    <small id="pa-editor-pdf-help"{% if not supports_batch %} hidden{% endif %}>Untuk unggah sekaligus, pilih hingga 10 PDF, 10 MB per PDF dan 50 MB total. Nama setiap PDF menjadi judul dokumennya.</small>
                     {% if saved.attachment_kind %}
                     <div class="pa-editor-actions">
                         <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>
@@ -129,7 +100,7 @@
         </fieldset>
         <div class="pa-editor-options">
             <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> Publikasikan di Portal APCA</label>
-            <label><input type="checkbox" name="is_pinned" value="1"{% if editor.is_pinned %} checked{% endif %}> Sematkan di atas</label>
+            <label data-pa-batch-hide><input type="checkbox" name="is_pinned" value="1"{% if editor.is_pinned %} checked{% endif %}> Sematkan di atas</label>
         </div>
         <div class="pa-editor-actions">
             <button class="pa-btn" type="submit">Simpan Konten</button>
@@ -152,7 +123,6 @@
         <input type="hidden" name="action" value="remove_attachment">
         <input type="hidden" name="id" value="{{ edit }}">
     </form>
-    {% endif %}
     {% endif %}
 </section>
 

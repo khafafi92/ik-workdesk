@@ -47,14 +47,14 @@ class PortalApcaTest extends TestCase
             ->get(route('portal-apca.manage', ['can_manage' => true]))->assertForbidden();
         $manager = User::factory()->create(['is_admin' => true]);
         $this->actingAs($manager)
-            ->get(route('portal-apca.manage', ['mode' => 'bulk']))->assertOk()->assertSee('Kelola Konten dari Rust');
+            ->get(route('portal-apca.manage'))->assertOk()->assertSee('Kelola Konten dari Rust');
 
         Http::assertSentCount(2);
         Http::assertSent(function (ClientRequest $request) use ($manager): bool {
             $encoded = $request->header('X-Portal-Context')[0] ?? '';
             $viewer = json_decode(base64_decode($encoded), true);
 
-            return str_contains($request->url(), '/ui/manage?mode=bulk') && $viewer['can_manage'] === true
+            return str_contains($request->url(), '/ui/manage') && $viewer['can_manage'] === true
                 && $viewer['id'] === $manager->id && $request->hasHeader('Authorization');
         });
     }
@@ -148,7 +148,7 @@ class PortalApcaTest extends TestCase
         ]);
 
         $this->actingAs(User::factory()->create(['is_admin' => true]))
-            ->post(route('portal-apca.manage'), ['action' => 'bulk_pdfs', 'sub_section' => 'prosedur_apca', 'pdfs' => [
+            ->post(route('portal-apca.manage'), ['action' => 'save', 'section' => 'qms', 'sub_section' => 'prosedur_apca', 'pdfs' => [
                 UploadedFile::fake()->createWithContent('PR-001.pdf', "%PDF-1.4\n"),
                 UploadedFile::fake()->createWithContent('PR-002.pdf', "%PDF-1.4\n"),
             ]])->assertRedirect('/portal-apca/kelola?status=pdfs_saved');
@@ -609,19 +609,18 @@ class PortalApcaTest extends TestCase
         ];
 
         $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
-            ->assertSee('Unggah beberapa PDF QMS')->assertSee('scm-post-section')->assertDontSee('pa-bulk-pdfs')
-            ->call('openBulkPdfs')->assertSee('pa-bulk-pdfs')->assertDontSee('scm-post-section');
-        $page->set('bulkCategory', 'pedoman_apca')->set('bulkPdfs', $files())
-            ->call('saveBulkPdfs')->assertHasErrors(['bulkCategory']);
-        $page->set('bulkCategory', 'instruksi_kerja_apca')->set('bulkPdfs', [])
+            ->assertSee('scm-post-section')->assertDontSee('Unggah beberapa PDF QMS')->set('post.section', 'qms');
+        $page->set('post.sub_section', 'pedoman_apca')->set('bulkPdfs', $files())
+            ->call('savePost')->assertHasErrors(['bulkPdfs']);
+        $page->set('post.sub_section', 'instruksi_kerja_apca')->assertSee('10 PDF sekaligus')
             ->set('bulkPdfs', [$files()[0], UploadedFile::fake()->image('bukan-pdf.png')])
-            ->call('saveBulkPdfs')->assertHasErrors(['bulkPdfs.1']);
+            ->call('savePost')->assertHasErrors(['bulkPdfs.1']);
         $this->assertDatabaseCount('portal_apca_posts', 0);
         Storage::disk('local')->assertDirectoryEmpty('portal-apca-attachments');
 
-        $page->set('bulkPdfs', [])->set('bulkPdfs', $files())->call('saveBulkPdfs')->assertHasNoErrors();
-        $page->set('bulkCategory', 'prosedur_kpmog')->set('publishBulk', false)->set('bulkPdfs', $files())
-            ->call('saveBulkPdfs')->assertHasNoErrors();
+        $page->set('bulkPdfs', [])->set('bulkPdfs', $files())->call('savePost')->assertHasNoErrors();
+        $page->set('post.sub_section', 'prosedur_kpmog')->set('post.is_published', false)->set('bulkPdfs', $files())
+            ->call('savePost')->assertHasNoErrors();
 
         $published = PortalApcaPost::where('sub_section', 'instruksi_kerja_apca')->published()->orderBy('title')->get();
         $this->assertSame(['IKR-001', 'IKR-002'], $published->pluck('title')->all());
@@ -631,6 +630,10 @@ class PortalApcaTest extends TestCase
         }
         $this->assertDatabaseCount('portal_apca_posts', 4);
         $this->assertSame(0, PortalApcaPost::where('sub_section', 'prosedur_kpmog')->published()->count());
+
+        $page->set('post.sub_section', 'instruksi_kerja_apca')->set('post.title', 'Judul dokumen tunggal')
+            ->set('bulkPdfs', [$files()[0]])->call('savePost')->assertHasNoErrors();
+        $this->assertDatabaseHas('portal_apca_posts', ['title' => 'Judul dokumen tunggal', 'sub_section' => 'instruksi_kerja_apca']);
     }
 
     public function test_structured_schedule_and_qms_document_groups_are_shown_in_their_sections(): void

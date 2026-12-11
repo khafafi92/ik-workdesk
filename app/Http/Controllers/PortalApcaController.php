@@ -130,7 +130,7 @@ class PortalApcaController extends Controller
             return redirect()->route('filament.admin.pages.portal-apca-manage');
         }
 
-        $query = array_filter($request->only(['edit', 'confirm', 'section', 'sub', 'q', 'status', 'mode']), 'is_scalar');
+        $query = array_filter($request->only(['edit', 'confirm', 'section', 'sub', 'q', 'status']), 'is_scalar');
         $query['page'] = LengthAwarePaginator::resolveCurrentPage();
 
         return $this->rust->forward($request, '/ui/manage', $query);

@@ -24,6 +24,37 @@ if (editor) {
     const videoLinkField = document.querySelector('#pa-post-video-field');
     const attachment = document.querySelector('#pa-editor-attachment');
     const videoUploadHelp = document.querySelector('#pa-editor-video-upload-help');
+    const attachmentHelp = document.querySelector('#pa-editor-attachment-help');
+    const pdfHelp = document.querySelector('#pa-editor-pdf-help');
+    const title = document.querySelector('#pa-post-title');
+    const titleRequired = document.querySelector('#pa-post-title-required');
+    const singleFields = editor.querySelectorAll('[data-pa-batch-hide]');
+    const pdfCategories = attachment.dataset.pdfCategories.split(',').filter(Boolean);
+    let qmsSection = false;
+
+    function refreshAttachment() {
+        const files = Array.from(attachment.files);
+        const batch = attachment.multiple && files.length > 1;
+        const megabyte = 1024 * 1024;
+        let message = '';
+        if (files.length > 1 && !batch) message = 'Pilih satu lampiran untuk kategori ini.';
+        else if (batch && files.some(file => !/\.pdf$/i.test(file.name))) message = 'Pilih PDF saja saat mengunggah beberapa file.';
+        else if (batch && files.length > 10) message = 'Maksimal 10 PDF per unggahan.';
+        else if (batch && files.some(file => file.size > 10 * megabyte)) message = 'Setiap PDF maksimal 10 MB.';
+        else if (batch && files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total PDF maksimal 50 MB.';
+        attachment.setCustomValidity(message);
+        singleFields.forEach(field => {
+            field.hidden = batch;
+            field.querySelector(':is(input, textarea)').disabled = batch;
+        });
+        qms.hidden = !qmsSection || batch;
+        qms.querySelector('select').disabled = qms.hidden;
+        title.required = !(attachment.multiple && files.length > 0);
+        titleRequired.hidden = !title.required;
+        pdfHelp.hidden = !attachment.multiple;
+        attachmentHelp.hidden = batch;
+        attachment.setAttribute('aria-describedby', batch ? pdfHelp.id : attachment.multiple ? `${attachmentHelp.id} ${pdfHelp.id}` : attachmentHelp.id);
+    }
 
     filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
         const scheduling = section === 'hse' && category === schedule.dataset.schedule;
@@ -31,14 +62,20 @@ if (editor) {
         const linkedVideo = section === 'pojok_serba_serbi' && ['gallery_other_event', 'gallery_project'].includes(category);
         schedule.hidden = !scheduling;
         schedule.disabled = !scheduling;
-        qms.hidden = section !== 'qms';
-        qms.querySelector('select').disabled = qms.hidden;
+        qmsSection = section === 'qms';
         videoLinkField.hidden = !linkedVideo;
         videoLinkField.querySelector('input').disabled = !linkedVideo;
         attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
+        attachment.multiple = qmsSection && pdfCategories.includes(category);
+        attachment.name = attachment.multiple ? 'pdfs[]' : 'attachment';
         videoUploadHelp.hidden = linkedVideo;
         content.required = !(scheduling || gallery || section === 'qms' || linkedVideo);
         contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
+        refreshAttachment();
+    });
+    attachment.addEventListener('change', () => {
+        refreshAttachment();
+        attachment.reportValidity();
     });
 
     const photos = document.querySelector('#pa-editor-photos');
@@ -88,28 +125,9 @@ if (editor) {
         document.querySelector('#pa-editor-progress').hidden = false;
         editor.querySelector('button[type="submit"]:not([form])').disabled = true;
     });
-}
-
-const pdfForm = document.querySelector('#pa-bulk-pdf-form');
-if (pdfForm) {
-    const input = pdfForm.querySelector('input[type="file"]');
-    const megabyte = 1024 * 1024;
-    input.addEventListener('change', () => {
-        const files = Array.from(input.files);
-        let message = '';
-        if (files.length > 10) message = 'Maksimal 10 PDF per unggahan.';
-        else if (files.some(file => file.size > 10 * megabyte)) message = 'Setiap PDF maksimal 10 MB.';
-        else if (files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total PDF maksimal 50 MB.';
-        input.setCustomValidity(message);
-        if (message) input.reportValidity();
-    });
-    pdfForm.addEventListener('submit', () => {
-        pdfForm.querySelector('[role="status"]').hidden = false;
-        pdfForm.querySelector('button[type="submit"]').disabled = true;
-    });
     window.addEventListener('pageshow', () => {
-        pdfForm.querySelector('[role="status"]').hidden = true;
-        pdfForm.querySelector('button[type="submit"]').disabled = false;
+        document.querySelector('#pa-editor-progress').hidden = true;
+        editor.querySelector('button[type="submit"]:not([form])').disabled = false;
     });
 }
 

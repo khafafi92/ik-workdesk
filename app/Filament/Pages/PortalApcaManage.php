@@ -62,14 +62,7 @@ class PortalApcaManage extends Page
 
     public array $photos = [];
 
-    #[Locked]
-    public bool $bulkMode = false;
-
-    public string $bulkCategory = '';
-
     public array $bulkPdfs = [];
-
-    public bool $publishBulk = true;
 
     public string $sectionFilter = '';
 
@@ -116,28 +109,22 @@ class PortalApcaManage extends Page
     public function updatedPostSection(): void
     {
         $this->post['sub_section'] = '';
+        $this->reset('bulkPdfs');
+    }
+
+    public function updatedPostSubSection(): void
+    {
+        $this->reset('attachment', 'bulkPdfs');
     }
 
     public function newPost(): void
     {
         $this->authorizeLegacyEditor();
-        $this->bulkMode = false;
         $this->postId = 0;
         $this->existingAttachmentName = null;
-        $this->reset('post', 'attachment', 'photos');
+        $this->reset('post', 'attachment', 'photos', 'bulkPdfs');
         $this->post['section'] = $this->sectionFilter !== '' ? $this->sectionFilter : 'news';
         $this->post['sub_section'] = $this->subSectionFilter;
-        $this->resetValidation();
-        $this->dispatch('portal-editor-opened');
-    }
-
-    public function openBulkPdfs(): void
-    {
-        $this->authorizeLegacyEditor();
-        abort_if($this->postId, 422);
-        $this->bulkMode = true;
-        $this->bulkCategory = isset(PortalApcaPost::QMS_PDF_CATEGORIES[$this->subSectionFilter]) ? $this->subSectionFilter : '';
-        $this->reset('bulkPdfs');
         $this->resetValidation();
         $this->dispatch('portal-editor-opened');
     }
@@ -146,7 +133,6 @@ class PortalApcaManage extends Page
     {
         $this->authorizeLegacyEditor();
         $record = PortalApcaPost::findOrFail($id);
-        $this->bulkMode = false;
         $this->postId = $record->id;
         $this->existingAttachmentName = $record->attachment_name;
         $this->post = $record->only([
@@ -159,7 +145,7 @@ class PortalApcaManage extends Page
             'event_end_time' => substr((string) $record->event_end_time, 0, 5),
         ];
         $this->post['sub_section'] = (string) ($this->post['sub_section'] ?? '');
-        $this->reset('attachment', 'photos');
+        $this->reset('attachment', 'photos', 'bulkPdfs');
         $this->resetValidation();
         $this->dispatch('portal-editor-opened');
     }
@@ -231,6 +217,21 @@ class PortalApcaManage extends Page
         $input['sub_section'] = trim((string) ($input['sub_section'] ?? '')) ?: null;
 
         $section = $input['section'] ?? '';
+        if ($this->bulkPdfs !== []) {
+            if ($this->postId || $section !== 'qms' || ! isset(PortalApcaPost::QMS_PDF_CATEGORIES[$input['sub_section']])) {
+                throw ValidationException::withMessages(['bulkPdfs' => 'Unggah beberapa file saat menambah Instruksi Kerja atau Prosedur di QMS.']);
+            }
+            if (count($this->bulkPdfs) > 1) {
+                $this->saveBulkPdfs($input['sub_section']);
+
+                return;
+            }
+            $this->validate(['bulkPdfs.0' => ['required', 'file']]);
+            $this->attachment = $this->bulkPdfs[0];
+            if ($input['title'] === '') {
+                $input['title'] = $this->attachmentTitle($this->attachment->getClientOriginalName());
+            }
+        }
         $allowedSubSections = array_keys(PortalApcaPost::SUB_SECTIONS[$section] ?? []);
         $isSchedule = $section === 'hse' && $input['sub_section'] === PortalApcaPost::HSE_SCHEDULE;
         $isGallery = $section === 'hse' && isset(PortalApcaPost::GALLERY_CATEGORIES[$input['sub_section']]);
@@ -334,25 +335,24 @@ class PortalApcaManage extends Page
         Notification::make()->title('Konten Portal Apca Group tersimpan.')->success()->send();
     }
 
-    public function saveBulkPdfs(): void
+    private function saveBulkPdfs(string $category): void
     {
-        $this->authorizeLegacyEditor();
-        abort_unless($this->bulkMode && ! $this->postId, 422);
         $this->validate([
-            'bulkCategory' => ['required', Rule::in(array_keys(PortalApcaPost::QMS_PDF_CATEGORIES))],
             'bulkPdfs' => ['required', 'array', 'max:10'],
             'bulkPdfs.*' => ['required', 'file', 'extensions:pdf', 'mimes:pdf', 'max:10240'],
-        ], [], ['bulkCategory' => 'kategori QMS', 'bulkPdfs' => 'daftar PDF', 'bulkPdfs.*' => 'file PDF']);
+            'post.is_published' => ['required', 'boolean'],
+        ], [], ['bulkPdfs' => 'daftar PDF', 'bulkPdfs.*' => 'file PDF']);
 
         if (collect($this->bulkPdfs)->sum(fn ($pdf): int => $pdf->getSize()) > 50 * 1024 * 1024) {
             throw ValidationException::withMessages(['bulkPdfs' => 'Ukuran total PDF maksimal 50 MB per unggahan.']);
         }
 
+        $published = (bool) $this->post['is_published'];
         $storedPaths = [];
         try {
-            DB::transaction(function () use (&$storedPaths): void {
+            DB::transaction(function () use ($category, $published, &$storedPaths): void {
                 foreach ($this->bulkPdfs as $pdf) {
-                    $title = Str::limit(trim(pathinfo($pdf->getClientOriginalName(), PATHINFO_FILENAME)), 251, '') ?: 'Dokumen QMS';
+                    $title = $this->attachmentTitle($pdf->getClientOriginalName());
                     $path = $pdf->store('portal-apca-attachments', 'local');
                     if (! $path) {
                         throw ValidationException::withMessages(['bulkPdfs' => 'PDF gagal disimpan. Coba unggah lagi.']);
@@ -360,8 +360,8 @@ class PortalApcaManage extends Page
                     $storedPaths[] = $path;
 
                     PortalApcaPost::create([
-                        'section' => 'qms', 'sub_section' => $this->bulkCategory, 'title' => $title, 'slug' => $this->nextSlug($title),
-                        'content' => '', 'is_published' => $this->publishBulk, 'published_at' => $this->publishBulk ? now() : null,
+                        'section' => 'qms', 'sub_section' => $category, 'title' => $title, 'slug' => $this->nextSlug($title),
+                        'content' => '', 'is_published' => $published, 'published_at' => $published ? now() : null,
                         'attachment_path' => $path, 'attachment_name' => $title.'.pdf',
                         'created_by' => auth()->id(), 'updated_by' => auth()->id(),
                     ]);
@@ -374,11 +374,16 @@ class PortalApcaManage extends Page
 
         $count = count($this->bulkPdfs);
         $this->sectionFilter = 'qms';
-        $this->subSectionFilter = $this->bulkCategory;
+        $this->subSectionFilter = $category;
         $this->search = '';
         $this->resetPage();
-        $this->reset('bulkPdfs');
+        $this->newPost();
         Notification::make()->title("{$count} dokumen PDF tersimpan.")->success()->send();
+    }
+
+    private function attachmentTitle(string $filename): string
+    {
+        return Str::limit(trim(pathinfo($filename, PATHINFO_FILENAME)), 251, '') ?: 'Dokumen QMS';
     }
 
     private function nextSlug(string $title): string

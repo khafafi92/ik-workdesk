@@ -5,46 +5,27 @@
     $isGallery = $section === 'hse' && isset(\App\Models\PortalApcaPost::GALLERY_CATEGORIES[$category]);
     $isQms = $section === 'qms';
     $supportsVideoLink = \App\Models\PortalApcaPost::supportsVideoLink($section, $category);
+    $supportsBulkPdfs = $isQms && !$postId && isset(\App\Models\PortalApcaPost::QMS_PDF_CATEGORIES[$category]);
+    $multiplePdfs = $supportsBulkPdfs && count($bulkPdfs) > 1;
     $textRequired = ! ($isSchedule || $isGallery || $isQms || $supportsVideoLink);
 @endphp
 
 <section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
     x-on:portal-editor-opened.window="$nextTick(() => $refs.heading.focus())">
-    @unless($postId)
-        <div class="scm-actions" role="group" aria-label="Cara menambah konten">
-            <x-filament::button type="button" wire:click="newPost" :color="$bulkMode ? 'gray' : 'primary'" aria-pressed="{{ $bulkMode ? 'false' : 'true' }}">Tambah Konten</x-filament::button>
-            <x-filament::button type="button" wire:click="openBulkPdfs" :color="$bulkMode ? 'primary' : 'gray'" aria-pressed="{{ $bulkMode ? 'true' : 'false' }}">Unggah beberapa PDF QMS</x-filament::button>
-        </div>
-    @endunless
-    <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : ($bulkMode ? 'Unggah beberapa PDF QMS' : 'Tambah Konten') }}</h2>
-
-    @if($bulkMode)
-        <form wire:submit="saveBulkPdfs" class="pa-editor-form">
-            <x-scm.select model="bulkCategory" label="Kategori QMS" :options="\App\Models\PortalApcaPost::QMS_PDF_CATEGORIES" required />
-            <div class="scm-field">
-                <label for="pa-bulk-pdfs">File PDF</label>
-                <input id="pa-bulk-pdfs" type="file" wire:model="bulkPdfs" accept=".pdf,application/pdf" aria-describedby="pa-bulk-pdfs-help" multiple>
-                <p id="pa-bulk-pdfs-help" class="scm-help">Maksimal 10 PDF, 10 MB per file dan 50 MB total. Nama file menjadi judul dokumen.</p>
-                <p wire:loading wire:target="bulkPdfs" role="status">Mengunggah PDF…</p>
-            </div>
-            <x-scm.check model="publishBulk" label="Publikasikan dokumen di Portal APCA" />
-            <div class="scm-actions">
-                <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveBulkPdfs,bulkPdfs">Simpan PDF</x-filament::button>
-            </div>
-        </form>
-    @else
+    <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : 'Tambah Konten' }}</h2>
     <form wire:submit="savePost" class="pa-editor-form">
         <fieldset class="pa-editor-group" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
             <legend>Detail konten</legend>
             <div class="scm-grid pa-editor-fields">
                 <x-scm.select model="post.section" label="Kanal" :options="$sections" :live="true" required />
                 @if($subSections)
-                    <x-scm.select wire:key="pa-category-{{ $section }}" model="post.sub_section" label="Kategori" :options="$subSections" placeholder="Umum" :live="in_array($section, ['hse', 'pojok_serba_serbi'], true)" />
+                    <x-scm.select wire:key="pa-category-{{ $section }}" model="post.sub_section" label="Kategori" :options="$subSections" placeholder="Umum" :live="in_array($section, ['hse', 'pojok_serba_serbi', 'qms'], true)" />
                 @endif
+                @unless($multiplePdfs)
                 @if($isQms)
                     <x-scm.select model="post.qms_group" label="Kelompok dokumen" :options="\App\Models\PortalApcaPost::QMS_GROUPS" placeholder="Umum" />
                 @endif
-                <x-scm.field model="post.title" label="Judul" maxlength="255" required />
+                <x-scm.field model="post.title" label="Judul" maxlength="255" :required="!$supportsBulkPdfs || $bulkPdfs === []" />
                 <x-scm.field model="post.summary" label="Ringkasan" maxlength="1000" multiline help="Opsional. Ringkasan muncul di daftar konten dan di bawah judul." />
                 <div class="scm-field">
                     <label for="scm-post-content">{{ $isGallery ? 'Keterangan kegiatan' : ($isQms ? 'Keterangan dokumen' : 'Isi konten') }}{{ $textRequired ? ' *' : '' }}</label>
@@ -54,6 +35,7 @@
                     <x-scm.field model="post.video_url" label="Tautan video" type="url" maxlength="2048" help="Tempel tautan video dari layanan tempat video disimpan." />
                     @error('video_url')<p class="pa-media-error" role="alert">{{ $message }}</p>@enderror
                 @endif
+                @endunless
             </div>
         </fieldset>
 
@@ -73,6 +55,7 @@
         <fieldset class="pa-editor-group" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
             <legend>Foto dan lampiran</legend>
             <div class="pa-editor-media">
+                @unless($multiplePdfs)
                 <div class="scm-field">
                     <label for="pa-editor-photos">{{ $isGallery ? 'Foto kegiatan' : 'Foto' }}</label>
                     <input id="pa-editor-photos" type="file" wire:model="photos" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-photos-help">
@@ -105,11 +88,18 @@
                         </ul>
                     @endif
                 </div>
+                @endunless
                 <div class="scm-field">
                     <label for="scm-post-attachment">{{ $isGallery ? 'Lampiran atau video' : 'Lampiran' }}</label>
-                    <input id="scm-post-attachment" type="file" wire:model="attachment" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
+                    <input id="scm-post-attachment" wire:key="pa-attachment-{{ $supportsBulkPdfs ? 'multiple' : 'single' }}" type="file" wire:model="{{ $supportsBulkPdfs ? 'bulkPdfs' : 'attachment' }}" @if($supportsBulkPdfs) multiple @endif accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
+                    @if($supportsBulkPdfs)
+                        <p class="scm-help" id="pa-attachment-help">Pilih satu lampiran atau hingga 10 PDF sekaligus, 10 MB per PDF dan 50 MB total. Untuk beberapa file, judul mengikuti nama masing-masing PDF.</p>
+                        <p wire:loading wire:target="bulkPdfs" role="status">Mengunggah lampiran…</p>
+                        @if($bulkPdfs)<p class="scm-help">{{ count($bulkPdfs) }} file dipilih.</p>@endif
+                    @else
                     <p class="scm-help" id="pa-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint{{ $supportsVideoLink ? ', dan foto' : ', foto, dan video' }}. PDF dapat dibuka langsung dari portal.</p>
                     <p wire:loading wire:target="attachment" role="status">Mengunggah lampiran…</p>
+                    @endif
                     @if($attachment instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile)
                         <p class="scm-help">Siap disimpan · {{ $attachment->getClientOriginalName() }}</p>
                     @endif
@@ -128,16 +118,15 @@
 
         <div class="pa-editor-publish">
             <x-scm.check model="post.is_published" label="Publikasikan di Portal APCA" />
-            <x-scm.check model="post.is_pinned" label="Sematkan di atas" />
+            @unless($multiplePdfs)<x-scm.check model="post.is_pinned" label="Sematkan di atas" />@endunless
         </div>
 
         <div class="scm-actions">
-            <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="savePost,photos,attachment,newPost,editPost">Simpan Konten</x-filament::button>
+            <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="savePost,photos,attachment,bulkPdfs,newPost,editPost">Simpan Konten</x-filament::button>
             @if($postId)
                 <button type="button" wire:click="newPost">Batal ubah</button>
             @endif
             <span wire:loading wire:target="savePost" role="status">Menyimpan konten…</span>
         </div>
     </form>
-    @endif
 </section>
