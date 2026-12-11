@@ -53,3 +53,22 @@ search.addEventListener('submit', () => {
 window.addEventListener('pageshow', () => {
     searchStatus.textContent = '';
 });
+
+document.querySelectorAll('[data-pa-youtube]').forEach(poster => {
+    const id = poster.dataset.paYoutube;
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+
+    poster.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+
+        event.preventDefault();
+        const player = document.createElement('iframe');
+        player.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1`;
+        player.title = poster.getAttribute('aria-label');
+        player.referrerPolicy = 'strict-origin-when-cross-origin';
+        player.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        player.allowFullscreen = true;
+        poster.replaceWith(player);
+        player.focus();
+    });
+});

@@ -466,6 +466,27 @@ class PortalApcaTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles('portal-apca-attachments'));
     }
 
+    public function test_youtube_links_show_thumbnails_and_play_controls_for_old_and_new_posts(): void
+    {
+        foreach (['gallery_other_event' => 'https://www.youtube.com/watch?v=hiQLx99jIB4', 'gallery_project' => 'https://youtu.be/hiQLx99jIB4'] as $category => $url) {
+            $legacy = $category === 'gallery_other_event';
+            $post = PortalApcaPost::create(['section' => 'pojok_serba_serbi', 'sub_section' => $category,
+                'title' => 'Video '.$category, 'slug' => $category, 'content' => $legacy ? $url : 'Dokumentasi proyek',
+                'video_url' => $legacy ? null : $url, 'is_published' => true, 'published_at' => now()]);
+            $thumbnail = 'https://i.ytimg.com/vi/hiQLx99jIB4/hqdefault.jpg';
+
+            $this->get(route('portal-apca.section', ['section' => $post->section, 'sub' => $category]))
+                ->assertOk()->assertSee($thumbnail)->assertSee($post->slug.'#video');
+            $this->get(route('portal-apca.show', $post))
+                ->assertOk()->assertSee($thumbnail)->assertSee('data-pa-youtube="hiQLx99jIB4"', false)
+                ->assertSee('Putar video')->assertSee('Buka di YouTube')->assertDontSee('<iframe', false);
+            $this->assertSame($legacy ? '' : 'Dokumentasi proyek', $post->externalVideo()['content']);
+        }
+
+        $post->update(['video_url' => 'https://youtube.com.example.test/watch?v=hiQLx99jIB4']);
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Tonton video')->assertDontSee('data-pa-youtube');
+    }
+
     public function test_multiple_photos_and_a_document_can_be_saved_together_and_follow_post_access(): void
     {
         Storage::fake('local');

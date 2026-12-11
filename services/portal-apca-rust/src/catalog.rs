@@ -73,6 +73,40 @@ pub fn video_link<'a>(section: &str, sub: &str, value: &'a str) -> Option<&'a st
     .then_some(value)
 }
 
+pub fn youtube_id(value: &str) -> Option<String> {
+    let url = url::Url::parse(value).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !value.contains("://")
+        || value.contains(|character: char| character.is_whitespace() || character.is_control())
+    {
+        return None;
+    }
+    let mut path = url.path_segments()?;
+    let page = path.next()?;
+    let id = match url.host_str()? {
+        "youtu.be" | "www.youtu.be" => page.to_owned(),
+        "youtube.com"
+        | "www.youtube.com"
+        | "m.youtube.com"
+        | "youtube-nocookie.com"
+        | "www.youtube-nocookie.com" => match page {
+            "watch" => url
+                .query_pairs()
+                .find(|(key, _)| key == "v")?
+                .1
+                .into_owned(),
+            "shorts" | "live" | "embed" => path.next()?.to_owned(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    (id.len() == 11
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+    .then_some(id)
+}
+
 const TIPS: (&str, &str) = ("informasi_tips", "Informasi & Tips Menarik");
 
 #[derive(Serialize)]

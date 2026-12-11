@@ -137,11 +137,11 @@
             @else
                 <div class="pa-news-list">
                     @forelse($feedPosts as $post)
-                        @php($videoLink = $post->videoLink())
+                        @php($video = $post->externalVideo())
                         <article class="pa-news-row">
                             <a class="pa-news-thumb" href="{{ route('portal-apca.show', $post) }}" aria-label="{{ $post->title }}">
                                 <img src="{{ $post->thumbnailUrl() }}" alt="" loading="lazy" decoding="async">
-                                @if($post->isVideoAttachment())
+                                @if($video['youtube_id'] || $post->isVideoAttachment())
                                     <span class="pa-video-badge">Video</span>
                                 @endif
                             </a>
@@ -163,11 +163,11 @@
                                 <h3 class="pa-card-title">
                                     <a href="{{ route('portal-apca.show', $post) }}">{{ $post->title }}</a>
                                 </h3>
-                                @if($post->summary || $post->content !== '')<p class="pa-card-summary">
-                                    {{ $post->summary ?: \Illuminate\Support\Str::limit(strip_tags($post->content), 170) }}
+                                @if($post->summary || $video['content'] !== '')<p class="pa-card-summary">
+                                    {{ $post->summary ?: \Illuminate\Support\Str::limit(strip_tags($video['content']), 170) }}
                                 </p>@endif
-                                @if($videoLink)
-                                    <a class="pa-readmore" href="{{ $videoLink }}" aria-label="Tonton video {{ $post->title }}">Tonton video</a>
+                                @if($video['url'])
+                                    <a class="pa-readmore" href="{{ $video['youtube_id'] ? route('portal-apca.show', $post).'#video' : $video['url'] }}" aria-label="Tonton video {{ $post->title }}">Tonton video</a>
                                 @endif
                             </div>
                         </article>

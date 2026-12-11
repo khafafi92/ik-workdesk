@@ -105,12 +105,12 @@
     <div class="pa-news-list">
         {% for post in posts %}
         <article class="pa-news-row">
-            <a class="pa-news-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async">{% if post.attachment_kind == "video" %}<span class="pa-video-badge">Video</span>{% endif %}</a>
+            <a class="pa-news-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async">{% if post.youtube_id or post.attachment_kind == "video" %}<span class="pa-video-badge">Video</span>{% endif %}</a>
             <div class="pa-news-body">
                 <div class="pa-card-meta">{{ category(post) }} <span>{{ post.date }}</span> <span>{{ post.views_count }} kali dibaca</span>{% if post.attachment_kind %}<span>{% if post.attachment_kind == "video" %}Video tersedia{% else %}Lampiran tersedia{% endif %}</span>{% endif %}</div>
                 {% if lead %}<h3 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>{% else %}<h2 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>{% endif %}
                 {% if post.summary or post.excerpt %}<p class="pa-card-summary">{{ post.summary or post.excerpt }}</p>{% endif %}
-                {% if post.video_link %}<a class="pa-readmore" href="{{ post.video_link }}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
+                {% if post.video_link %}<a class="pa-readmore" href="{% if post.youtube_id %}{{ post.url }}#video{% else %}{{ post.video_link }}{% endif %}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
             </div>
         </article>
         {% endfor %}

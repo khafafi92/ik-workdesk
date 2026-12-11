@@ -191,15 +191,60 @@ class PortalApcaPost extends Model
         return $section === 'pojok_serba_serbi' && in_array($subSection, ['gallery_other_event', 'gallery_project'], true);
     }
 
-    public function videoLink(): ?string
+    public function externalVideo(): array
     {
-        return self::supportsVideoLink($this->section, $this->sub_section) && Str::isUrl($this->video_url, ['http', 'https'])
+        $content = (string) $this->content;
+        $video = ['url' => null, 'youtube_id' => null, 'thumbnail' => null, 'content' => $content];
+        if (! self::supportsVideoLink($this->section, $this->sub_section)) {
+            return $video;
+        }
+
+        $url = Str::isUrl($this->video_url, ['http', 'https'])
             ? $this->video_url
             : null;
+        $id = self::youtubeId($url ?? trim($content));
+        if ($id === null) {
+            return [...$video, 'url' => $url];
+        }
+
+        $watchUrl = 'https://www.youtube.com/watch?v='.$id;
+
+        return ['url' => $watchUrl, 'youtube_id' => $id, 'thumbnail' => "https://i.ytimg.com/vi/{$id}/hqdefault.jpg",
+            'content' => self::youtubeId(trim($content)) === $id ? '' : $content];
+    }
+
+    private static function youtubeId(string $candidate): ?string
+    {
+        if (! Str::isUrl($candidate, ['http', 'https'])) {
+            return null;
+        }
+
+        $parts = parse_url($candidate);
+        $host = strtolower($parts['host'] ?? '');
+        $segments = explode('/', ltrim($parts['path'] ?? '', '/'));
+        $page = $segments[0];
+        $id = null;
+
+        if (in_array($host, ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com'], true)) {
+            if ($page === 'watch') {
+                parse_str($parts['query'] ?? '', $query);
+                $id = $query['v'] ?? null;
+            } elseif (in_array($page, ['shorts', 'live', 'embed'], true)) {
+                $id = $segments[1] ?? null;
+            }
+        } elseif ($host === 'youtu.be' || $host === 'www.youtu.be') {
+            $id = $page;
+        }
+
+        return is_string($id) && preg_match('/\A[A-Za-z0-9_-]{11}\z/', $id) ? $id : null;
     }
 
     public function thumbnailUrl(): string
     {
+        if ($thumbnail = $this->externalVideo()['thumbnail']) {
+            return $thumbnail;
+        }
+
         if ($photo = ($this->photos ?? [])[0] ?? null) {
             return $this->photoUrl($photo);
         }

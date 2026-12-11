@@ -3,6 +3,7 @@
 @section('title', $post->title)
 
 @section('content')
+    @php($video = $post->externalVideo())
     <article class="pa-article">
         <div class="pa-card-meta">
             <a class="pa-badge" href="{{ route('portal-apca.section', $post->section) }}">{{ $post->sectionLabel() }}</a>
@@ -33,6 +34,15 @@
 
         @include('portal-apca.event-details', ['event' => $post])
 
+        @if($video['youtube_id'])
+            <div class="pa-video-player" id="video">
+                <a class="pa-video-poster" href="{{ $video['url'] }}" data-pa-youtube="{{ $video['youtube_id'] }}" aria-label="Putar video {{ $post->title }}">
+                    <img src="{{ $video['thumbnail'] }}" alt="" decoding="async">
+                    <span>Putar video</span>
+                </a>
+            </div>
+        @endif
+
         @if($post->photos)
             <ul class="pa-article-photos" aria-label="Foto {{ $post->title }}">
                 @foreach($post->photos as $photo)
@@ -55,8 +65,8 @@
             </figure>
         @endif
 
-        @if($post->content !== '')
-            <div class="pa-article-body">{{ $post->content }}</div>
+        @if($video['content'] !== '')
+            <div class="pa-article-body">{{ $video['content'] }}</div>
         @endif
 
         @if($post->isPdfAttachment())
@@ -66,8 +76,8 @@
         @endif
 
         <div class="pa-article-actions">
-            @if($videoLink = $post->videoLink())
-                <a class="pa-btn" href="{{ $videoLink }}">Tonton video</a>
+            @if($video['url'])
+                <a class="pa-btn" href="{{ $video['url'] }}">{{ $video['youtube_id'] ? 'Buka di YouTube' : 'Tonton video' }}</a>
             @endif
             @if($post->attachment_path)
                 <a class="pa-btn" href="{{ route('portal-apca.attachment', $post) }}">

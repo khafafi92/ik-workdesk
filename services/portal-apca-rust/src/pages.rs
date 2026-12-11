@@ -397,6 +397,24 @@ pub fn post_view(mut post: Value) -> Value {
     let section = text(&post, "section");
     let sub = text(&post, "sub_section");
     let post_url = format!("{HOME}/artikel/{}", encoded(text(&post, "slug")));
+    let mut video_link =
+        catalog::video_link(section, sub, text(&post, "video_url")).map(str::to_owned);
+    let content = text(&post, "content");
+    let youtube_id = catalog::supports_video_link(section, sub)
+        .then(|| catalog::youtube_id(video_link.as_deref().unwrap_or_else(|| content.trim())))
+        .flatten();
+    let video_thumbnail = youtube_id
+        .as_ref()
+        .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+    if let Some(id) = &youtube_id {
+        video_link = Some(format!("https://www.youtube.com/watch?v={id}"));
+    }
+    let display_content =
+        if youtube_id.is_some() && catalog::youtube_id(content.trim()) == youtube_id {
+            ""
+        } else {
+            content
+        };
     let attachment = !text(&post, "attachment_path").is_empty();
     let attachment_name = text(&post, "attachment_name");
     let kind = if attachment {
@@ -433,7 +451,9 @@ pub fn post_view(mut post: Value) -> Value {
         "id": photo["id"], "name": photo["name"], "url": format!("{post_url}/foto/{}", encoded(text(photo, "id"))),
         "album_url": post_url, "kind": "image",
     })).collect();
-    let thumbnail = if let Some(photo) = photo_items.first() {
+    let thumbnail = if let Some(thumbnail) = &video_thumbnail {
+        thumbnail.clone()
+    } else if let Some(photo) = photo_items.first() {
         text(photo, "url").to_owned()
     } else if kind == "image" {
         inline_url.clone()
@@ -467,15 +487,18 @@ pub fn post_view(mut post: Value) -> Value {
         .flatten();
     let section_href = section_url(section);
     let category_href = category_url(section, sub);
-    let video_link = json!(catalog::video_link(section, sub, text(&post, "video_url")));
-    let summary = excerpt(text(&post, "content"));
+    let summary = excerpt(display_content);
+    let article_content = json!(display_content);
     let lead_excerpt = shorten(&summary, 220);
     let excerpt = shorten(&summary, 170);
     post["url"] = json!(post_url);
     post["section_url"] = json!(section_href);
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);
-    post["video_link"] = video_link;
+    post["video_link"] = json!(video_link);
+    post["youtube_id"] = json!(youtube_id);
+    post["video_thumbnail"] = json!(video_thumbnail);
+    post["article_content"] = article_content;
     post["sub_label"] = json!(sub_label);
     post["date"] = json!(date);
     post["date_time"] = json!(date_time);
@@ -489,6 +512,46 @@ pub fn post_view(mut post: Value) -> Value {
     post["excerpt"] = json!(excerpt);
     post["lead_excerpt"] = json!(lead_excerpt);
     post
+}
+
+#[cfg(test)]
+mod video_tests {
+    use super::*;
+
+    #[test]
+    fn youtube_links_render_video_thumbnails_and_play_controls() {
+        let env = templates().unwrap();
+        for url in [
+            "https://www.youtube.com/watch?v=hiQLx99jIB4",
+            "https://youtu.be/hiQLx99jIB4?si=example",
+            "https://www.youtube.com/shorts/hiQLx99jIB4",
+        ] {
+            let post = post_view(
+                json!({ "section": "pojok_serba_serbi", "sub_section": "gallery_other_event", "title": "Bola", "content": url }),
+            );
+            assert_eq!(post["youtube_id"], "hiQLx99jIB4");
+            assert_eq!(
+                post["thumbnail"],
+                "https://i.ytimg.com/vi/hiQLx99jIB4/hqdefault.jpg"
+            );
+            assert_eq!(post["article_content"], "");
+            let html = env
+                .get_template("article.html")
+                .unwrap()
+                .render(json!({ "post": post, "viewer": {}, "sidebar": {} }))
+                .unwrap();
+            assert!(html.contains("data-pa-youtube=\"hiQLx99jIB4\""));
+            assert!(html.contains("Buka di YouTube"));
+        }
+        assert!(
+            catalog::youtube_id("https://youtube.com.example.test/watch?v=hiQLx99jIB4").is_none()
+        );
+        assert!(catalog::youtube_id("https://youtu.be/hiQLx99jIB4-ab").is_none());
+        let post =
+            post_view(json!({ "section": "news", "content": "https://youtu.be/hiQLx99jIB4" }));
+        assert!(post["youtube_id"].is_null());
+        assert_eq!(post["article_content"], "https://youtu.be/hiQLx99jIB4");
+    }
 }
 
 fn excerpt(content: &str) -> String {
