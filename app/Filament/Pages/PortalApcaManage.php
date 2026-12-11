@@ -62,6 +62,9 @@ class PortalApcaManage extends Page
 
     public array $photos = [];
 
+    #[Locked]
+    public bool $bulkMode = false;
+
     public string $bulkCategory = '';
 
     public array $bulkPdfs = [];
@@ -118,6 +121,7 @@ class PortalApcaManage extends Page
     public function newPost(): void
     {
         $this->authorizeLegacyEditor();
+        $this->bulkMode = false;
         $this->postId = 0;
         $this->existingAttachmentName = null;
         $this->reset('post', 'attachment', 'photos');
@@ -127,10 +131,22 @@ class PortalApcaManage extends Page
         $this->dispatch('portal-editor-opened');
     }
 
+    public function openBulkPdfs(): void
+    {
+        $this->authorizeLegacyEditor();
+        abort_if($this->postId, 422);
+        $this->bulkMode = true;
+        $this->bulkCategory = isset(PortalApcaPost::QMS_PDF_CATEGORIES[$this->subSectionFilter]) ? $this->subSectionFilter : '';
+        $this->reset('bulkPdfs');
+        $this->resetValidation();
+        $this->dispatch('portal-editor-opened');
+    }
+
     public function editPost(int $id): void
     {
         $this->authorizeLegacyEditor();
         $record = PortalApcaPost::findOrFail($id);
+        $this->bulkMode = false;
         $this->postId = $record->id;
         $this->existingAttachmentName = $record->attachment_name;
         $this->post = $record->only([
@@ -321,6 +337,7 @@ class PortalApcaManage extends Page
     public function saveBulkPdfs(): void
     {
         $this->authorizeLegacyEditor();
+        abort_unless($this->bulkMode && ! $this->postId, 422);
         $this->validate([
             'bulkCategory' => ['required', Rule::in(array_keys(PortalApcaPost::QMS_PDF_CATEGORIES))],
             'bulkPdfs' => ['required', 'array', 'max:10'],

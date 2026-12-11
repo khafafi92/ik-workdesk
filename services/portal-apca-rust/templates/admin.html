@@ -7,9 +7,16 @@
 {% if status %}<p class="pa-editor-notice" role="status">{{ status }}</p>{% endif %}
 {% if error %}<p class="pa-editor-notice pa-editor-error" role="alert">{{ error }}</p>{% endif %}
 
-{% if not edit %}
-<details class="pa-editor pa-editor-details"{% if bulk_open or bulk_category %} open{% endif %}>
-    <summary>Unggah beberapa PDF QMS</summary>
+<section class="pa-editor" id="editor" aria-labelledby="pa-editor-title">
+    {% if not edit %}
+    <nav class="pa-editor-actions pa-editor-modes" aria-label="Cara menambah konten">
+        <a class="pa-btn{% if bulk_mode %} pa-btn--secondary{% endif %}" href="{{ new_url }}#editor"{% if not bulk_mode %} aria-current="page"{% endif %}>Tambah Konten</a>
+        <a class="pa-btn{% if not bulk_mode %} pa-btn--secondary{% endif %}" href="{{ bulk_url }}#editor"{% if bulk_mode %} aria-current="page"{% endif %}>Unggah beberapa PDF QMS</a>
+    </nav>
+    {% endif %}
+    <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% elif bulk_mode %}Unggah beberapa PDF QMS{% else %}Tambah Konten{% endif %}</h2>
+
+    {% if bulk_mode %}
     <form id="pa-bulk-pdf-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
         <input type="hidden" name="_token" value="{{ viewer.csrf }}">
         <input type="hidden" name="action" value="bulk_pdfs">
@@ -31,11 +38,7 @@
             <span role="status" hidden>Mengunggah PDF…</span>
         </div>
     </form>
-</details>
-{% endif %}
-
-<section class="pa-editor" id="editor" aria-labelledby="pa-editor-title">
-    <h2 id="pa-editor-title">{% if edit %}Ubah Konten{% else %}Tambah Konten{% endif %}</h2>
+    {% else %}
     <form id="pa-post-editor-form" action="{{ manage_url }}" method="post" enctype="multipart/form-data" class="pa-editor-form">
         <input type="hidden" name="_token" value="{{ viewer.csrf }}">
         <input type="hidden" name="action" value="save">
@@ -149,6 +152,7 @@
         <input type="hidden" name="action" value="remove_attachment">
         <input type="hidden" name="id" value="{{ edit }}">
     </form>
+    {% endif %}
     {% endif %}
 </section>
 

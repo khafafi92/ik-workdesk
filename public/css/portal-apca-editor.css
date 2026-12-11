@@ -27,13 +27,8 @@
     margin-top: 1.5rem;
 }
 
-.pa-editor-details > summary {
-    cursor: pointer;
-    font-weight: 700;
-}
-
-.pa-editor-details > form {
-    margin-top: 1rem;
+.pa-editor-modes {
+    margin-bottom: 1rem;
 }
 
 .pa-editor h2 {

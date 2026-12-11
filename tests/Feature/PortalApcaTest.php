@@ -47,14 +47,14 @@ class PortalApcaTest extends TestCase
             ->get(route('portal-apca.manage', ['can_manage' => true]))->assertForbidden();
         $manager = User::factory()->create(['is_admin' => true]);
         $this->actingAs($manager)
-            ->get(route('portal-apca.manage'))->assertOk()->assertSee('Kelola Konten dari Rust');
+            ->get(route('portal-apca.manage', ['mode' => 'bulk']))->assertOk()->assertSee('Kelola Konten dari Rust');
 
         Http::assertSentCount(2);
         Http::assertSent(function (ClientRequest $request) use ($manager): bool {
             $encoded = $request->header('X-Portal-Context')[0] ?? '';
             $viewer = json_decode(base64_decode($encoded), true);
 
-            return str_contains($request->url(), '/ui/manage') && $viewer['can_manage'] === true
+            return str_contains($request->url(), '/ui/manage?mode=bulk') && $viewer['can_manage'] === true
                 && $viewer['id'] === $manager->id && $request->hasHeader('Authorization');
         });
     }
@@ -608,7 +608,9 @@ class PortalApcaTest extends TestCase
             UploadedFile::fake()->create('IKR-002.pdf', 2, 'application/pdf'),
         ];
 
-        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)->assertSee('Unggah beberapa PDF QMS');
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->assertSee('Unggah beberapa PDF QMS')->assertSee('scm-post-section')->assertDontSee('pa-bulk-pdfs')
+            ->call('openBulkPdfs')->assertSee('pa-bulk-pdfs')->assertDontSee('scm-post-section');
         $page->set('bulkCategory', 'pedoman_apca')->set('bulkPdfs', $files())
             ->call('saveBulkPdfs')->assertHasErrors(['bulkCategory']);
         $page->set('bulkCategory', 'instruksi_kerja_apca')->set('bulkPdfs', [])

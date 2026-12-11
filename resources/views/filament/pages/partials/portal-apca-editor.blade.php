@@ -8,9 +8,17 @@
     $textRequired = ! ($isSchedule || $isGallery || $isQms || $supportsVideoLink);
 @endphp
 
-@unless($postId)
-    <details class="scm-panel pa-editor" @if($errors->hasAny(['bulkCategory', 'bulkPdfs', 'bulkPdfs.*'])) open @endif>
-        <summary>Unggah beberapa PDF QMS</summary>
+<section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
+    x-on:portal-editor-opened.window="$nextTick(() => $refs.heading.focus())">
+    @unless($postId)
+        <div class="scm-actions" role="group" aria-label="Cara menambah konten">
+            <x-filament::button type="button" wire:click="newPost" :color="$bulkMode ? 'gray' : 'primary'" aria-pressed="{{ $bulkMode ? 'false' : 'true' }}">Tambah Konten</x-filament::button>
+            <x-filament::button type="button" wire:click="openBulkPdfs" :color="$bulkMode ? 'primary' : 'gray'" aria-pressed="{{ $bulkMode ? 'true' : 'false' }}">Unggah beberapa PDF QMS</x-filament::button>
+        </div>
+    @endunless
+    <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : ($bulkMode ? 'Unggah beberapa PDF QMS' : 'Tambah Konten') }}</h2>
+
+    @if($bulkMode)
         <form wire:submit="saveBulkPdfs" class="pa-editor-form">
             <x-scm.select model="bulkCategory" label="Kategori QMS" :options="\App\Models\PortalApcaPost::QMS_PDF_CATEGORIES" required />
             <div class="scm-field">
@@ -24,13 +32,7 @@
                 <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveBulkPdfs,bulkPdfs">Simpan PDF</x-filament::button>
             </div>
         </form>
-    </details>
-@endunless
-
-<section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
-    x-on:portal-editor-opened.window="$nextTick(() => $refs.heading.focus())">
-    <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : 'Tambah Konten' }}</h2>
-
+    @else
     <form wire:submit="savePost" class="pa-editor-form">
         <fieldset class="pa-editor-group" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
             <legend>Detail konten</legend>
@@ -137,4 +139,5 @@
             <span wire:loading wire:target="savePost" role="status">Menyimpan konten…</span>
         </div>
     </form>
+    @endif
 </section>

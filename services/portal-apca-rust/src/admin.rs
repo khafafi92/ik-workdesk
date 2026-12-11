@@ -44,6 +44,7 @@ pub struct AdminQuery {
     q: Option<String>,
     page: Option<i64>,
     status: Option<String>,
+    mode: Option<String>,
 }
 
 struct Upload {
@@ -164,6 +165,7 @@ pub async fn submit(
                 pages::MANAGE,
                 &[
                     ("status", "pdfs_saved"),
+                    ("mode", "bulk"),
                     ("section", "qms"),
                     ("sub", form.value("sub_section")),
                 ],
@@ -299,6 +301,10 @@ async fn render_editor(
     .into_iter()
     .filter_map(|(key, value)| value.map(|value| (key, value)))
     .collect::<Vec<_>>();
+    let bulk_mode =
+        query.edit.is_none() && (query.mode.as_deref() == Some("bulk") || bulk_published.is_some());
+    let mut bulk_params = params.clone();
+    bulk_params.push(("mode", "bulk"));
     let posts = rows
         .as_array()
         .into_iter()
@@ -326,10 +332,11 @@ async fn render_editor(
             "qms_groups": catalog::options(catalog::QMS_GROUPS), "schedule_key": catalog::SCHEDULE,
             "filter_section": section, "filter_sub": subsection, "filter_search": search,
             "new_url": pages::query_url(pages::MANAGE, &params),
+            "bulk_url": pages::query_url(pages::MANAGE, &bulk_params), "bulk_mode": bulk_mode,
             "pagination": pagination, "error": error, "status": status,
             "bulk_categories": catalog::options(catalog::QMS_PDF_CATEGORIES),
             "bulk_category": subsection.filter(|sub| catalog::label(catalog::QMS_PDF_CATEGORIES, sub).is_some()),
-            "bulk_open": bulk_published.is_some(), "bulk_published": bulk_published.unwrap_or(true),
+            "bulk_published": bulk_published.unwrap_or(true),
         }),
     )
 }
@@ -653,6 +660,22 @@ fn validated(form: &FormData) -> Result<Value, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_shows_only_the_selected_form() {
+        let env = pages::templates().unwrap();
+        let editor = env.get_template("admin.html").unwrap();
+        for bulk_mode in [false, true] {
+            let html = editor
+                .render(json!({
+                    "bulk_mode": bulk_mode, "view": {}, "viewer": {}, "manage_page": true,
+                    "saved": {}, "editor": {}, "sections": [], "posts": [],
+                }))
+                .unwrap();
+            assert_eq!(html.contains("id=\"pa-bulk-pdf-form\""), bulk_mode);
+            assert_eq!(html.contains("id=\"pa-post-editor-form\""), !bulk_mode);
+        }
+    }
 
     #[test]
     fn video_links_can_publish_other_event_and_project_posts() {
