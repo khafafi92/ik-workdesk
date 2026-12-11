@@ -23,6 +23,7 @@
     {% if post.content %}<div class="pa-article-body">{{ post.content }}</div>{% endif %}
     {% if post.attachment_kind == "pdf" %}<div class="pa-pdf-viewer"><iframe src="{{ post.inline_url }}" title="{{ post.attachment_name or post.title }}" loading="lazy"></iframe></div>{% endif %}
     <div class="pa-article-actions">
+        {% if post.video_link %}<a class="pa-btn" href="{{ post.video_link }}">Tonton video</a>{% endif %}
         {% if post.attachment_kind %}<a class="pa-btn" href="{{ post.download_url }}">Unduh Lampiran{% if post.attachment_name %} ({{ post.attachment_name }}){% endif %}</a>{% endif %}
         <a class="pa-btn pa-btn--secondary" href="{{ post.category_url }}"><span aria-hidden="true">&larr;</span> Kembali ke {{ post.sub_label or post.section_label }}</a>
     </div>

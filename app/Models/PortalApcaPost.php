@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class PortalApcaPost extends Model
 {
@@ -183,6 +184,18 @@ class PortalApcaPost extends Model
         $ext = strtolower(pathinfo($this->attachment_name ?: $this->attachment_path, PATHINFO_EXTENSION));
 
         return in_array($ext, ['mp4', 'webm', 'mov', 'm4v'], true);
+    }
+
+    public static function supportsVideoLink(string $section, ?string $subSection): bool
+    {
+        return $section === 'pojok_serba_serbi' && in_array($subSection, ['gallery_other_event', 'gallery_project'], true);
+    }
+
+    public function videoLink(): ?string
+    {
+        return self::supportsVideoLink($this->section, $this->sub_section) && Str::isUrl($this->video_url, ['http', 'https'])
+            ? $this->video_url
+            : null;
     }
 
     public function thumbnailUrl(): string

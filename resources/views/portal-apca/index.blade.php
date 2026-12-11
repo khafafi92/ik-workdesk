@@ -137,6 +137,7 @@
             @else
                 <div class="pa-news-list">
                     @forelse($feedPosts as $post)
+                        @php($videoLink = $post->videoLink())
                         <article class="pa-news-row">
                             <a class="pa-news-thumb" href="{{ route('portal-apca.show', $post) }}" aria-label="{{ $post->title }}">
                                 <img src="{{ $post->thumbnailUrl() }}" alt="" loading="lazy" decoding="async">
@@ -162,9 +163,12 @@
                                 <h3 class="pa-card-title">
                                     <a href="{{ route('portal-apca.show', $post) }}">{{ $post->title }}</a>
                                 </h3>
-                                <p class="pa-card-summary">
+                                @if($post->summary || $post->content !== '')<p class="pa-card-summary">
                                     {{ $post->summary ?: \Illuminate\Support\Str::limit(strip_tags($post->content), 170) }}
-                                </p>
+                                </p>@endif
+                                @if($videoLink)
+                                    <a class="pa-readmore" href="{{ $videoLink }}" aria-label="Tonton video {{ $post->title }}">Tonton video</a>
+                                @endif
                             </div>
                         </article>
                     @empty

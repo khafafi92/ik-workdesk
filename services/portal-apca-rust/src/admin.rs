@@ -21,6 +21,7 @@ const FORM_FIELDS: &[&str] = &[
     "title",
     "summary",
     "content",
+    "video_url",
     "qms_group",
     "event_start_date",
     "event_end_date",
@@ -239,6 +240,10 @@ async fn render_editor(
         })
     });
     let sections = catalog::options(catalog::SECTIONS);
+    let supports_video_link = catalog::supports_video_link(
+        pages::text(&editor, "section"),
+        pages::text(&editor, "sub_section"),
+    );
     let categories: BTreeMap<_, _> = catalog::SECTIONS
         .iter()
         .map(|&(key, _)| (key, catalog::subsections(key)))
@@ -273,6 +278,7 @@ async fn render_editor(
         json!({
             "title": "Kelola Konten Portal APCA", "manage_page": true, "posts": posts, "editor": editor,
             "saved": saved, "edit": query.edit, "sections": sections, "categories": categories,
+            "supports_video_link": supports_video_link,
             "qms_groups": catalog::options(catalog::QMS_GROUPS), "schedule_key": catalog::SCHEDULE,
             "filter_section": section, "filter_sub": subsection, "filter_search": search,
             "new_url": pages::query_url(pages::MANAGE, &params),
@@ -494,7 +500,34 @@ fn validated(form: &FormData) -> Result<Value, ApiError> {
     if form.value("summary").chars().count() > 1000 {
         return Err(invalid("Ringkasan maksimal 1.000 karakter."));
     }
-    if !gallery && !schedule && section != "qms" && form.value("content").is_empty() {
+    let supports_video_link = catalog::supports_video_link(section, sub);
+    let video_url = form.value("video_url");
+    let video = if supports_video_link && !video_url.is_empty() {
+        Some(catalog::video_link(section, sub, video_url).ok_or_else(|| {
+            invalid("Masukkan tautan video HTTP atau HTTPS yang valid, maksimal 2.048 karakter.")
+        })?)
+    } else {
+        None
+    };
+    data["video_url"] = json!(video);
+    if supports_video_link
+        && form.attachment.as_ref().is_some_and(|upload| {
+            matches!(
+                upload.path.rsplit('.').next(),
+                Some("mp4" | "webm" | "mov" | "m4v")
+            )
+        })
+    {
+        return Err(invalid(
+            "Gunakan kolom Tautan video untuk menambahkan video.",
+        ));
+    }
+    if !gallery
+        && !schedule
+        && section != "qms"
+        && video.is_none()
+        && form.value("content").is_empty()
+    {
         return Err(invalid("Isi konten wajib diisi."));
     }
     let group = form.value("qms_group");
@@ -553,6 +586,54 @@ fn validated(form: &FormData) -> Result<Value, ApiError> {
     Ok(data)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_links_can_publish_other_event_and_project_posts() {
+        let url = "https://video.example.test/watch?v=portal&source=apca";
+        let env = pages::templates().unwrap();
+        for category in ["gallery_other_event", "gallery_project"] {
+            let mut form = FormData::default();
+            form.values = [
+                ("section", "pojok_serba_serbi"),
+                ("sub_section", category),
+                ("title", "Rekaman kegiatan"),
+                ("video_url", url),
+                ("is_published", "1"),
+            ]
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+            let post = pages::post_view(validated(&form).unwrap());
+            assert_eq!(post["video_link"], url);
+            let html = env
+                .get_template("article.html")
+                .unwrap()
+                .render(json!({ "post": post, "viewer": {}, "sidebar": {} }))
+                .unwrap();
+            assert!(html.contains(
+                "href=\"https:&#x2f;&#x2f;video.example.test&#x2f;watch?v=portal&amp;source=apca\""
+            ));
+            assert!(html.contains("Tonton video"));
+            assert!(!html.contains("<video"));
+
+            form.values.insert(
+                "video_url".to_owned(),
+                "ftp://video.example.test/portal".to_owned(),
+            );
+            assert!(validated(&form).is_err());
+            form.values.insert("video_url".to_owned(), url.to_owned());
+            form.attachment = Some(Upload {
+                path: "portal-apca-attachments/upload.mp4".to_owned(),
+                name: "upload.mp4".to_owned(),
+            });
+            assert!(validated(&form).is_err());
+        }
+    }
+}
+
 async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
     let mut data = validated(form)?;
     let mut tx = state.db.begin().await?;
@@ -570,6 +651,7 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
         .or(old["attachment_path"].as_str());
     if data["is_published"] == true
         && form.value("content").is_empty()
+        && data["video_url"].is_null()
         && data["event_start_date"].is_null()
         && attachment_path.is_none()
         && photos.is_empty()
@@ -594,7 +676,7 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
         sqlx::query(
             "UPDATE portal_apca_posts p SET
                 section = i.section, sub_section = i.sub_section, title = i.title, summary = i.summary,
-                content = i.content, is_published = i.is_published, is_pinned = i.is_pinned,
+                content = i.content, video_url = i.video_url, is_published = i.is_published, is_pinned = i.is_pinned,
                 published_at = CASE WHEN i.is_published THEN COALESCE(p.published_at, LOCALTIMESTAMP) ELSE p.published_at END,
                 attachment_path = i.attachment_path, attachment_name = i.attachment_name, photos = i.photos,
                 qms_group = i.qms_group, event_start_date = i.event_start_date, event_end_date = i.event_end_date,
@@ -606,11 +688,11 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
         let slug = next_slug(&mut tx, form.value("title")).await?;
         sqlx::query(
             "INSERT INTO portal_apca_posts (
-                section, sub_section, slug, title, summary, content, is_published, is_pinned, published_at,
+                section, sub_section, slug, title, summary, content, video_url, is_published, is_pinned, published_at,
                 attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
                 event_start_time, event_end_time, event_location, created_by, updated_by, created_at, updated_at
              )
-             SELECT section, sub_section, $2, title, summary, content, is_published, is_pinned, CASE WHEN is_published THEN LOCALTIMESTAMP END,
+             SELECT section, sub_section, $2, title, summary, content, video_url, is_published, is_pinned, CASE WHEN is_published THEN LOCALTIMESTAMP END,
                     attachment_path, attachment_name, photos, qms_group, event_start_date, event_end_date,
                     event_start_time, event_end_time, event_location, $3, $3, LOCALTIMESTAMP, LOCALTIMESTAMP
              FROM jsonb_populate_record(NULL::portal_apca_posts, $1)",

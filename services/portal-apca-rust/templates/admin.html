@@ -48,6 +48,10 @@
                 <label for="pa-post-content"><span id="pa-post-content-label">Isi konten</span>
                     <textarea id="pa-post-content" name="content" rows="5">{{ editor.content or '' }}</textarea>
                 </label>
+                <label class="pa-editor-wide" for="pa-post-video-url" id="pa-post-video-field"{% if not supports_video_link %} hidden{% endif %}>Tautan video
+                    <input id="pa-post-video-url" name="video_url" type="url" value="{{ editor.video_url or '' }}" maxlength="2048" aria-describedby="pa-post-video-help"{% if not supports_video_link %} disabled{% endif %}>
+                    <small id="pa-post-video-help">Tempel tautan video dari layanan tempat video disimpan.</small>
+                </label>
             </div>
         </fieldset>
 
@@ -79,9 +83,11 @@
                     <ul class="pa-editor-photo-list" id="pa-editor-preview" aria-label="Pratinjau foto baru" hidden></ul>
                 </div>
                 <div>
-                    <label for="pa-editor-attachment">Lampiran atau video</label>
-                    <input id="pa-editor-attachment" name="attachment" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov,.m4v" aria-describedby="pa-editor-attachment-help">
-                    <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto, dan video.</small>
+                    {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
+                    {% set videos = ",.mp4,.webm,.mov,.m4v" %}
+                    <label for="pa-editor-attachment">Lampiran</label>
+                    <input id="pa-editor-attachment" name="attachment" type="file" accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help">
+                    <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
                     {% if saved.attachment_kind %}
                     <div class="pa-editor-actions">
                         <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>

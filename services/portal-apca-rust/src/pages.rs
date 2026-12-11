@@ -467,6 +467,7 @@ pub fn post_view(mut post: Value) -> Value {
         .flatten();
     let section_href = section_url(section);
     let category_href = category_url(section, sub);
+    let video_link = json!(catalog::video_link(section, sub, text(&post, "video_url")));
     let summary = excerpt(text(&post, "content"));
     let lead_excerpt = shorten(&summary, 220);
     let excerpt = shorten(&summary, 170);
@@ -474,6 +475,7 @@ pub fn post_view(mut post: Value) -> Value {
     post["section_url"] = json!(section_href);
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);
+    post["video_link"] = video_link;
     post["sub_label"] = json!(sub_label);
     post["date"] = json!(date);
     post["date_time"] = json!(date_time);

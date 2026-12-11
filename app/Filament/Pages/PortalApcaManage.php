@@ -47,6 +47,7 @@ class PortalApcaManage extends Page
         'title' => '',
         'summary' => '',
         'content' => '',
+        'video_url' => '',
         'is_published' => true,
         'is_pinned' => false,
         'qms_group' => '',
@@ -128,7 +129,7 @@ class PortalApcaManage extends Page
         $this->existingAttachmentName = $record->attachment_name;
         $this->post = $record->only([
             'section', 'sub_section', 'title', 'summary', 'content', 'is_published', 'is_pinned',
-            'qms_group', 'event_location',
+            'qms_group', 'event_location', 'video_url',
         ]) + [
             'event_start_date' => $record->event_start_date?->format('Y-m-d'),
             'event_end_date' => $record->event_end_date?->format('Y-m-d'),
@@ -211,6 +212,12 @@ class PortalApcaManage extends Page
         $allowedSubSections = array_keys(PortalApcaPost::SUB_SECTIONS[$section] ?? []);
         $isSchedule = $section === 'hse' && $input['sub_section'] === PortalApcaPost::HSE_SCHEDULE;
         $isGallery = $section === 'hse' && isset(PortalApcaPost::GALLERY_CATEGORIES[$input['sub_section']]);
+        $supportsVideoLink = PortalApcaPost::supportsVideoLink($section, $input['sub_section']);
+        $input['video_url'] = $supportsVideoLink ? ($input['video_url'] ?? null) : null;
+        if (is_string($input['video_url'])) {
+            $input['video_url'] = trim($input['video_url']);
+            $input['video_url'] = $input['video_url'] === '' ? null : $input['video_url'];
+        }
         $eventFields = ['event_start_date', 'event_end_date', 'event_start_time', 'event_end_time', 'event_location'];
         foreach ($eventFields as $field) {
             $input[$field] = $isSchedule ? (trim((string) ($input[$field] ?? '')) ?: null) : null;
@@ -223,7 +230,8 @@ class PortalApcaManage extends Page
             'sub_section' => ['nullable', Rule::in($allowedSubSections)],
             'title' => ['required', 'string', 'max:255'],
             'summary' => ['nullable', 'string', 'max:1000'],
-            'content' => [$isGallery || $isSchedule || $section === 'qms' ? 'nullable' : 'required', 'string'],
+            'content' => [$isGallery || $isSchedule || $section === 'qms' || filled($input['video_url']) ? 'nullable' : 'required', 'string'],
+            'video_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
             'is_published' => ['required', 'boolean'],
             'is_pinned' => ['required', 'boolean'],
             'qms_group' => ['nullable', Rule::in(array_keys(PortalApcaPost::QMS_GROUPS))],
@@ -234,13 +242,14 @@ class PortalApcaManage extends Page
             'event_location' => [$requireSchedule ? 'required' : 'nullable', 'string', 'max:255'],
         ], [], [
             'section' => 'kanal', 'sub_section' => 'kategori', 'title' => 'judul',
-            'summary' => 'ringkasan', 'content' => 'isi konten', 'qms_group' => 'kelompok dokumen',
+            'summary' => 'ringkasan', 'content' => 'isi konten', 'video_url' => 'tautan video', 'qms_group' => 'kelompok dokumen',
             'event_start_date' => 'tanggal mulai', 'event_end_date' => 'tanggal selesai',
             'event_start_time' => 'jam mulai', 'event_end_time' => 'jam selesai', 'event_location' => 'lokasi',
         ])->validate();
 
+        $attachmentTypes = 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp'.($supportsVideoLink ? '' : ',mp4,webm,mov,m4v');
         $this->validate([
-            'attachment' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp,mp4,webm,mov,m4v', 'max:51200'],
+            'attachment' => ['nullable', 'file', 'mimes:'.$attachmentTypes, 'max:51200'],
             'photos' => ['array', 'max:12'],
             'photos.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
         ], [], ['attachment' => 'lampiran', 'photos' => 'foto', 'photos.*' => 'foto']);
@@ -254,7 +263,7 @@ class PortalApcaManage extends Page
                 $photos = $record->photos ?? [];
 
                 if ($record->is_published && $record->content === '' && ! $record->event_start_date
-                    && ! $record->attachment_path && ! $this->attachment && ! $photos && ! $this->photos) {
+                    && ! $record->video_url && ! $record->attachment_path && ! $this->attachment && ! $photos && ! $this->photos) {
                     throw ValidationException::withMessages(['content' => 'Isi konten atau tambahkan foto atau lampiran sebelum menerbitkan.']);
                 }
 

@@ -21,15 +21,23 @@ if (editor) {
     const qms = document.querySelector('#pa-post-qms-field');
     const content = document.querySelector('#pa-post-content');
     const contentLabel = document.querySelector('#pa-post-content-label');
+    const videoLinkField = document.querySelector('#pa-post-video-field');
+    const attachment = document.querySelector('#pa-editor-attachment');
+    const videoUploadHelp = document.querySelector('#pa-editor-video-upload-help');
 
     filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
         const scheduling = section === 'hse' && category === schedule.dataset.schedule;
         const gallery = section === 'hse' && category.startsWith('gallery_hse');
+        const linkedVideo = section === 'pojok_serba_serbi' && ['gallery_other_event', 'gallery_project'].includes(category);
         schedule.hidden = !scheduling;
         schedule.disabled = !scheduling;
         qms.hidden = section !== 'qms';
         qms.querySelector('select').disabled = qms.hidden;
-        content.required = !(scheduling || gallery || section === 'qms');
+        videoLinkField.hidden = !linkedVideo;
+        videoLinkField.querySelector('input').disabled = !linkedVideo;
+        attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
+        videoUploadHelp.hidden = linkedVideo;
+        content.required = !(scheduling || gallery || section === 'qms' || linkedVideo);
         contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
     });
 

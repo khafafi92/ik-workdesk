@@ -53,6 +53,26 @@ const OTHER_GALLERY: &[(&str, &str)] = &[
     ("gallery_other_event", "Other Event"),
     ("gallery_project", "Project"),
 ];
+
+pub fn supports_video_link(section: &str, sub: &str) -> bool {
+    section == "pojok_serba_serbi" && label(OTHER_GALLERY, sub).is_some()
+}
+
+pub fn video_link<'a>(section: &str, sub: &str, value: &'a str) -> Option<&'a str> {
+    if !supports_video_link(section, sub)
+        || value.len() > 2048
+        || value.contains(|character: char| character.is_whitespace() || character.is_control())
+    {
+        return None;
+    }
+    let (scheme, _) = value.split_once("://")?;
+    let url = url::Url::parse(value).ok()?;
+    (scheme.eq_ignore_ascii_case(url.scheme())
+        && matches!(url.scheme(), "http" | "https")
+        && url.has_host())
+    .then_some(value)
+}
+
 const TIPS: (&str, &str) = ("informasi_tips", "Informasi & Tips Menarik");
 
 #[derive(Serialize)]

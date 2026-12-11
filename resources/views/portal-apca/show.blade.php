@@ -66,6 +66,9 @@
         @endif
 
         <div class="pa-article-actions">
+            @if($videoLink = $post->videoLink())
+                <a class="pa-btn" href="{{ $videoLink }}">Tonton video</a>
+            @endif
             @if($post->attachment_path)
                 <a class="pa-btn" href="{{ route('portal-apca.attachment', $post) }}">
                     Unduh Lampiran{{ $post->attachment_name ? ' ('.$post->attachment_name.')' : '' }}

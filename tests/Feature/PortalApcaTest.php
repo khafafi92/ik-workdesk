@@ -407,6 +407,48 @@ class PortalApcaTest extends TestCase
             ->assertOk();
     }
 
+    public function test_other_event_and_project_publish_video_links_without_uploading_video_files(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->assertDontSee('Tautan video')
+            ->set('post.section', 'pojok_serba_serbi')
+            ->set('post.sub_section', 'gallery_other_event')
+            ->assertSee('Tautan video');
+        $video = UploadedFile::fake()->create('event.mp4', 250, 'video/mp4');
+        $url = 'https://video.example.test/watch?v=apca&feature=portal';
+
+        $page->set('post.title', 'Rekaman Other Event')
+            ->set('post.video_url', 'ftp://video.example.test/event')
+            ->call('savePost')->assertHasErrors(['video_url' => 'url'])
+            ->set('post.video_url', $url)
+            ->set('attachment', $video)
+            ->call('savePost')->assertHasErrors(['attachment' => 'mimes'])
+            ->set('attachment', null)
+            ->call('savePost')->assertHasNoErrors();
+        $event = PortalApcaPost::where('title', 'Rekaman Other Event')->sole();
+        $this->assertSame($url, $event->video_url);
+        $this->assertNull($event->attachment_path);
+
+        $page->call('editPost', $event->id)->assertSet('post.video_url', $url);
+        $projectUrl = 'https://video.example.test/project';
+        $page->call('newPost')->set('post.section', 'pojok_serba_serbi')->set('post.sub_section', 'gallery_project')
+            ->set('post.title', 'Rekaman Project')->set('post.video_url', $projectUrl)
+            ->call('savePost')->assertHasNoErrors();
+        $project = PortalApcaPost::where('title', 'Rekaman Project')->sole();
+        auth()->logout();
+
+        foreach ([[$event, $url], [$project, $projectUrl]] as [$post, $videoUrl]) {
+            $this->get(route('portal-apca.section', ['section' => $post->section, 'sub' => $post->sub_section]))
+                ->assertOk()->assertSee('Tonton video')->assertSee('href="'.e($videoUrl).'"', false);
+            $this->get(route('portal-apca.show', $post))
+                ->assertOk()->assertSee('href="'.e($videoUrl).'"', false)->assertDontSee('<video', false);
+        }
+
+        $this->assertSame([], Storage::disk('local')->allFiles('portal-apca-attachments'));
+    }
+
     public function test_multiple_photos_and_a_document_can_be_saved_together_and_follow_post_access(): void
     {
         Storage::fake('local');

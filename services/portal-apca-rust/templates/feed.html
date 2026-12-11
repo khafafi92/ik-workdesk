@@ -109,7 +109,8 @@
             <div class="pa-news-body">
                 <div class="pa-card-meta">{{ category(post) }} <span>{{ post.date }}</span> <span>{{ post.views_count }} kali dibaca</span>{% if post.attachment_kind %}<span>{% if post.attachment_kind == "video" %}Video tersedia{% else %}Lampiran tersedia{% endif %}</span>{% endif %}</div>
                 {% if lead %}<h3 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>{% else %}<h2 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>{% endif %}
-                <p class="pa-card-summary">{{ post.summary or post.excerpt }}</p>
+                {% if post.summary or post.excerpt %}<p class="pa-card-summary">{{ post.summary or post.excerpt }}</p>{% endif %}
+                {% if post.video_link %}<a class="pa-readmore" href="{{ post.video_link }}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
             </div>
         </article>
         {% endfor %}

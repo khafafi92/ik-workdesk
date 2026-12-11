@@ -4,7 +4,8 @@
     $isSchedule = $section === 'hse' && $category === \App\Models\PortalApcaPost::HSE_SCHEDULE;
     $isGallery = $section === 'hse' && isset(\App\Models\PortalApcaPost::GALLERY_CATEGORIES[$category]);
     $isQms = $section === 'qms';
-    $textRequired = ! ($isSchedule || $isGallery || $isQms);
+    $supportsVideoLink = \App\Models\PortalApcaPost::supportsVideoLink($section, $category);
+    $textRequired = ! ($isSchedule || $isGallery || $isQms || $supportsVideoLink);
 @endphp
 
 <section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
@@ -17,7 +18,7 @@
             <div class="scm-grid pa-editor-fields">
                 <x-scm.select model="post.section" label="Kanal" :options="$sections" :live="true" required />
                 @if($subSections)
-                    <x-scm.select wire:key="pa-category-{{ $section }}" model="post.sub_section" label="Kategori" :options="$subSections" placeholder="Umum" :live="$section === 'hse'" />
+                    <x-scm.select wire:key="pa-category-{{ $section }}" model="post.sub_section" label="Kategori" :options="$subSections" placeholder="Umum" :live="in_array($section, ['hse', 'pojok_serba_serbi'], true)" />
                 @endif
                 @if($isQms)
                     <x-scm.select model="post.qms_group" label="Kelompok dokumen" :options="\App\Models\PortalApcaPost::QMS_GROUPS" placeholder="Umum" />
@@ -28,6 +29,10 @@
                     <label for="scm-post-content">{{ $isGallery ? 'Keterangan kegiatan' : ($isQms ? 'Keterangan dokumen' : 'Isi konten') }}{{ $textRequired ? ' *' : '' }}</label>
                     <textarea id="scm-post-content" rows="5" wire:model="post.content" @required($textRequired)></textarea>
                 </div>
+                @if($supportsVideoLink)
+                    <x-scm.field model="post.video_url" label="Tautan video" type="url" maxlength="2048" help="Tempel tautan video dari layanan tempat video disimpan." />
+                    @error('video_url')<p class="pa-media-error" role="alert">{{ $message }}</p>@enderror
+                @endif
             </div>
         </fieldset>
 
@@ -81,8 +86,8 @@
                 </div>
                 <div class="scm-field">
                     <label for="scm-post-attachment">{{ $isGallery ? 'Lampiran atau video' : 'Lampiran' }}</label>
-                    <input id="scm-post-attachment" type="file" wire:model="attachment" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.mp4,.webm,.mov,.m4v,.jpg,.jpeg,.png,.webp" aria-describedby="pa-attachment-help">
-                    <p class="scm-help" id="pa-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto, dan video. PDF dapat dibuka langsung dari portal.</p>
+                    <input id="scm-post-attachment" type="file" wire:model="attachment" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
+                    <p class="scm-help" id="pa-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint{{ $supportsVideoLink ? ', dan foto' : ', foto, dan video' }}. PDF dapat dibuka langsung dari portal.</p>
                     <p wire:loading wire:target="attachment" role="status">Mengunggah lampiran…</p>
                     @if($attachment instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile)
                         <p class="scm-help">Siap disimpan · {{ $attachment->getClientOriginalName() }}</p>
