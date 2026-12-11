@@ -10,10 +10,10 @@
         <span>{{ post.date_time }}</span><span>{{ post.views_count }} kali dibaca</span>
     </div>
     {{ event(post.event) }}
-    {% if post.youtube_id %}
+    {% if post.video_embed %}
     <div class="pa-video-player" id="video">
-        <a class="pa-video-poster" href="{{ post.video_link }}" data-pa-youtube="{{ post.youtube_id }}" aria-label="Putar video {{ post.title }}">
-            <img src="{{ post.video_thumbnail }}" alt="" decoding="async">
+        <a class="pa-video-poster" href="{{ post.video_link }}" data-pa-video-embed="{{ post.video_embed }}" aria-label="Putar video {{ post.title }}">
+            <img src="{{ post.video_thumbnail }}" data-pa-cover="{{ post.cover }}" alt="" decoding="async">
             <span>Putar video</span>
         </a>
     </div>
@@ -31,7 +31,7 @@
     {% if post.article_content %}<div class="pa-article-body">{{ post.article_content }}</div>{% endif %}
     {% if post.attachment_kind == "pdf" %}<div class="pa-pdf-viewer"><iframe src="{{ post.inline_url }}" title="{{ post.attachment_name or post.title }}" loading="lazy"></iframe></div>{% endif %}
     <div class="pa-article-actions">
-        {% if post.video_link %}<a class="pa-btn" href="{{ post.video_link }}">{{ 'Buka di YouTube' if post.youtube_id else 'Tonton video' }}</a>{% endif %}
+        {% if post.video_link %}<a class="pa-btn" href="{{ post.video_link }}">{% if post.video_provider %}Buka di {{ post.video_provider }}{% else %}Tonton video{% endif %}</a>{% endif %}
         {% if post.attachment_kind %}<a class="pa-btn" href="{{ post.download_url }}">Unduh Lampiran{% if post.attachment_name %} ({{ post.attachment_name }}){% endif %}</a>{% endif %}
         <a class="pa-btn pa-btn--secondary" href="{{ post.category_url }}"><span aria-hidden="true">&larr;</span> Kembali ke {{ post.sub_label or post.section_label }}</a>
     </div>

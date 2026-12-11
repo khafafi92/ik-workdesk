@@ -194,7 +194,7 @@ class PortalApcaPost extends Model
     public function externalVideo(): array
     {
         $content = (string) $this->content;
-        $video = ['url' => null, 'youtube_id' => null, 'thumbnail' => null, 'content' => $content];
+        $video = ['url' => null, 'embed' => null, 'provider' => null, 'thumbnail' => null, 'content' => $content];
         if (! self::supportsVideoLink($this->section, $this->sub_section)) {
             return $video;
         }
@@ -202,15 +202,24 @@ class PortalApcaPost extends Model
         $url = Str::isUrl($this->video_url, ['http', 'https'])
             ? $this->video_url
             : null;
-        $id = self::youtubeId($url ?? trim($content));
-        if ($id === null) {
-            return [...$video, 'url' => $url];
+        $candidate = $url ?? trim($content);
+        if ($id = self::youtubeId($candidate)) {
+            return ['url' => 'https://www.youtube.com/watch?v='.$id, 'embed' => "https://www.youtube-nocookie.com/embed/{$id}?autoplay=1&playsinline=1",
+                'provider' => 'YouTube', 'thumbnail' => "https://i.ytimg.com/vi/{$id}/hqdefault.jpg",
+                'content' => self::youtubeId(trim($content)) === $id ? '' : $content];
         }
 
-        $watchUrl = 'https://www.youtube.com/watch?v='.$id;
+        if ($drive = self::driveFile($candidate)) {
+            [$id, $resourceKey] = $drive;
+            $base = "https://drive.google.com/file/d/{$id}";
+            $query = $resourceKey ? '?resourcekey='.$resourceKey : '';
 
-        return ['url' => $watchUrl, 'youtube_id' => $id, 'thumbnail' => "https://i.ytimg.com/vi/{$id}/hqdefault.jpg",
-            'content' => self::youtubeId(trim($content)) === $id ? '' : $content];
+            return ['url' => $base.'/view'.$query, 'embed' => $base.'/preview'.$query, 'provider' => 'Google Drive',
+                'thumbnail' => "https://drive.google.com/thumbnail?id={$id}&sz=w640".($resourceKey ? '&resourcekey='.$resourceKey : ''),
+                'content' => trim($content) === $candidate ? '' : $content];
+        }
+
+        return [...$video, 'url' => $url];
     }
 
     private static function youtubeId(string $candidate): ?string
@@ -239,12 +248,37 @@ class PortalApcaPost extends Model
         return is_string($id) && preg_match('/\A[A-Za-z0-9_-]{11}\z/', $id) ? $id : null;
     }
 
-    public function thumbnailUrl(): string
+    private static function driveFile(string $candidate): ?array
     {
-        if ($thumbnail = $this->externalVideo()['thumbnail']) {
-            return $thumbnail;
+        if (! Str::isUrl($candidate, ['http', 'https'])) {
+            return null;
         }
 
+        $parts = parse_url($candidate);
+        if (strtolower($parts['host'] ?? '') !== 'drive.google.com') {
+            return null;
+        }
+
+        parse_str($parts['query'] ?? '', $query);
+        $path = $parts['path'] ?? '';
+        $id = preg_match('~\A/file/d/([A-Za-z0-9_-]+)(?:/(?:view|preview))?/?\z~', $path, $matches)
+            ? $matches[1] : (in_array($path, ['/open', '/uc'], true) ? ($query['id'] ?? null) : null);
+        if (! is_string($id) || ! preg_match('/\A[A-Za-z0-9_-]{1,128}\z/', $id)) {
+            return null;
+        }
+
+        $key = $query['resourcekey'] ?? null;
+
+        return [$id, is_string($key) && preg_match('/\A[A-Za-z0-9_-]{1,128}\z/', $key) ? $key : null];
+    }
+
+    public function thumbnailUrl(): string
+    {
+        return $this->externalVideo()['thumbnail'] ?? $this->coverUrl();
+    }
+
+    public function coverUrl(): string
+    {
         if ($photo = ($this->photos ?? [])[0] ?? null) {
             return $this->photoUrl($photo);
         }

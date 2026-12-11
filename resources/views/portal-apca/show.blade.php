@@ -34,10 +34,10 @@
 
         @include('portal-apca.event-details', ['event' => $post])
 
-        @if($video['youtube_id'])
+        @if($video['embed'])
             <div class="pa-video-player" id="video">
-                <a class="pa-video-poster" href="{{ $video['url'] }}" data-pa-youtube="{{ $video['youtube_id'] }}" aria-label="Putar video {{ $post->title }}">
-                    <img src="{{ $video['thumbnail'] }}" alt="" decoding="async">
+                <a class="pa-video-poster" href="{{ $video['url'] }}" data-pa-video-embed="{{ $video['embed'] }}" aria-label="Putar video {{ $post->title }}">
+                    <img src="{{ $video['thumbnail'] }}" data-pa-cover="{{ $post->coverUrl() }}" alt="" decoding="async">
                     <span>Putar video</span>
                 </a>
             </div>
@@ -77,7 +77,7 @@
 
         <div class="pa-article-actions">
             @if($video['url'])
-                <a class="pa-btn" href="{{ $video['url'] }}">{{ $video['youtube_id'] ? 'Buka di YouTube' : 'Tonton video' }}</a>
+                <a class="pa-btn" href="{{ $video['url'] }}">{{ $video['provider'] ? 'Buka di '.$video['provider'] : 'Tonton video' }}</a>
             @endif
             @if($post->attachment_path)
                 <a class="pa-btn" href="{{ route('portal-apca.attachment', $post) }}">

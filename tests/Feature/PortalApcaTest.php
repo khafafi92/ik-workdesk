@@ -478,13 +478,31 @@ class PortalApcaTest extends TestCase
             $this->get(route('portal-apca.section', ['section' => $post->section, 'sub' => $category]))
                 ->assertOk()->assertSee($thumbnail)->assertSee($post->slug.'#video');
             $this->get(route('portal-apca.show', $post))
-                ->assertOk()->assertSee($thumbnail)->assertSee('data-pa-youtube="hiQLx99jIB4"', false)
+                ->assertOk()->assertSee($thumbnail)->assertSee('data-pa-video-embed="https://www.youtube-nocookie.com/embed/hiQLx99jIB4?', false)
                 ->assertSee('Putar video')->assertSee('Buka di YouTube')->assertDontSee('<iframe', false);
             $this->assertSame($legacy ? '' : 'Dokumentasi proyek', $post->externalVideo()['content']);
         }
 
         $post->update(['video_url' => 'https://youtube.com.example.test/watch?v=hiQLx99jIB4']);
-        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Tonton video')->assertDontSee('data-pa-youtube');
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Tonton video')->assertDontSee('data-pa-video-embed');
+    }
+
+    public function test_drive_links_show_a_thumbnail_and_preview_with_the_resource_key(): void
+    {
+        $url = 'https://drive.google.com/file/d/abc-123_def/view?usp=sharing&resourcekey=0-test';
+        $post = PortalApcaPost::create(['section' => 'pojok_serba_serbi', 'sub_section' => 'gallery_other_event',
+            'title' => 'Video Drive', 'slug' => 'video-drive', 'content' => $url, 'is_published' => true, 'published_at' => now()]);
+
+        $this->get(route('portal-apca.section', ['section' => $post->section, 'sub' => $post->sub_section]))
+            ->assertOk()->assertSee('https://drive.google.com/thumbnail?id=abc-123_def&sz=w640&resourcekey=0-test')->assertSee('video-drive#video');
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('https://drive.google.com/file/d/abc-123_def/preview?resourcekey=0-test')
+            ->assertSee('Buka di Google Drive')->assertDontSee('<iframe', false)->assertDontSee('usp=sharing');
+
+        $post->update(['sub_section' => 'gallery_project', 'video_url' => 'https://drive.google.com/open?id=abc-123_def&resourcekey=0-test',
+            'content' => 'Dokumentasi proyek']);
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Dokumentasi proyek')->assertSee('Buka di Google Drive');
+        $post->update(['video_url' => 'https://drive.google.com.example.test/file/d/abc-123_def/view']);
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Tonton video')->assertDontSee('data-pa-video-embed');
     }
 
     public function test_multiple_photos_and_a_document_can_be_saved_together_and_follow_post_access(): void

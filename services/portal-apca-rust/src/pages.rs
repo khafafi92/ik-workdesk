@@ -400,21 +400,42 @@ pub fn post_view(mut post: Value) -> Value {
     let mut video_link =
         catalog::video_link(section, sub, text(&post, "video_url")).map(str::to_owned);
     let content = text(&post, "content");
-    let youtube_id = catalog::supports_video_link(section, sub)
-        .then(|| catalog::youtube_id(video_link.as_deref().unwrap_or_else(|| content.trim())))
-        .flatten();
-    let video_thumbnail = youtube_id
-        .as_ref()
-        .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
-    if let Some(id) = &youtube_id {
-        video_link = Some(format!("https://www.youtube.com/watch?v={id}"));
+    let mut display_content = content;
+    let mut video_embed = None;
+    let mut video_thumbnail = None;
+    let mut video_provider = None;
+    if catalog::supports_video_link(section, sub) {
+        let candidate = video_link.as_deref().unwrap_or_else(|| content.trim());
+        if let Some(id) = catalog::youtube_id(candidate) {
+            if catalog::youtube_id(content.trim()).as_deref() == Some(id.as_str()) {
+                display_content = "";
+            }
+            video_link = Some(format!("https://www.youtube.com/watch?v={id}"));
+            video_embed = Some(format!(
+                "https://www.youtube-nocookie.com/embed/{id}?autoplay=1&playsinline=1"
+            ));
+            video_thumbnail = Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+            video_provider = Some("YouTube");
+        } else if let Some((id, resource_key)) = catalog::drive_file(candidate) {
+            if content.trim() == candidate {
+                display_content = "";
+            }
+            let base = format!("https://drive.google.com/file/d/{id}");
+            let query = resource_key
+                .as_ref()
+                .map(|key| format!("?resourcekey={key}"))
+                .unwrap_or_default();
+            let thumbnail_key = resource_key
+                .map(|key| format!("&resourcekey={key}"))
+                .unwrap_or_default();
+            video_link = Some(format!("{base}/view{query}"));
+            video_embed = Some(format!("{base}/preview{query}"));
+            video_thumbnail = Some(format!(
+                "https://drive.google.com/thumbnail?id={id}&sz=w640{thumbnail_key}"
+            ));
+            video_provider = Some("Google Drive");
+        }
     }
-    let display_content =
-        if youtube_id.is_some() && catalog::youtube_id(content.trim()) == youtube_id {
-            ""
-        } else {
-            content
-        };
     let attachment = !text(&post, "attachment_path").is_empty();
     let attachment_name = text(&post, "attachment_name");
     let kind = if attachment {
@@ -451,9 +472,7 @@ pub fn post_view(mut post: Value) -> Value {
         "id": photo["id"], "name": photo["name"], "url": format!("{post_url}/foto/{}", encoded(text(photo, "id"))),
         "album_url": post_url, "kind": "image",
     })).collect();
-    let thumbnail = if let Some(thumbnail) = &video_thumbnail {
-        thumbnail.clone()
-    } else if let Some(photo) = photo_items.first() {
+    let cover = if let Some(photo) = photo_items.first() {
         text(photo, "url").to_owned()
     } else if kind == "image" {
         inline_url.clone()
@@ -467,6 +486,7 @@ pub fn post_view(mut post: Value) -> Value {
             }
         )
     };
+    let thumbnail = video_thumbnail.as_ref().unwrap_or(&cover).clone();
     let mut media = photo_items.clone();
     if matches!(kind, "image" | "video") {
         media.push(
@@ -496,8 +516,10 @@ pub fn post_view(mut post: Value) -> Value {
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);
     post["video_link"] = json!(video_link);
-    post["youtube_id"] = json!(youtube_id);
+    post["video_embed"] = json!(video_embed);
+    post["video_provider"] = json!(video_provider);
     post["video_thumbnail"] = json!(video_thumbnail);
+    post["cover"] = json!(cover);
     post["article_content"] = article_content;
     post["sub_label"] = json!(sub_label);
     post["date"] = json!(date);
@@ -529,7 +551,7 @@ mod video_tests {
             let post = post_view(
                 json!({ "section": "pojok_serba_serbi", "sub_section": "gallery_other_event", "title": "Bola", "content": url }),
             );
-            assert_eq!(post["youtube_id"], "hiQLx99jIB4");
+            assert_eq!(post["video_provider"], "YouTube");
             assert_eq!(
                 post["thumbnail"],
                 "https://i.ytimg.com/vi/hiQLx99jIB4/hqdefault.jpg"
@@ -540,7 +562,8 @@ mod video_tests {
                 .unwrap()
                 .render(json!({ "post": post, "viewer": {}, "sidebar": {} }))
                 .unwrap();
-            assert!(html.contains("data-pa-youtube=\"hiQLx99jIB4\""));
+            assert!(html.contains("data-pa-video-embed="));
+            assert!(html.contains("youtube-nocookie.com&#x2f;embed&#x2f;hiQLx99jIB4"));
             assert!(html.contains("Buka di YouTube"));
         }
         assert!(
@@ -549,8 +572,30 @@ mod video_tests {
         assert!(catalog::youtube_id("https://youtu.be/hiQLx99jIB4-ab").is_none());
         let post =
             post_view(json!({ "section": "news", "content": "https://youtu.be/hiQLx99jIB4" }));
-        assert!(post["youtube_id"].is_null());
+        assert!(post["video_embed"].is_null());
         assert_eq!(post["article_content"], "https://youtu.be/hiQLx99jIB4");
+    }
+
+    #[test]
+    fn google_drive_file_links_render_preview_and_keep_the_resource_key() {
+        let post = post_view(
+            json!({ "section": "pojok_serba_serbi", "sub_section": "gallery_project", "title": "Video Drive",
+            "content": "https://drive.google.com/file/d/abc-123_def/view?usp=sharing&resourcekey=0-test" }),
+        );
+        assert_eq!(post["video_provider"], "Google Drive");
+        assert_eq!(
+            post["thumbnail"],
+            "https://drive.google.com/thumbnail?id=abc-123_def&sz=w640&resourcekey=0-test"
+        );
+        assert_eq!(
+            post["video_embed"],
+            "https://drive.google.com/file/d/abc-123_def/preview?resourcekey=0-test"
+        );
+        assert_eq!(post["article_content"], "");
+        assert!(
+            catalog::drive_file("https://drive.google.com.example.test/file/d/abc/view").is_none()
+        );
+        assert!(catalog::drive_file("https://drive.google.com/drive/folders/abc").is_none());
     }
 }
 

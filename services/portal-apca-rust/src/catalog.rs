@@ -107,6 +107,43 @@ pub fn youtube_id(value: &str) -> Option<String> {
     .then_some(id)
 }
 
+pub fn drive_file(value: &str) -> Option<(String, Option<String>)> {
+    let url = url::Url::parse(value).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str() != Some("drive.google.com")
+        || !value.contains("://")
+        || value.contains(|character: char| character.is_whitespace() || character.is_control())
+    {
+        return None;
+    }
+
+    let query = |name| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let path: Vec<_> = url
+        .path()
+        .trim_end_matches('/')
+        .split('/')
+        .skip(1)
+        .collect();
+    let id = match path.as_slice() {
+        ["file", "d", id] | ["file", "d", id, "view" | "preview"] => (*id).to_owned(),
+        ["open" | "uc"] => query("id")?,
+        _ => return None,
+    };
+    let valid_identifier = |value: &str| {
+        !value.is_empty()
+            && value.len() <= 128
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    };
+
+    valid_identifier(&id).then(|| (id, query("resourcekey").filter(|key| valid_identifier(key))))
+}
+
 const TIPS: (&str, &str) = ("informasi_tips", "Informasi & Tips Menarik");
 
 #[derive(Serialize)]

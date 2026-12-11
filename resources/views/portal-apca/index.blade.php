@@ -140,8 +140,8 @@
                         @php($video = $post->externalVideo())
                         <article class="pa-news-row">
                             <a class="pa-news-thumb" href="{{ route('portal-apca.show', $post) }}" aria-label="{{ $post->title }}">
-                                <img src="{{ $post->thumbnailUrl() }}" alt="" loading="lazy" decoding="async">
-                                @if($video['youtube_id'] || $post->isVideoAttachment())
+                                <img src="{{ $video['thumbnail'] ?? $post->coverUrl() }}" @if($video['thumbnail']) data-pa-cover="{{ $post->coverUrl() }}" @endif alt="" loading="lazy" decoding="async">
+                                @if($video['embed'] || $post->isVideoAttachment())
                                     <span class="pa-video-badge">Video</span>
                                 @endif
                             </a>
@@ -167,7 +167,7 @@
                                     {{ $post->summary ?: \Illuminate\Support\Str::limit(strip_tags($video['content']), 170) }}
                                 </p>@endif
                                 @if($video['url'])
-                                    <a class="pa-readmore" href="{{ $video['youtube_id'] ? route('portal-apca.show', $post).'#video' : $video['url'] }}" aria-label="Tonton video {{ $post->title }}">Tonton video</a>
+                                    <a class="pa-readmore" href="{{ $video['embed'] ? route('portal-apca.show', $post).'#video' : $video['url'] }}" aria-label="Tonton video {{ $post->title }}">Tonton video</a>
                                 @endif
                             </div>
                         </article>
