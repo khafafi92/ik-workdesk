@@ -13,6 +13,7 @@
     $steps = ! $editable && $decisions->isNotEmpty()
         ? $decisions->pluck('label')->all()
         : ($editable && ! empty($plan) ? collect($plan)->pluck('label')->all() : \App\Services\Finance\RequestApprovals::steps($kind, 'KPMOG'));
+    $draftVoucherNumber = (int) $record?->department_id === (int) ($data['department_id'] ?? 0) ? $record?->invoice_reference : null;
 @endphp
 <article @class([
     'travel-sheet',
@@ -127,14 +128,10 @@
             </div>
             <div class="kpmog-pv-meta-col">
                 <div class="kpmog-pv-line-row">
-                    <label for="pv-voucher-no">Voucher No.</label>
+                    <span>Voucher No.</span>
                     <span>:</span>
                     <div class="kpmog-pv-underline-val">
-                        @if($editable)
-                            <input id="pv-voucher-no" type="text" wire:model="input.invoice_reference" placeholder="{{ __('Auto on save (optional)') }}">
-                        @else
-                            {{ $record->reference() }}
-                        @endif
+                        {{ $editable ? ($draftVoucherNumber ?? 'Otomatis saat draft disimpan') : $record->reference() }}
                     </div>
                 </div>
                 <div class="kpmog-pv-line-row">

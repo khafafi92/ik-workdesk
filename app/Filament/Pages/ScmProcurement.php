@@ -183,8 +183,7 @@ class ScmProcurement extends Page
     public const FINANCE_APPROVAL_DOCUMENTS = [
         'payment_request' => ['payment', 'APCA', 'Payment Request APCA'],
         'reimbursement' => ['reimbursement', 'APCA', 'Form Reimbursement APCA'],
-        'payment' => ['payment', 'KPMOG', 'PV KPMOG'],
-        'expense_report' => ['expense_report', 'KPMOG', 'ER KPMOG'],
+        'payment' => ['payment', 'KPMOG', 'PV / ER KPMOG'],
     ];
 
     public function updatedApprovalDocument(): void
@@ -351,6 +350,7 @@ class ScmProcurement extends Page
             $this->section = 'settings';
         }
         $document = request()->query('dokumen');
+        $document = $document === 'expense_report' ? 'payment' : $document;
         if ($this->section === 'settings') {
             if ($configureTravel && (! $configure || $document === 'travel')) {
                 $this->approvalDocument = 'travel';

@@ -49,6 +49,7 @@ class TravelApprovalRules extends Page
     {
         if (! $embedded) {
             $document = request()->query('dokumen', 'travel');
+            $document = $document === 'expense_report' ? 'payment' : $document;
             if ($document === 'travel' && ! self::canConfigureTravel()) {
                 $document = 'payment_request';
             }

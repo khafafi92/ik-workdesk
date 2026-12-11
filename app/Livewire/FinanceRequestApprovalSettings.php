@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Models\Department;
-use App\Models\FinanceRequest;
 use App\Models\FinanceRequestPolicy;
 use App\Models\User;
 use App\Services\Finance\RequestApprovals;
@@ -41,7 +40,7 @@ class FinanceRequestApprovalSettings extends Component
 
     public function mount(string $kind, ?string $fixedCompany = null): void
     {
-        abort_unless(isset(FinanceRequest::KINDS[$kind]), 404);
+        abort_unless(in_array($kind, ['payment', 'reimbursement'], true), 404);
         $this->kind = $kind;
         $this->fixedCompany = $fixedCompany;
         $this->company = $fixedCompany ?? RequestApprovals::companies($kind)[0];
@@ -79,7 +78,7 @@ class FinanceRequestApprovalSettings extends Component
         $this->policyId = $policy?->id;
         $this->version = $policy?->version ?? 0;
         $steps = RequestApprovals::steps($this->kind, $this->company);
-        $this->reviewers = $policy?->reviewersForEditing() ?? array_fill(0, count($steps), '');
+        $this->reviewers = $policy?->reviewersForSteps() ?? array_fill(0, count($steps), '');
         $this->resetValidation();
     }
 

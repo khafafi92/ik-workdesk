@@ -1,10 +1,15 @@
 <div class="scm-workspace">
     @if($installed)
-        <p>Aturan departemen didahulukan. Jika belum ada, sistem memakai aturan semua departemen atau jalur SCM yang sesuai. Perubahan berlaku saat pengajuan berikutnya dikirim.</p>
+        @php($isVoucher = $kind === 'payment' && $loadedCompany === 'KPMOG')
+        @if($isVoucher)
+            <p>PV dan Expense Report memakai penandatangan yang sama. WorkDesk memakai aturan Semua departemen jika belum ada aturan untuk departemen pemohon. Perubahan berlaku saat pengajuan berikutnya dikirim.</p>
+        @else
+            <p>Aturan departemen didahulukan. Jika belum ada, sistem memakai aturan semua departemen atau jalur SCM yang sesuai. Perubahan berlaku saat pengajuan berikutnya dikirim.</p>
+        @endif
         @if($kind === 'reimbursement' && !$fixedCompany)
             <p>Untuk reimbursement KPMOG, ER dan LPJ memakai aturan approval masing-masing.
                 @if($canConfigureLpj)<a href="{{ \App\Filament\Pages\ScmProcurement::travelApprovalUrl() }}">Buka aturan SPD / LPJ</a>@endif
-                <a href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'expense_report']) }}">Buka aturan ER</a>
+                <a href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'payment']) }}">Buka Master Approval PV / ER</a>
             </p>
         @endif
         <form wire:submit="save">
@@ -27,7 +32,7 @@
                 <div class="scm-grid" wire:key="finance-reviewers-{{ $loadedCompany }}-{{ $loadedDepartment }}" role="group" aria-label="Urutan approval {{ $loadedCompany }}">
                     @foreach($steps as $index => $label)
                         <div class="scm-field">
-                            <label for="finance-reviewer-{{ $index }}">{{ $label }} *</label>
+                            <label for="finance-reviewer-{{ $index }}">{{ $label }}{{ $isVoucher ? ' by' : '' }} *</label>
                             <select id="finance-reviewer-{{ $index }}" wire:model="reviewers.{{ $index }}" required
                                 @error('reviewers.'.$index) aria-invalid="true" aria-describedby="finance-reviewer-error-{{ $index }}" @enderror>
                                 <option value="">Pilih approver</option>
@@ -47,13 +52,13 @@
         <p role="status" wire:loading wire:target="save">Menyimpan master approval?</p>
         <div class="scm-scroll" role="region" aria-label="Daftar master approval" tabindex="0">
             <table>
-                <thead><tr><th scope="col">Perusahaan / divisi</th>@foreach($steps as $label)<th scope="col">{{ $label }}</th>@endforeach<th scope="col">Tindakan</th></tr></thead>
+                <thead><tr><th scope="col">Perusahaan / divisi</th>@foreach($steps as $label)<th scope="col">{{ $label }}{{ $isVoucher ? ' by' : '' }}</th>@endforeach<th scope="col">Tindakan</th></tr></thead>
                 <tbody>
                     @forelse($rules as $rule)
                         <tr wire:key="finance-policy-{{ $rule->id }}">
                             <td>{{ $rule->company }}<br>{{ $departments[$rule->approval_department_id] ?? 'Departemen tidak tersedia' }}</td>
                             @foreach($steps as $index => $label)
-                                <td>{{ $users->get($rule->reviewersForEditing()[$index] ?? 0)?->name ?? 'Belum diatur' }}</td>
+                                <td>{{ $users->get($rule->reviewersForSteps()[$index] ?? 0)?->name ?? 'Belum diatur' }}</td>
                             @endforeach
                             <td><div class="scm-actions"><button type="button" wire:click="editPolicy({{ $rule->approval_department_id }})" wire:loading.attr="disabled" aria-label="Edit {{ $rule->company }} {{ $departments[$rule->approval_department_id] ?? 'departemen' }}">Edit</button>
                                 <button type="button" wire:click="deletePolicy({{ $rule->id }}, {{ $rule->version }})"

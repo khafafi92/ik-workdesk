@@ -38,12 +38,14 @@ class KpmogForms
         $sheet = $workbook->getActiveSheet();
         $sheet->setTitle(strtoupper($template));
         $this->replaceLogo($sheet);
-        $reviewers = $record->approvals->where('round', $record->round)->where('status', 'approved')->pluck('reviewer_name', 'label')->all();
+        $approvals = $record->approvals->where('round', $record->round);
+        $reviewers = $approvals->where('status', 'approved')->pluck('reviewer_name', 'label')->all();
+        $hasCrosscheck = $approvals->contains('label', 'Crosschecked');
 
         if ($expenseReport) {
-            $this->expenseReport($sheet, $record, $reviewers);
+            $this->expenseReport($sheet, $record, $reviewers, $hasCrosscheck);
         } else {
-            $this->voucher($sheet, $record, $reviewers);
+            $this->voucher($sheet, $record, $reviewers, $hasCrosscheck);
         }
 
         return $workbook;
@@ -71,19 +73,30 @@ class KpmogForms
         $drawing->setWorksheet($sheet);
     }
 
-    private function voucher(Worksheet $sheet, FinanceRequest $record, array $reviewers): void
+    private function voucher(Worksheet $sheet, FinanceRequest $record, array $reviewers, bool $hasCrosscheck): void
     {
         $data = $record->data;
         $method = $data['method'] ?? '';
+        if (! $hasCrosscheck) {
+            foreach ([[36, 36], [37, 39], [40, 40]] as [$top, $bottom]) {
+                $sheet->unmergeCells("L{$top}:N{$bottom}");
+                $sheet->unmergeCells("O{$top}:Q{$bottom}");
+                $sheet->mergeCells("L{$top}:Q{$bottom}");
+            }
+        }
         $this->text($sheet, [
             'V8' => ': '.$record->reference(), 'V9' => ': '.$record->issued_on->format('d/m/Y'),
             'H11' => $data['paid_to'] ?? '', 'H14' => $method === 'cash' ? 'X' : '',
             'H16' => $method === 'cheque' ? 'X' : '', 'Q14' => $method === 'transfer' ? 'X' : '',
             'M16' => $data['cheque_number'] ?? '', 'V15' => $data['account_name'] ?? '',
             'V16' => $data['account_number'] ?? '', 'V17' => $data['bank'] ?? '',
+            'L36' => 'Acknowledged by,',
             'E21' => self::amountInWords($record->total_minor), 'I40' => $data['applicant'],
-            'L40' => $reviewers['Acknowledged'] ?? '', 'O40' => $reviewers['Crosschecked'] ?? '', 'R40' => $reviewers['Approved'] ?? '',
+            'L40' => $reviewers['Acknowledged'] ?? '', 'R40' => $reviewers['Approved'] ?? '',
         ]);
+        if ($hasCrosscheck) {
+            $this->text($sheet, ['O40' => $reviewers['Crosschecked'] ?? '']);
+        }
         $sheet->setCellValue('H19', $record->total_minor / 100);
         $sheet->getStyle('H19')->getNumberFormat()->setFormatCode('#,##0.00');
         $sheet->mergeCells('I25:U31');
@@ -91,7 +104,7 @@ class KpmogForms
         $sheet->getStyle('I25')->getAlignment()->setWrapText(true)->setVertical('top');
     }
 
-    private function expenseReport(Worksheet $sheet, FinanceRequest $record, array $reviewers): void
+    private function expenseReport(Worksheet $sheet, FinanceRequest $record, array $reviewers, bool $hasCrosscheck): void
     {
         $data = $record->data;
         $extraRows = max(0, count($data['lines']) - 11);
@@ -112,13 +125,26 @@ class KpmogForms
             $record->files->isNotEmpty() ? 'Nota terlampir di WorkDesk' : '',
         ]);
         $footer = 45 + $extraRows;
+        if ($hasCrosscheck) {
+            $this->text($sheet, ['F'.$footer => $reviewers['Crosschecked'] ?? '']);
+        } else {
+            $heading = $footer - 5;
+            $signature = $footer - 4;
+            $signatureEnd = $footer - 1;
+            $sheet->unmergeCells("F{$heading}:G{$heading}");
+            $sheet->unmergeCells("E{$signature}:E{$signatureEnd}");
+            $sheet->unmergeCells("F{$footer}:G{$footer}");
+            $sheet->mergeCells("E{$heading}:G{$heading}");
+            $sheet->mergeCells("E{$signature}:G{$signatureEnd}");
+            $sheet->mergeCells("E{$footer}:G{$footer}");
+        }
         $this->text($sheet, [
             'D9' => ': '.$data['description'], 'I9' => $record->issued_on->format('d/m/Y'),
             'I10' => $data['report_category'], 'I11' => $data['project_code'] ?? '',
             'E15' => $data['applicant'], 'E16' => $data['department'],
             'I15' => $data['position'] ?? '', 'I16' => $data['manager'] ?? '',
             'D'.(34 + $extraRows) => implode(' · ', $note), 'C'.$footer => $data['applicant'],
-            'E'.$footer => $reviewers['Acknowledged'] ?? '', 'F'.$footer => $reviewers['Crosschecked'] ?? '', 'H'.$footer => $reviewers['Approved'] ?? '',
+            'E'.$footer => $reviewers['Acknowledged'] ?? '', 'H'.$footer => $reviewers['Approved'] ?? '',
         ]);
         $this->wrap($sheet, 'D9', ': '.$data['description'], 47, 60.75);
         if ($note) {

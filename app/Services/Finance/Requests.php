@@ -193,7 +193,7 @@ class Requests
             'input.travel_document_id' => $expenseReport ? 'exclude' : 'nullable|integer',
             'input.payment_voucher_id' => $payment ? 'exclude' : 'nullable|integer',
             'input.issued_on' => 'required|date_format:Y-m-d',
-            'input.invoice_reference' => $payment ? 'nullable|string|max:80' : 'exclude',
+            'input.invoice_reference' => $payment && ! $isVoucher ? 'nullable|string|max:80' : 'exclude',
             'input.description' => 'required|string|max:1000',
             'input.paid_to' => $isVoucher ? 'required|string|max:200' : 'exclude',
             'input.cheque_number' => $isVoucher ? 'exclude_unless:input.method,cheque|nullable|string|max:80' : 'exclude',
@@ -293,10 +293,15 @@ class Requests
             $data = [...$data, 'advance_minor' => $advance, 'balance_to_vendor_minor' => $advance - $totals['total_minor'],
                 'position' => $requester->employee?->position, 'manager' => $requester->employee?->supervisor?->name];
         }
+        $reference = filled($fields['invoice_reference'] ?? null) ? strtoupper(trim($fields['invoice_reference'])) : null;
+        if ($isVoucher) {
+            $reference = $record->requiresInvoice() && (int) $record->department_id === (int) $department->id ? $record->invoice_reference : null;
+            $reference ??= app(VoucherNumbers::class)->next($department, $fields['company']);
+        }
         $record->fill([
             ...collect($fields)->only(['kind', 'company', 'issued_on'])->all(),
             'department_id' => $department->id, 'travel_document_id' => $sourceId, 'payment_voucher_id' => $voucherId, 'procurement_id' => $purchaseRequest?->id,
-            'invoice_reference' => filled($fields['invoice_reference'] ?? null) ? strtoupper(trim($fields['invoice_reference'])) : null,
+            'invoice_reference' => $reference,
             'total_minor' => $totals['total_minor'], 'version' => $version + 1, 'requester_id' => $requester->id,
             'data' => [...$data, 'applicant' => $requester->name, 'department' => $department->name],
         ])->save();
@@ -375,6 +380,9 @@ class Requests
                 throw ValidationException::withMessages(['request' => 'Lengkapi nama pemilik rekening, bank, dan nomor rekening sebelum mengajukan.']);
             }
             $plan = app(RequestApprovals::class)->plan($record);
+            if ($record->requiresInvoice() && $record->invoice_reference === null) {
+                $record->invoice_reference = app(VoucherNumbers::class)->next($record->department, $record->company);
+            }
             $record->update(['status' => 'submitted', 'round' => $record->round + 1, 'version' => $version + 1, 'submitted_at' => now()]);
             $record->approvals()->createMany(array_map(fn ($step) => [...$step, 'round' => $record->round], $plan));
             $this->notify($plan[0]['user_id'], $record, 'Perlu persetujuan');

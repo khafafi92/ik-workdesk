@@ -17,9 +17,11 @@ use App\Livewire\FinanceRequestApprovalSettings;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\FinanceRequest;
+use App\Models\FinanceRequestPolicy;
 use App\Models\ModuleAvailability;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\Scm\ApprovalRoute;
 use App\Models\Scm\Procurement;
 use App\Models\TravelDocument;
 use App\Models\User;
@@ -114,7 +116,7 @@ class FinanceRequestsTest extends TestCase
             ->set('reviewers', [$manager->id, $finance->id, $head->id])
             ->call('save')->assertHasNoErrors()->assertSet('version', 1);
         $policies = app(RequestApprovals::class);
-        $policies->save($admin, 'KPMOG', 'payment', [$apca->id, $finance->id, $head->id], 0);
+        $policies->save($admin, 'KPMOG', 'payment', [$apca->id, $head->id], 0);
         $requests = app(Requests::class);
         $draft = $requests->save($applicant, $this->input($applicant, 'APCA', 'reimbursement'), null, 0);
         $submitted = $requests->submit($applicant, $draft->id, $draft->version);
@@ -270,14 +272,18 @@ class FinanceRequestsTest extends TestCase
         $applicant = $this->applicant();
         $admin = User::factory()->create(['is_admin' => true]);
         $reviewers = User::factory()->count(3)->create(['is_admin' => false]);
-        $policies = app(RequestApprovals::class);
-        $policies->save($admin, 'KPMOG', 'payment', $reviewers->pluck('id')->all(), 0);
-        $policies->save($admin, 'KPMOG', 'expense_report', $reviewers->pluck('id')->all(), 0);
+        FinanceRequestPolicy::create(['company' => 'KPMOG', 'kind' => 'expense_report',
+            'approval_department_id' => $applicant->employee->department_id,
+            'reviewers' => [$reviewers[1]->id, $reviewers[2]->id, $reviewers[0]->id], 'version' => 1]);
         $requests = app(Requests::class);
+        ApprovalRoute::create(['company' => 'KPMOG', 'department_id' => $applicant->employee->department_id,
+            'acknowledger_id' => $reviewers[1]->id, 'cbo_id' => $reviewers[2]->id]);
 
+        $applicant->employee->department->update(['code' => 'IT']);
         $component = Livewire::actingAs($applicant)->test(FinanceRequests::class)->call('newRequest')
             ->set('input', [...$this->input($applicant, 'KPMOG', 'payment'), 'paid_to' => 'Penerima QA', 'voucher_amount' => '100000'])
-            ->call('saveRequest')->assertHasNoErrors()
+            ->assertSee('Otomatis saat draft disimpan')->assertSee('di Master Approval PV')
+            ->call('saveRequest')->assertHasNoErrors()->assertSee('01/IT-KPMOG')
             ->assertSet('attachmentKind', 'invoice');
         $component->call('submitRequest')->assertHasErrors(['request'])->assertSee('wajib memiliki lampiran Invoice')
             ->set('attachmentKind', 'support')
@@ -285,20 +291,36 @@ class FinanceRequestsTest extends TestCase
             ->call('uploadAttachment')->assertHasNoErrors()->call('submitRequest')->assertHasErrors(['request'])
             ->set('attachmentKind', 'invoice')
             ->set('attachment', UploadedFile::fake()->createWithContent('invoice.pdf', "%PDF-1.4\n"))
-            ->call('uploadAttachment')->assertHasNoErrors()->call('submitRequest')->assertHasNoErrors();
+            ->call('uploadAttachment')->assertHasNoErrors()->call('submitRequest')->assertHasErrors(['request']);
+
+        FinanceRequestPolicy::create(['company' => 'KPMOG', 'kind' => 'payment', 'approval_department_id' => 0,
+            'reviewers' => $reviewers->modelKeys(), 'version' => 1]);
+        $this->actingAs($admin)->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'payment']))
+            ->assertOk()->assertSee('PV / ER KPMOG')->assertSee('Acknowledged by')->assertDontSee('Crosschecked by');
+        $this->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'expense_report']))
+            ->assertOk()->assertSee('PV dan Expense Report memakai penandatangan yang sama.');
+        Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => 'payment', 'fixedCompany' => 'KPMOG'])
+            ->assertSet('reviewers', [$reviewers[0]->id, $reviewers[2]->id])->call('save')->assertHasNoErrors();
+        $this->actingAs($applicant);
+        $component->call('submitRequest')->assertHasNoErrors();
         $voucher = FinanceRequest::sole();
         $this->assertSame('submitted', $voucher->status);
         $this->assertSame(['support', 'invoice'], $voucher->files()->orderBy('id')->pluck('kind')->all());
-        $this->assertSame(['Acknowledged', 'Crosschecked', 'Approved'], $voucher->approvals->pluck('label')->all());
+        $this->assertSame(['Acknowledged', 'Approved'], $voucher->approvals->pluck('label')->all());
+        $this->assertSame([$reviewers[0]->id, $reviewers[2]->id], $voucher->approvals->pluck('user_id')->all());
         $this->actingAs($applicant)->get(route('finance.requests.print', $voucher->id))
-            ->assertOk()->assertSee('Penerima QA')->assertSee('Says:')->assertSee('Seratus ribu rupiah');
-        $download = $this->get(route('finance.requests.excel', $voucher->id))->assertOk()->assertDownload('pay-'.$voucher->id.'.xlsx');
+            ->assertOk()->assertSee('01/IT-KPMOG')->assertSee('Penerima QA')->assertSee('Says:')->assertSee('Seratus ribu rupiah')
+            ->assertSee('Requested by')->assertSee('Acknowledged by')->assertSee('Approved by')->assertDontSee('Crosschecked by');
+        $download = $this->get(route('finance.requests.excel', $voucher->id))->assertOk()->assertDownload('01it-kpmog.xlsx');
         $downloaded = tempnam(sys_get_temp_dir(), 'workdesk-pv-');
         try {
             file_put_contents($downloaded, $download->streamedContent());
             $sheet = IOFactory::createReader('Xlsx')->load($downloaded)->getActiveSheet();
             $this->assertSame('B1:AD45', $sheet->getPageSetup()->getPrintArea());
             $this->assertArrayHasKey('D8:M9', $sheet->getMergeCells());
+            $this->assertArrayHasKey('L36:Q36', $sheet->getMergeCells());
+            $this->assertSame(': 01/IT-KPMOG', $sheet->getCell('V8')->getValue());
+            $this->assertSame('Acknowledged by,', $sheet->getCell('L36')->getValue());
             $this->assertCount(1, $sheet->getDrawingCollection());
             $this->assertSame('KPMOG', $sheet->getDrawingCollection()->offsetGet(0)->getName());
             $this->assertSame(208, $sheet->getDrawingCollection()->offsetGet(0)->getWidth());
@@ -311,7 +333,7 @@ class FinanceRequestsTest extends TestCase
 
         $newEr = ExpenseReports::getUrl(['pv' => $voucher->id]);
         $this->get($newEr)->assertNotFound();
-        foreach ($reviewers as $reviewer) {
+        foreach ([$reviewers[0], $reviewers[2]] as $reviewer) {
             $voucher = $requests->decide($reviewer, $voucher->id, $voucher->version, true, '');
         }
         $component->call('refreshProgress')->assertSet('version', $voucher->version)->assertSee('Disetujui')->assertSee('Buat ER Penyelesaian');
@@ -329,10 +351,19 @@ class FinanceRequestsTest extends TestCase
         $this->assertSame(10000000, $er->data['advance_minor']);
         $this->assertSame(8449950, $er->data['balance_to_vendor_minor']);
         $this->assertSame('submitted', $er->status);
+        $this->assertSame(['Acknowledged', 'Approved'], $er->approvals->pluck('label')->all());
+        $this->assertSame($voucher->approvals->pluck('user_id')->all(), $er->approvals->pluck('user_id')->all());
         $this->get($newEr)->assertNotFound();
         $this->get(route('finance.requests.print', $er->id))->assertOk()->assertSee('Balance to Vendor')->assertSee('IDR 84.499,50')
-            ->assertSee('struk.pdf')->assertDontSee('invoice.pdf');
+            ->assertSee('struk.pdf')->assertDontSee('invoice.pdf')->assertSee('Acknowledged by')->assertSee('Approved by')->assertDontSee('Crosschecked by');
         $this->get(route('finance.requests.excel', $er->id))->assertDownload('er-'.$er->id.'.xlsx');
+        foreach ([$reviewers[0], $reviewers[2]] as $reviewer) {
+            $er = $requests->decide($reviewer, $er->id, $er->version, true, '');
+        }
+        $this->assertSame('approved', $er->status);
+        $sheet = app(KpmogForms::class)->workbook($er)->getActiveSheet();
+        $this->assertSame($reviewers[0]->name, $sheet->getCell('E45')->getValue());
+        $this->assertSame($reviewers[2]->name, $sheet->getCell('H45')->getValue());
         try {
             $requests->save($applicant, $input, null, 0);
             $this->fail('PV cannot be used for a second ER.');
@@ -352,6 +383,27 @@ class FinanceRequestsTest extends TestCase
         $this->assertSame(0, FinanceRequest::where('kind', 'reimbursement')->count());
     }
 
+    public function test_voucher_numbers_continue_existing_references_and_are_scoped_to_the_department(): void
+    {
+        $applicant = $this->applicant();
+        $other = $this->applicant();
+        $applicant->employee->department->update(['code' => 'IT']);
+        $other->employee->department->update(['code' => 'HR']);
+        $legacy = FinanceRequest::create(['kind' => 'payment', 'company' => 'KPMOG', 'created_by' => $applicant->id,
+            'department_id' => $applicant->employee->department_id, 'issued_on' => '2026-11-25', 'invoice_reference' => '99/IT-KPMOG',
+            'status' => 'approved', 'data' => [], 'total_minor' => 100]);
+        $requests = app(Requests::class);
+        $fields = ['paid_to' => 'Penerima QA', 'voucher_amount' => '10000', 'invoice_reference' => 'OVERRIDE'];
+        $input = [...$this->input($applicant, 'KPMOG', 'payment'), ...$fields];
+
+        $first = $requests->save($applicant, $input, null, 0);
+        $this->assertSame('100/IT-KPMOG', $first->reference());
+        $this->assertSame('100/IT-KPMOG', $requests->save($applicant, $input, $first->id, $first->version)->reference());
+        $this->assertSame('101/IT-KPMOG', $requests->save($applicant, $input, null, 0)->reference());
+        $this->assertSame('01/HR-KPMOG', $requests->save($other, [...$this->input($other, 'KPMOG', 'payment'), ...$fields], null, 0)->reference());
+        $this->assertSame('99/IT-KPMOG', $legacy->fresh()->reference());
+    }
+
     public function test_er_workbook_extends_original_rows_and_keeps_all_amounts_and_text(): void
     {
         $applicant = $this->applicant();
@@ -362,12 +414,22 @@ class FinanceRequestsTest extends TestCase
         $this->assertSame('B2:J47', $sheet->getPageSetup()->getPrintArea());
         $this->assertSame('KPM_OG-FRM-082a', $sheet->getCell('I2')->getValue());
         $this->assertArrayHasKey('B7:J8', $sheet->getMergeCells());
+        $this->assertArrayHasKey('E41:G41', $sheet->getMergeCells());
+        $this->assertNull($sheet->getCell('F41')->getValue());
         $this->assertSame('=SUM(1,1)', $sheet->getCell('E21')->getValue());
         $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('E21')->getDataType());
         $this->assertEquals(12, $sheet->getCell('C32')->getValue());
         $this->assertEquals(12000, $sheet->getCell('I33')->getCalculatedValue());
         $this->assertEquals(-12000, $sheet->getCell('I35')->getCalculatedValue());
         $this->actingAs($this->applicant())->get(route('finance.requests.excel', $report->id))->assertNotFound();
+
+        $reviewer = User::factory()->create();
+        $report->update(['round' => 1, 'status' => 'submitted']);
+        $report->approvals()->create(['round' => 1, 'step' => 2, 'label' => 'Crosschecked', 'user_id' => $reviewer->id,
+            'reviewer_name' => $reviewer->name, 'status' => 'approved', 'decided_at' => now()]);
+        $legacySheet = app(KpmogForms::class)->workbook($report->fresh())->getActiveSheet();
+        $this->assertSame('Crosschecked by,', $legacySheet->getCell('F41')->getValue());
+        $this->assertSame($reviewer->name, $legacySheet->getCell('F46')->getValue());
     }
 
     public function test_apca_has_its_own_forms_and_uses_the_apca_excel_masters(): void

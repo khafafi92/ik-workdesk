@@ -22,12 +22,16 @@ class RequestApprovals
     private const STEPS = [
         'payment' => ['Approved'],
         'reimbursement' => ['Approved', 'Checked', 'Received'],
-        'expense_report' => ['Acknowledged', 'Crosschecked', 'Approved'],
     ];
 
     public static function steps(string $kind, string $company): array
     {
-        return $kind === 'payment' && $company === 'KPMOG' ? self::STEPS['expense_report'] : self::STEPS[$kind];
+        return self::usesVoucherMaster($kind, $company) ? ['Acknowledged', 'Approved'] : self::STEPS[$kind];
+    }
+
+    private static function usesVoucherMaster(string $kind, string $company): bool
+    {
+        return $company === 'KPMOG' && in_array($kind, ['payment', 'expense_report'], true);
     }
 
     public static function canConfigure(?User $user): bool
@@ -85,6 +89,7 @@ class RequestApprovals
     public function delete(User $actor, string $company, string $kind, int $id, int $version): int
     {
         abort_unless(self::canConfigure($actor), 403);
+        abort_unless(isset(self::STEPS[$kind]) && in_array($company, self::companies($kind), true), 422);
 
         return DB::transaction(function () use ($actor, $company, $kind, $id, $version): int {
             $policy = FinanceRequestPolicy::where(compact('company', 'kind'))->whereKey($id)->lockForUpdate()->firstOrFail();
@@ -103,23 +108,30 @@ class RequestApprovals
 
     public function plan(FinanceRequest $request): array
     {
-        $policy = FinanceRequestPolicy::where(['company' => $request->company, 'kind' => $request->kind])
+        $usesVoucherMaster = self::usesVoucherMaster($request->kind, $request->company);
+        $masterKind = $usesVoucherMaster ? 'payment' : $request->kind;
+        $policy = FinanceRequestPolicy::where(['company' => $request->company, 'kind' => $masterKind])
             ->whereIn('approval_department_id', [0, (int) $request->department_id])
             ->orderByDesc('approval_department_id')->first();
         $steps = self::steps($request->kind, $request->company);
-        if (! $policy || count($policy->reviewers) !== count($steps)) {
-            if ($scmPlan = $this->planFromScm($request)) {
+        $reviewers = $policy?->reviewersForSteps() ?? [];
+        if (count($reviewers) !== count($steps) || in_array('', $reviewers, true)) {
+            if (! $usesVoucherMaster && ($scmPlan = $this->planFromScm($request))) {
                 return $scmPlan;
+            }
+
+            if ($usesVoucherMaster) {
+                throw ValidationException::withMessages(['request' => 'Tetapkan Acknowledged by dan Approved by di Master Approval PV / ER sebelum mengirim pengajuan.']);
             }
 
             throw ValidationException::withMessages(['request' => $policy
                 ? 'Lengkapi semua tahap approval di Master Approval SCM sebelum pengajuan dikirim.'
                 : 'Aturan approval belum tersedia di Master Approval SCM untuk perusahaan dan departemen ini. Hubungi pengelola Master Approval.']);
         }
-        $users = User::with('employee')->findMany($policy->reviewers)->keyBy('id');
+        $users = User::with('employee')->findMany($reviewers)->keyBy('id');
 
-        return array_map(function ($label, $step) use ($request, $users, $policy): array {
-            $user = $users->get($policy->reviewers[$step] ?? null);
+        return array_map(function ($label, $step) use ($request, $users, $reviewers): array {
+            $user = $users->get($reviewers[$step] ?? null);
             if (! $user?->isActiveForAccess() || (int) $user->id === $request->requesterId()) {
                 throw ValidationException::withMessages(['request' => "Tahap {$label} memerlukan approver aktif yang berbeda dari pemohon. Hubungi pengelola Master Approval."]);
             }

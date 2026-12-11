@@ -6,7 +6,7 @@
         $filterCompanies = array_combine(\App\Models\FinanceRequest::COMPANIES, \App\Models\FinanceRequest::COMPANIES);
         $statuses = \App\Models\FinanceRequest::STATUSES;
         $expenseReport = $kind === 'expense_report';
-        $financeApprovalTabs = ['expense_report' => 'expense_report', 'reimbursement' => 'reimbursement',
+        $financeApprovalTabs = ['expense_report' => 'payment', 'reimbursement' => 'reimbursement',
             'payment' => $fixedCompany === 'APCA' ? 'payment_request' : 'payment'];
     @endphp
     <div @class(['travel-workspace', 'finance-travel', 'travel-editor' => $editable])
@@ -96,7 +96,7 @@
                     <p class="travel-rule-notice" role="status">{{ $planError }}
                         <button type="button" class="travel-control" wire:click="$refresh" wire:loading.attr="disabled">Periksa kembali jalur approval</button>
                         @if(\App\Services\Finance\RequestApprovals::canConfigure(auth()->user()))
-                            <a class="travel-control" href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => $financeApprovalTabs[$kind]]) }}">Buka Master Approval SCM</a>
+                            <a class="travel-control" href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => $financeApprovalTabs[$kind]]) }}">{{ $requiresInvoice || $expenseReport ? 'Buka Master Approval PV / ER' : 'Buka Master Approval SCM' }}</a>
                         @endif
                     </p>
                 @endif
