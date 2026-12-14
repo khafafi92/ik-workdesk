@@ -168,6 +168,7 @@ class PortalApcaController extends Controller
     {
         $search = trim((string) $request->query('q', ''));
         $onlyDocuments = $request->boolean('dokumen');
+        $homeFeed = $section === null && $search === '' && ! $onlyDocuments;
         $subSections = $section ? (PortalApcaPost::SUB_SECTIONS[$section] ?? []) : [];
         $rawSub = trim((string) $request->query('sub', ''));
         $activeSubSection = ($rawSub !== '' && array_key_exists($rawSub, $subSections)) ? $rawSub : null;
@@ -190,7 +191,7 @@ class PortalApcaController extends Controller
         ]) : null;
 
         $posts = $rustFeed === null
-            ? $this->laravelFeed($section, $activeSubSection, $subSectionPrefix, $search, $schedule, $onlyDocuments)
+            ? $this->laravelFeed($section, $activeSubSection, $subSectionPrefix, $search, $schedule, $onlyDocuments, $homeFeed)
             : new LengthAwarePaginator($this->hydratePosts($rustFeed['posts']), $rustFeed['total'], 10, $page, [
                 'path' => LengthAwarePaginator::resolveCurrentPath(),
             ]);
@@ -208,7 +209,7 @@ class PortalApcaController extends Controller
             'generalGallery' => $generalGallery,
             'schedule' => $schedule,
             'canManage' => Access::has(auth()->user(), 'portal.apca.manage'),
-            ...$this->sidebar($rustFeed['sidebar'] ?? null),
+            ...$this->sidebar($rustFeed['sidebar'] ?? null, $homeFeed),
         ]);
     }
 
@@ -219,8 +220,10 @@ class PortalApcaController extends Controller
         string $search,
         bool $schedule,
         bool $onlyDocuments,
+        bool $homeFeed,
     ): LengthAwarePaginator {
         return PortalApcaPost::published()
+            ->when($homeFeed, fn ($query) => $query->withoutWorkInstructions())
             ->when($section !== null, fn ($query) => $query->where('section', $section))
             ->when($subsection !== null, function ($query) use ($subsection, $subSectionPrefix): void {
                 if ($subSectionPrefix) {
@@ -277,12 +280,12 @@ class PortalApcaController extends Controller
         return $groups;
     }
 
-    private function sidebar(?array $rustSidebar): array
+    private function sidebar(?array $rustSidebar, bool $homeFeed = false): array
     {
         return [
             'sectionCounts' => $rustSidebar['section_counts'] ?? $this->sectionCounts(),
-            'popularPosts' => $rustSidebar === null ? $this->popularPosts() : $this->hydratePosts($rustSidebar['popular']),
-            'documentPosts' => $rustSidebar === null ? $this->documentPosts() : $this->hydratePosts($rustSidebar['documents']),
+            'popularPosts' => $rustSidebar === null ? $this->popularPosts($homeFeed) : $this->hydratePosts($rustSidebar['popular']),
+            'documentPosts' => $rustSidebar === null ? $this->documentPosts($homeFeed) : $this->hydratePosts($rustSidebar['documents']),
         ];
     }
 
@@ -313,18 +316,20 @@ class PortalApcaController extends Controller
             ->all();
     }
 
-    private function popularPosts()
+    private function popularPosts(bool $homeFeed)
     {
         return PortalApcaPost::published()
+            ->when($homeFeed, fn ($query) => $query->withoutWorkInstructions())
             ->orderByDesc('views_count')
             ->orderByDesc('published_at')
             ->limit(5)
             ->get();
     }
 
-    private function documentPosts()
+    private function documentPosts(bool $homeFeed)
     {
         return PortalApcaPost::published()
+            ->when($homeFeed, fn ($query) => $query->withoutWorkInstructions())
             ->whereNotNull('attachment_path')
             ->orderByDesc('published_at')
             ->limit(5)

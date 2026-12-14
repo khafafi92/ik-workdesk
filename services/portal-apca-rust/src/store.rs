@@ -4,6 +4,8 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 use std::collections::BTreeMap;
 
 const PAGE_SIZE: i64 = 10;
+const WITHOUT_WORK_INSTRUCTIONS: &str = " AND NOT (p.section = 'qms' AND
+    COALESCE(p.sub_section, '') IN ('instruksi_kerja', 'instruksi_kerja_apca', 'instruksi_kerja_kpmog'))";
 
 #[derive(Deserialize)]
 pub struct FeedInput {
@@ -15,6 +17,12 @@ pub struct FeedInput {
     pub schedule: bool,
     pub gallery: bool,
     pub page: i64,
+}
+
+impl FeedInput {
+    fn is_home_feed(&self) -> bool {
+        self.section.is_none() && self.search.is_empty() && !self.documents_only
+    }
 }
 
 #[derive(Serialize)]
@@ -72,12 +80,15 @@ pub async fn feed(db: &PgPool, input: FeedInput) -> Result<Feed, sqlx::Error> {
         posts,
         total,
         gallery_albums,
-        sidebar: sidebar(db).await?,
+        sidebar: sidebar(db, input.is_home_feed()).await?,
     })
 }
 
 fn filter(query: &mut QueryBuilder<Postgres>, input: &FeedInput) {
     query.push(" WHERE p.is_published");
+    if input.is_home_feed() {
+        query.push(WITHOUT_WORK_INSTRUCTIONS);
+    }
     if let Some(section) = &input.section {
         query.push(" AND p.section = ").push_bind(section.clone());
     }
@@ -186,7 +197,7 @@ pub async fn article(
         post,
         author,
         related,
-        sidebar: sidebar(db).await?,
+        sidebar: sidebar(db, false).await?,
     }))
 }
 
@@ -207,22 +218,27 @@ pub async fn media(
     .await
 }
 
-async fn sidebar(db: &PgPool) -> Result<Sidebar, sqlx::Error> {
+async fn sidebar(db: &PgPool, home_feed: bool) -> Result<Sidebar, sqlx::Error> {
     let counts = sqlx::query_as::<_, (String, i64)>(
         "SELECT section, count(*) FROM portal_apca_posts WHERE is_published GROUP BY section",
     )
     .fetch_all(db);
-    let popular = sqlx::query_scalar::<_, Value>(
-        "SELECT to_jsonb(p) FROM portal_apca_posts p WHERE p.is_published
-         ORDER BY p.views_count DESC, p.published_at DESC LIMIT 5",
-    )
-    .fetch_all(db);
-    let documents = sqlx::query_scalar::<_, Value>(
+    let filter = if home_feed {
+        WITHOUT_WORK_INSTRUCTIONS
+    } else {
+        ""
+    };
+    let popular_sql = format!(
+        "SELECT to_jsonb(p) FROM portal_apca_posts p WHERE p.is_published {filter}
+         ORDER BY p.views_count DESC, p.published_at DESC LIMIT 5"
+    );
+    let documents_sql = format!(
         "SELECT to_jsonb(p) FROM portal_apca_posts p
-         WHERE p.is_published AND p.attachment_path IS NOT NULL
-         ORDER BY p.published_at DESC LIMIT 5",
-    )
-    .fetch_all(db);
+         WHERE p.is_published AND p.attachment_path IS NOT NULL {filter}
+         ORDER BY p.published_at DESC LIMIT 5"
+    );
+    let popular = sqlx::query_scalar::<_, Value>(&popular_sql).fetch_all(db);
+    let documents = sqlx::query_scalar::<_, Value>(&documents_sql).fetch_all(db);
     let (counts, popular, documents) = tokio::try_join!(counts, popular, documents)?;
 
     Ok(Sidebar {

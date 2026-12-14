@@ -99,9 +99,22 @@ class PortalApcaRust
 
         $streams = [];
         try {
-            if ($request->isMethod('POST')) {
+            $batch = $endpoint === '/ui/manage' && $request->isMethod('POST') ? $request->file('qms_batch') : null;
+            if ($batch !== null) {
+                $boundary = $request->input('qms_boundary');
+                abort_unless(
+                    $batch instanceof UploadedFile && $batch->isValid()
+                        && is_string($boundary) && preg_match('/\A[a-zA-Z0-9-]{1,70}\z/', $boundary),
+                    422,
+                    'Berkas unggahan tidak dapat dibaca.',
+                );
+                $source = fopen($batch->getPathname(), 'rb');
+                abort_unless(is_resource($source), 422, 'Berkas unggahan tidak dapat dibaca.');
+                $streams[] = $source;
+                $upstream = $client->withBody($source, 'multipart/form-data; boundary='.$boundary)->post($endpoint);
+            } elseif ($request->isMethod('POST')) {
                 $client->asMultipart();
-                foreach (['photos' => 'photos[]', 'attachment' => 'attachment', 'pdfs' => 'pdfs[]'] as $key => $part) {
+                foreach (['photos' => 'photos[]', 'attachment' => 'attachment', 'documents' => 'documents[]', 'pdfs' => 'pdfs[]'] as $key => $part) {
                     $files = $request->file($key, []);
                     foreach (is_array($files) ? $files : [$files] as $upload) {
                         abort_unless($upload instanceof UploadedFile && $upload->isValid(), 422, 'Berkas unggahan tidak dapat dibaca.');

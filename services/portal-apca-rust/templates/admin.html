@@ -86,9 +86,9 @@
                     {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
                     {% set videos = ",.mp4,.webm,.mov,.m4v" %}
                     <label for="pa-editor-attachment">Lampiran</label>
-                    <input id="pa-editor-attachment" name="{{ 'pdfs[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" data-pdf-categories="{{ pdf_categories if not edit else '' }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-pdf-help{% endif %}">
+                    <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
                     <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
-                    <small id="pa-editor-pdf-help"{% if not supports_batch %} hidden{% endif %}>Untuk unggah sekaligus, pilih hingga 10 PDF, 10 MB per PDF dan 50 MB total. Nama setiap PDF menjadi judul dokumennya.</small>
+                    <small id="pa-editor-documents-help"{% if not supports_batch %} hidden{% endif %}>Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</small>
                     {% if saved.attachment_kind %}
                     <div class="pa-editor-actions">
                         <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>
@@ -107,6 +107,7 @@
             {% if edit %}<a class="pa-btn pa-btn--secondary" href="{{ new_url }}#editor">Batal ubah</a>{% endif %}
             <span role="status" id="pa-editor-progress" hidden>Konten sedang dikirim…</span>
         </div>
+        <p id="pa-editor-upload-error" class="pa-editor-notice pa-editor-error" role="alert" hidden></p>
     </form>
 
     {% for photo in saved.photo_items %}

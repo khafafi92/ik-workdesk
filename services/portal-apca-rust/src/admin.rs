@@ -31,9 +31,8 @@ const FORM_FIELDS: &[&str] = &[
 ];
 const MAX_PHOTO: usize = 10 * 1024 * 1024;
 const MAX_ATTACHMENT: usize = 50 * 1024 * 1024;
-const MAX_PDFS: usize = 10;
-const MAX_PDF: usize = 10 * 1024 * 1024;
-const MAX_PDF_BATCH: usize = 50 * 1024 * 1024;
+const MAX_QMS_DOCUMENT: usize = 10 * 1024 * 1024;
+const MAX_QMS_BATCH: usize = 50 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
 pub struct AdminQuery {
@@ -63,7 +62,7 @@ struct FormData {
     values: BTreeMap<String, String>,
     photos: Vec<files::Photo>,
     attachment: Option<Upload>,
-    pdfs: Vec<Upload>,
+    documents: Vec<Upload>,
     created: Vec<PathBuf>,
     keep_uploads: bool,
 }
@@ -142,7 +141,7 @@ pub async fn submit(
         };
         return invalid_form(&state, &viewer, &form, message).await;
     }
-    if !form.pdfs.is_empty() && form.value("action") != "save" {
+    if !form.documents.is_empty() && form.value("action") != "save" {
         return invalid_form(
             &state,
             &viewer,
@@ -156,7 +155,7 @@ pub async fn submit(
             if !form.value("id").is_empty() && form.id().is_none() {
                 return Err(ApiError::Missing);
             }
-            let bulk = form.pdfs.len() > 1;
+            let bulk = form.documents.len() > 1;
             if let Err(error) = save_editor(&state, actor, &mut form).await {
                 let ApiError::Invalid(message) = error else {
                     return Err(error);
@@ -167,7 +166,7 @@ pub async fn submit(
                 pages::query_url(
                     pages::MANAGE,
                     &[
-                        ("status", "pdfs_saved"),
+                        ("status", "documents_saved"),
                         ("section", "qms"),
                         ("sub", form.value("sub_section")),
                     ],
@@ -288,13 +287,7 @@ async fn render_editor(
     .into_iter()
     .filter_map(|(key, value)| value.map(|value| (key, value)))
     .collect::<Vec<_>>();
-    let pdf_categories: Vec<_> = catalog::QMS_PDF_CATEGORIES
-        .iter()
-        .map(|(key, _)| *key)
-        .collect();
-    let supports_batch = query.edit.is_none()
-        && pages::text(&editor, "section") == "qms"
-        && pdf_categories.contains(&pages::text(&editor, "sub_section"));
+    let supports_batch = query.edit.is_none() && pages::text(&editor, "section") == "qms";
     let posts = rows
         .as_array()
         .into_iter()
@@ -304,7 +297,7 @@ async fn render_editor(
         .collect::<Vec<_>>();
     let pagination = pages::paginate(pages::MANAGE, &params, page, total, 15);
     let status = match query.status.as_deref() {
-        Some("pdfs_saved") => Some("Dokumen PDF tersimpan."),
+        Some("documents_saved" | "pdfs_saved") => Some("Dokumen tersimpan."),
         Some("saved") => Some("Konten Portal APCA tersimpan."),
         Some("publish") => Some("Status publikasi diperbarui."),
         Some("deleted") => Some("Konten Portal APCA dihapus."),
@@ -323,7 +316,7 @@ async fn render_editor(
             "filter_section": section, "filter_sub": subsection, "filter_search": search,
             "new_url": pages::query_url(pages::MANAGE, &params),
             "pagination": pagination, "error": error, "status": status,
-            "pdf_categories": pdf_categories.join(","), "supports_batch": supports_batch,
+            "supports_batch": supports_batch,
         }),
     )
 }
@@ -348,6 +341,7 @@ async fn receive_form(
     multipart: &mut Multipart,
     form: &mut FormData,
 ) -> Result<(), ApiError> {
+    let mut document_bytes = 0;
     while let Some(field) = multipart
         .next_field()
         .await
@@ -372,16 +366,16 @@ async fn receive_form(
                             .await?,
                     );
                 }
-                "pdfs[]" if form.pdfs.len() < MAX_PDFS => {
+                "documents[]" | "pdfs[]" => {
                     let upload =
                         write_upload(root, field, UploadKind::Attachment, &mut form.created)
                             .await?;
-                    form.pdfs.push(upload);
-                    if form.pdfs.iter().map(|pdf| pdf.size).sum::<usize>() > MAX_PDF_BATCH {
-                        return Err(invalid("Ukuran total PDF maksimal 50 MB per unggahan."));
+                    document_bytes += upload.size;
+                    if document_bytes > MAX_QMS_BATCH {
+                        return Err(invalid("Ukuran total dokumen maksimal 50 MB per unggahan."));
                     }
+                    form.documents.push(upload);
                 }
-                "pdfs[]" => return Err(invalid("Maksimal 10 PDF per unggahan.")),
                 _ => return Err(invalid("Pilihan berkas tidak valid.")),
             }
         } else if FORM_FIELDS.contains(&key.as_str())
@@ -658,7 +652,7 @@ mod tests {
                 .unwrap();
             assert!(html.contains("id=\"pa-post-editor-form\""));
             assert_eq!(html.matches("id=\"pa-editor-attachment\"").count(), 1);
-            assert_eq!(html.contains("name=\"pdfs[]\""), supports_batch);
+            assert_eq!(html.contains("name=\"documents[]\""), supports_batch);
         }
     }
 
@@ -707,8 +701,9 @@ mod tests {
     }
 }
 
-fn pdf_title(pdf: &Upload) -> &str {
-    pdf.name
+fn document_title(document: &Upload) -> &str {
+    document
+        .name
         .rsplit_once('.')
         .map(|(title, _)| title.trim())
         .filter(|title| !title.is_empty())
@@ -716,52 +711,71 @@ fn pdf_title(pdf: &Upload) -> &str {
 }
 
 async fn save_editor(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
-    if form.pdfs.is_empty() {
+    if form.documents.is_empty() {
         return save(state, actor, form).await;
     }
-    if !form.value("id").is_empty()
-        || form.value("section") != "qms"
-        || catalog::label(catalog::QMS_PDF_CATEGORIES, form.value("sub_section")).is_none()
-        || form.attachment.is_some()
-    {
+    if !form.value("id").is_empty() || form.value("section") != "qms" || form.attachment.is_some() {
         return Err(invalid(
-            "Unggah beberapa file saat menambah Instruksi Kerja atau Prosedur di QMS.",
+            "Unggah beberapa dokumen melalui Tambah Konten di QMS.",
         ));
     }
-    if form.pdfs.len() == 1
-        && let Some(attachment) = form.pdfs.pop()
+    if form.documents.len() == 1
+        && let Some(attachment) = form.documents.pop()
     {
         if form.value("title").is_empty() {
             form.values
-                .insert("title".to_owned(), pdf_title(&attachment).to_owned());
+                .insert("title".to_owned(), document_title(&attachment).to_owned());
         }
         form.attachment = Some(attachment);
         return save(state, actor, form).await;
     }
     if !form.photos.is_empty()
-        || form
-            .pdfs
-            .iter()
-            .any(|pdf| !pdf.path.ends_with(".pdf") || pdf.size > MAX_PDF)
+        || form.documents.iter().any(|document| {
+            document.size > MAX_QMS_DOCUMENT
+                || !matches!(
+                    document.path.rsplit('.').next(),
+                    Some("pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx")
+                )
+        })
     {
         return Err(invalid(
-            "Untuk beberapa lampiran, pilih file PDF saja dengan ukuran maksimal 10 MB per file.",
+            "Pilih dokumen PDF, Word, Excel, atau PowerPoint dengan ukuran maksimal 10 MB per file.",
         ));
     }
-    save_bulk_pdfs(state, actor, form).await
+    save_qms_documents(state, actor, form).await
 }
 
-async fn save_bulk_pdfs(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
+async fn save_qms_documents(
+    state: &AppState,
+    actor: i64,
+    form: &mut FormData,
+) -> Result<(), ApiError> {
+    let sub = form.value("sub_section");
+    if !sub.is_empty()
+        && !catalog::subsections("qms")
+            .iter()
+            .any(|item| item.key == sub)
+    {
+        return Err(invalid("Pilih kategori yang sesuai dengan kanal."));
+    }
+    let group = form.value("qms_group");
+    if !group.is_empty() && catalog::label(catalog::QMS_GROUPS, group).is_none() {
+        return Err(invalid("Pilih kelompok dokumen QMS yang tersedia."));
+    }
+    let fields = json!({
+        "section": "qms", "sub_section": (!sub.is_empty()).then_some(sub),
+        "qms_group": (!group.is_empty()).then_some(group),
+        "content": "", "is_published": form.value("is_published") == "1", "is_pinned": false,
+    });
     let mut tx = state.db.begin().await?;
-    form.pdfs
-        .sort_by_cached_key(|pdf| slug_prefix(pdf_title(pdf)));
-    for pdf in &form.pdfs {
-        let title = pdf_title(pdf);
-        let data = json!({
-            "section": "qms", "sub_section": form.value("sub_section"), "title": title,
-            "content": "", "is_published": form.value("is_published") == "1", "is_pinned": false,
-            "attachment_path": pdf.path, "attachment_name": pdf.name,
-        });
+    form.documents
+        .sort_by_cached_key(|document| slug_prefix(document_title(document)));
+    for document in &form.documents {
+        let title = document_title(document);
+        let mut data = fields.clone();
+        data["title"] = json!(title);
+        data["attachment_path"] = json!(document.path);
+        data["attachment_name"] = json!(document.name);
         insert_post(&mut tx, actor, title, data).await?;
     }
     tx.commit().await?;

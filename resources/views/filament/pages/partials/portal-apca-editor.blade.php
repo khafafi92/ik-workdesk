@@ -5,27 +5,55 @@
     $isGallery = $section === 'hse' && isset(\App\Models\PortalApcaPost::GALLERY_CATEGORIES[$category]);
     $isQms = $section === 'qms';
     $supportsVideoLink = \App\Models\PortalApcaPost::supportsVideoLink($section, $category);
-    $supportsBulkPdfs = $isQms && !$postId && isset(\App\Models\PortalApcaPost::QMS_PDF_CATEGORIES[$category]);
-    $multiplePdfs = $supportsBulkPdfs && count($bulkPdfs) > 1;
+    $supportsMultipleDocuments = $isQms && ! $postId;
+    $multipleDocuments = $supportsMultipleDocuments && count($qmsDocuments) > 1;
     $textRequired = ! ($isSchedule || $isGallery || $isQms || $supportsVideoLink);
 @endphp
 
-<section class="scm-panel pa-editor" aria-labelledby="pa-editor-title" x-data
-    x-on:portal-editor-opened.window="$nextTick(() => $refs.heading.focus())">
+<section class="scm-panel pa-editor" aria-labelledby="pa-editor-title"
+    x-data="{
+        uploadingDocuments: false,
+        documentUploadError: false,
+        async uploadDocuments(input) {
+            const files = Array.from(input.files);
+            if (files.length === 0) return;
+            this.uploadingDocuments = true;
+            this.documentUploadError = false;
+            try {
+                for (let index = 0; index < files.length; index += 10) {
+                    const group = files.slice(index, index + 10);
+                    await new Promise((resolve, reject) => {
+                        $wire.uploadMultiple('qmsDocuments', group, paths => {
+                            if (paths.length === group.length) resolve();
+                            else reject();
+                        }, reject, undefined, reject, index > 0);
+                    });
+                }
+            } catch {
+                this.documentUploadError = true;
+                input.value = '';
+                await $wire.set('qmsDocuments', []).catch(() => {});
+            } finally {
+                this.uploadingDocuments = false;
+            }
+        },
+    }"
+    x-on:portal-editor-opened.window="documentUploadError = false; $nextTick(() => $refs.heading.focus())">
     <h2 id="pa-editor-title" x-ref="heading" tabindex="-1">{{ $postId ? 'Ubah Konten' : 'Tambah Konten' }}</h2>
-    <form wire:submit="savePost" class="pa-editor-form">
-        <fieldset class="pa-editor-group" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
+    <form wire:submit="savePost" class="pa-editor-form"
+        x-on:submit.capture="if (uploadingDocuments || (documentUploadError && $refs.qmsDocumentPicker)) { $event.preventDefault(); $event.stopImmediatePropagation(); }">
+        <fieldset class="pa-editor-group" x-bind:disabled="uploadingDocuments" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
             <legend>Detail konten</legend>
             <div class="scm-grid pa-editor-fields">
                 <x-scm.select model="post.section" label="Kanal" :options="$sections" :live="true" required />
                 @if($subSections)
                     <x-scm.select wire:key="pa-category-{{ $section }}" model="post.sub_section" label="Kategori" :options="$subSections" placeholder="Umum" :live="in_array($section, ['hse', 'pojok_serba_serbi', 'qms'], true)" />
                 @endif
-                @unless($multiplePdfs)
                 @if($isQms)
                     <x-scm.select model="post.qms_group" label="Kelompok dokumen" :options="\App\Models\PortalApcaPost::QMS_GROUPS" placeholder="Umum" />
                 @endif
-                <x-scm.field model="post.title" label="Judul" maxlength="255" :required="!$supportsBulkPdfs || $bulkPdfs === []" />
+                @unless($multipleDocuments)
+                <x-scm.field model="post.title" label="Judul" maxlength="255" :required="! $supportsMultipleDocuments || $qmsDocuments === []" />
                 <x-scm.field model="post.summary" label="Ringkasan" maxlength="1000" multiline help="Opsional. Ringkasan muncul di daftar konten dan di bawah judul." />
                 <div class="scm-field">
                     <label for="scm-post-content">{{ $isGallery ? 'Keterangan kegiatan' : ($isQms ? 'Keterangan dokumen' : 'Isi konten') }}{{ $textRequired ? ' *' : '' }}</label>
@@ -55,7 +83,7 @@
         <fieldset class="pa-editor-group" wire:loading.attr="disabled" wire:target="savePost,newPost,editPost">
             <legend>Foto dan lampiran</legend>
             <div class="pa-editor-media">
-                @unless($multiplePdfs)
+                @unless($multipleDocuments)
                 <div class="scm-field">
                     <label for="pa-editor-photos">{{ $isGallery ? 'Foto kegiatan' : 'Foto' }}</label>
                     <input id="pa-editor-photos" type="file" wire:model="photos" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-photos-help">
@@ -91,11 +119,12 @@
                 @endunless
                 <div class="scm-field">
                     <label for="scm-post-attachment">{{ $isGallery ? 'Lampiran atau video' : 'Lampiran' }}</label>
-                    <input id="scm-post-attachment" wire:key="pa-attachment-{{ $supportsBulkPdfs ? 'multiple' : 'single' }}" type="file" wire:model="{{ $supportsBulkPdfs ? 'bulkPdfs' : 'attachment' }}" @if($supportsBulkPdfs) multiple @endif accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
-                    @if($supportsBulkPdfs)
-                        <p class="scm-help" id="pa-attachment-help">Pilih satu lampiran atau hingga 10 PDF sekaligus, 10 MB per PDF dan 50 MB total. Untuk beberapa file, judul mengikuti nama masing-masing PDF.</p>
-                        <p wire:loading wire:target="bulkPdfs" role="status">Mengunggah lampiran…</p>
-                        @if($bulkPdfs)<p class="scm-help">{{ count($bulkPdfs) }} file dipilih.</p>@endif
+                    <input id="scm-post-attachment" wire:key="pa-attachment-{{ $supportsMultipleDocuments ? 'multiple' : 'single' }}" type="file" @if($supportsMultipleDocuments) multiple x-ref="qmsDocumentPicker" x-on:change="uploadDocuments($el)" x-bind:disabled="uploadingDocuments" @else wire:model="attachment" @endif accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
+                    @if($supportsMultipleDocuments)
+                        <p class="scm-help" id="pa-attachment-help">Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</p>
+                        <p x-cloak x-show="uploadingDocuments" role="status">Mengunggah dokumen…</p>
+                        <p x-cloak x-show="documentUploadError" class="pa-media-error" role="alert">Unggahan belum lengkap. Pilih kembali dokumen yang ingin diunggah.</p>
+                        @if($qmsDocuments)<p class="scm-help" x-show="!documentUploadError">{{ count($qmsDocuments) }} file siap disimpan.</p>@endif
                     @else
                     <p class="scm-help" id="pa-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint{{ $supportsVideoLink ? ', dan foto' : ', foto, dan video' }}. PDF dapat dibuka langsung dari portal.</p>
                     <p wire:loading wire:target="attachment" role="status">Mengunggah lampiran…</p>
@@ -106,6 +135,9 @@
                     @error('attachment')
                         <p class="pa-media-error" role="alert">{{ $message }}</p>
                     @enderror
+                    @if($errors->has('qmsDocuments') || $errors->has('qmsDocuments.*'))
+                        <p class="pa-media-error" role="alert">{{ $errors->first('qmsDocuments') ?: $errors->first('qmsDocuments.*') }}</p>
+                    @endif
                     @if($existingAttachmentName)
                         <div class="scm-actions">
                             <span>{{ $existingAttachmentName }}</span>
@@ -118,11 +150,11 @@
 
         <div class="pa-editor-publish">
             <x-scm.check model="post.is_published" label="Publikasikan di Portal APCA" />
-            @unless($multiplePdfs)<x-scm.check model="post.is_pinned" label="Sematkan di atas" />@endunless
+            @unless($multipleDocuments)<x-scm.check model="post.is_pinned" label="Sematkan di atas" />@endunless
         </div>
 
         <div class="scm-actions">
-            <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="savePost,photos,attachment,bulkPdfs,newPost,editPost">Simpan Konten</x-filament::button>
+            <x-filament::button type="submit" x-bind:disabled="uploadingDocuments || (documentUploadError && $refs.qmsDocumentPicker)" wire:loading.attr="disabled" wire:target="savePost,photos,attachment,qmsDocuments,newPost,editPost">Simpan Konten</x-filament::button>
             @if($postId)
                 <button type="button" wire:click="newPost">Batal ubah</button>
             @endif

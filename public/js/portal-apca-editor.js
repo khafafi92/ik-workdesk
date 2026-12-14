@@ -25,11 +25,11 @@ if (editor) {
     const attachment = document.querySelector('#pa-editor-attachment');
     const videoUploadHelp = document.querySelector('#pa-editor-video-upload-help');
     const attachmentHelp = document.querySelector('#pa-editor-attachment-help');
-    const pdfHelp = document.querySelector('#pa-editor-pdf-help');
+    const documentsHelp = document.querySelector('#pa-editor-documents-help');
     const title = document.querySelector('#pa-post-title');
     const titleRequired = document.querySelector('#pa-post-title-required');
     const singleFields = editor.querySelectorAll('[data-pa-batch-hide]');
-    const pdfCategories = attachment.dataset.pdfCategories.split(',').filter(Boolean);
+    const newPost = !editor.elements.namedItem('id');
     let qmsSection = false;
 
     function refreshAttachment() {
@@ -38,22 +38,21 @@ if (editor) {
         const megabyte = 1024 * 1024;
         let message = '';
         if (files.length > 1 && !batch) message = 'Pilih satu lampiran untuk kategori ini.';
-        else if (batch && files.some(file => !/\.pdf$/i.test(file.name))) message = 'Pilih PDF saja saat mengunggah beberapa file.';
-        else if (batch && files.length > 10) message = 'Maksimal 10 PDF per unggahan.';
-        else if (batch && files.some(file => file.size > 10 * megabyte)) message = 'Setiap PDF maksimal 10 MB.';
-        else if (batch && files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total PDF maksimal 50 MB.';
+        else if (batch && files.some(file => !/\.(pdf|docx?|xlsx?|pptx?)$/i.test(file.name))) message = 'Pilih dokumen PDF, Word, Excel, atau PowerPoint.';
+        else if (batch && files.some(file => file.size > 10 * megabyte)) message = 'Setiap dokumen maksimal 10 MB.';
+        else if (batch && files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total dokumen maksimal 50 MB.';
         attachment.setCustomValidity(message);
         singleFields.forEach(field => {
             field.hidden = batch;
             field.querySelector(':is(input, textarea)').disabled = batch;
         });
-        qms.hidden = !qmsSection || batch;
+        qms.hidden = !qmsSection;
         qms.querySelector('select').disabled = qms.hidden;
         title.required = !(attachment.multiple && files.length > 0);
         titleRequired.hidden = !title.required;
-        pdfHelp.hidden = !attachment.multiple;
+        documentsHelp.hidden = !attachment.multiple;
         attachmentHelp.hidden = batch;
-        attachment.setAttribute('aria-describedby', batch ? pdfHelp.id : attachment.multiple ? `${attachmentHelp.id} ${pdfHelp.id}` : attachmentHelp.id);
+        attachment.setAttribute('aria-describedby', batch ? documentsHelp.id : attachment.multiple ? `${attachmentHelp.id} ${documentsHelp.id}` : attachmentHelp.id);
     }
 
     filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
@@ -66,8 +65,8 @@ if (editor) {
         videoLinkField.hidden = !linkedVideo;
         videoLinkField.querySelector('input').disabled = !linkedVideo;
         attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
-        attachment.multiple = qmsSection && pdfCategories.includes(category);
-        attachment.name = attachment.multiple ? 'pdfs[]' : 'attachment';
+        attachment.multiple = qmsSection && newPost;
+        attachment.name = attachment.multiple ? 'documents[]' : 'attachment';
         videoUploadHelp.hidden = linkedVideo;
         content.required = !(scheduling || gallery || section === 'qms' || linkedVideo);
         contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
@@ -121,13 +120,52 @@ if (editor) {
     }
 
     photos.addEventListener('change', showPhotos);
-    editor.addEventListener('submit', () => {
-        document.querySelector('#pa-editor-progress').hidden = false;
-        editor.querySelector('button[type="submit"]:not([form])').disabled = true;
+    const progress = document.querySelector('#pa-editor-progress');
+    const uploadError = document.querySelector('#pa-editor-upload-error');
+    const save = editor.querySelector('button[type="submit"]:not([form])');
+    const submitUrl = new URL(editor.getAttribute('action'), document.baseURI);
+
+    editor.addEventListener('submit', async event => {
+        progress.hidden = false;
+        uploadError.hidden = true;
+        save.disabled = true;
+
+        if (!attachment.multiple || attachment.files.length < 2) return;
+
+        event.preventDefault();
+        const fields = new FormData(editor);
+        const fieldsets = Array.from(editor.querySelectorAll('fieldset:not(:disabled)'));
+        fieldsets.forEach(fieldset => fieldset.disabled = true);
+        try {
+            const encoded = new Response(fields);
+            const payload = new FormData();
+            payload.set('_token', fields.get('_token'));
+            payload.set('qms_boundary', encoded.headers.get('Content-Type').split('boundary=')[1]);
+            payload.set('qms_batch', await encoded.blob(), 'dokumen-qms.multipart');
+
+            const response = await fetch(submitUrl, { method: 'POST', body: payload });
+            if (response.ok && response.redirected && new URL(response.url).pathname === submitUrl.pathname) {
+                window.location.assign(response.url);
+                return;
+            }
+
+            const result = new DOMParser().parseFromString(await response.text(), 'text/html');
+            throw new Error(result.querySelector('.pa-editor-error')?.textContent.trim()
+                || 'Dokumen belum tersimpan. Periksa koneksi atau muat ulang jika sesi Anda berakhir.');
+        } catch (error) {
+            uploadError.textContent = error instanceof TypeError
+                ? 'Koneksi terputus. Periksa daftar dokumen sebelum mengirim ulang.'
+                : error.message;
+            uploadError.hidden = false;
+            fieldsets.forEach(fieldset => fieldset.disabled = false);
+            progress.hidden = true;
+            save.disabled = false;
+            save.focus();
+        }
     });
     window.addEventListener('pageshow', () => {
-        document.querySelector('#pa-editor-progress').hidden = true;
-        editor.querySelector('button[type="submit"]:not([form])').disabled = false;
+        progress.hidden = true;
+        save.disabled = false;
     });
 }
 

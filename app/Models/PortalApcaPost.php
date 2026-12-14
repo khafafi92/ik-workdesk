@@ -9,12 +9,7 @@ use Illuminate\Support\Str;
 
 class PortalApcaPost extends Model
 {
-    public const QMS_PDF_CATEGORIES = [
-        'instruksi_kerja_apca' => 'Instruksi Kerja APCA',
-        'instruksi_kerja_kpmog' => 'Instruksi Kerja KPMOG',
-        'prosedur_apca' => 'Prosedur APCA',
-        'prosedur_kpmog' => 'Prosedur KPMOG',
-    ];
+    public const QMS_DOCUMENT_TYPES = 'pdf,doc,docx,xls,xlsx,ppt,pptx';
 
     public const SECTIONS = [
         'project_info' => 'Project Info',
@@ -144,6 +139,14 @@ class PortalApcaPost extends Model
     public function scopePublished(Builder $query): Builder
     {
         return $query->where('is_published', true);
+    }
+
+    public function scopeWithoutWorkInstructions(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $posts) => $posts
+            ->where('section', '!=', 'qms')
+            ->orWhereNull('sub_section')
+            ->orWhereNotIn('sub_section', ['instruksi_kerja', 'instruksi_kerja_apca', 'instruksi_kerja_kpmog']));
     }
 
     public function sectionLabel(): string

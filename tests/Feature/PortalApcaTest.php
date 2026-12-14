@@ -581,6 +581,31 @@ class PortalApcaTest extends TestCase
         Storage::disk('local')->assertMissing($paths);
     }
 
+    public function test_large_document_selection_is_forwarded_as_one_intact_multipart_body(): void
+    {
+        config(['services.portal_apca_rust.enabled' => true, 'services.portal_apca_rust.pages' => true]);
+        Http::preventStrayRequests();
+        $body = implode('', array_map(
+            fn (int $file): string => "--qms-test\r\nContent-Disposition: form-data; name=\"documents[]\"; filename=\"Pedoman-{$file}.pdf\"\r\n\r\n%PDF-1.4\r\n",
+            range(1, 25),
+        ))."--qms-test--\r\n";
+
+        Http::fake([
+            'http://127.0.0.1:8792/ui/manage' => function (ClientRequest $request) use ($body) {
+                $this->assertTrue($request->hasHeader('Content-Type', 'multipart/form-data; boundary=qms-test'));
+                $this->assertSame($body, $request->body());
+
+                return Http::response('', 303, ['Location' => '/portal-apca/kelola?status=documents_saved']);
+            },
+        ]);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->post(route('portal-apca.manage'), [
+                'qms_boundary' => 'qms-test',
+                'qms_batch' => UploadedFile::fake()->createWithContent('dokumen-qms.multipart', $body),
+            ])->assertRedirect('/portal-apca/kelola?status=documents_saved');
+    }
+
     public function test_work_instructions_list_documents_without_group_headings_for_each_company(): void
     {
         foreach (['apca', 'kpmog'] as $company) {
@@ -599,7 +624,32 @@ class PortalApcaTest extends TestCase
         }
     }
 
-    public function test_multiple_qms_pdfs_create_one_document_per_file_in_the_selected_category(): void
+    public function test_work_instructions_stay_in_qms_and_out_of_the_home_feed_and_sidebar(): void
+    {
+        $instruction = PortalApcaPost::create([
+            'section' => 'qms', 'sub_section' => 'instruksi_kerja_kpmog',
+            'title' => 'IKR khusus uji beranda', 'slug' => 'ikr-uji-beranda',
+            'content' => '', 'is_pinned' => true, 'views_count' => 100, 'is_published' => true, 'published_at' => now(),
+            'attachment_path' => 'portal-apca-attachments/ikr-uji-beranda.pdf', 'attachment_name' => 'ikr-uji-beranda.pdf',
+        ]);
+        $guide = PortalApcaPost::create([
+            'section' => 'qms', 'sub_section' => 'pedoman_apca', 'slug' => 'pedoman-uji-beranda',
+            'title' => 'Pedoman APCA uji beranda', 'content' => '', 'is_published' => true, 'published_at' => now(),
+        ]);
+
+        foreach ([1, 2] as $page) {
+            $this->get(route('portal-apca.index', ['page' => $page]))
+                ->assertOk()->assertViewHas('posts', fn ($posts) => $posts->total() === 1)
+                ->assertDontSeeText($instruction->title)->assertDontSeeText($instruction->attachment_name);
+        }
+        $this->get(route('portal-apca.index'))->assertSeeText($guide->title);
+        $this->get(route('portal-apca.section', ['section' => 'qms', 'sub' => 'instruksi_kerja_kpmog']))
+            ->assertOk()->assertSeeText($instruction->title);
+        $this->get(route('portal-apca.index', ['q' => $instruction->title]))
+            ->assertOk()->assertSeeText($instruction->title);
+    }
+
+    public function test_multiple_qms_documents_create_one_post_per_file_in_the_selected_category(): void
     {
         Storage::fake('local');
         $admin = User::factory()->create(['is_admin' => true]);
@@ -609,17 +659,22 @@ class PortalApcaTest extends TestCase
         ];
 
         $page = Livewire::actingAs($admin)->test(PortalApcaManage::class)
-            ->assertSee('scm-post-section')->assertDontSee('Unggah beberapa PDF QMS')->set('post.section', 'qms');
-        $page->set('post.sub_section', 'pedoman_apca')->set('bulkPdfs', $files())
-            ->call('savePost')->assertHasErrors(['bulkPdfs']);
-        $page->set('post.sub_section', 'instruksi_kerja_apca')->assertSee('10 PDF sekaligus')
-            ->set('bulkPdfs', [$files()[0], UploadedFile::fake()->image('bukan-pdf.png')])
-            ->call('savePost')->assertHasErrors(['bulkPdfs.1']);
+            ->assertSee('scm-post-section')->set('post.section', 'qms');
+        $page->set('post.sub_section', 'pedoman_apca')->assertSee('Untuk beberapa dokumen')
+            ->set('qmsDocuments', [$files()[0], UploadedFile::fake()->image('bukan-dokumen.png')])
+            ->call('savePost')->assertHasErrors(['qmsDocuments.1']);
         $this->assertDatabaseCount('portal_apca_posts', 0);
         Storage::disk('local')->assertDirectoryEmpty('portal-apca-attachments');
 
-        $page->set('bulkPdfs', [])->set('bulkPdfs', $files())->call('savePost')->assertHasNoErrors();
-        $page->set('post.sub_section', 'prosedur_kpmog')->set('post.is_published', false)->set('bulkPdfs', $files())
+        $batch = array_map(fn (int $number) => UploadedFile::fake()->create("Pedoman-{$number}.pdf", 2, 'application/pdf'), range(1, 24));
+        $batch[] = UploadedFile::fake()->create('Checklist.docx', 2, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        $page->set('post.qms_group', 'k3l')->set('qmsDocuments', [])->set('qmsDocuments', $batch)
+            ->call('savePost')->assertHasNoErrors();
+        $this->assertSame(25, PortalApcaPost::published()->where('sub_section', 'pedoman_apca')->where('qms_group', 'k3l')->count());
+        $this->assertDatabaseHas('portal_apca_posts', ['title' => 'Checklist', 'attachment_name' => 'Checklist.docx', 'sub_section' => 'pedoman_apca']);
+
+        $page->set('post.sub_section', 'instruksi_kerja_apca')->set('qmsDocuments', $files())->call('savePost')->assertHasNoErrors();
+        $page->set('post.sub_section', 'prosedur_kpmog')->set('post.is_published', false)->set('qmsDocuments', $files())
             ->call('savePost')->assertHasNoErrors();
 
         $published = PortalApcaPost::where('sub_section', 'instruksi_kerja_apca')->published()->orderBy('title')->get();
@@ -628,11 +683,11 @@ class PortalApcaTest extends TestCase
         foreach ($published as $document) {
             Storage::disk('local')->assertExists($document->attachment_path);
         }
-        $this->assertDatabaseCount('portal_apca_posts', 4);
+        $this->assertDatabaseCount('portal_apca_posts', 29);
         $this->assertSame(0, PortalApcaPost::where('sub_section', 'prosedur_kpmog')->published()->count());
 
         $page->set('post.sub_section', 'instruksi_kerja_apca')->set('post.title', 'Judul dokumen tunggal')
-            ->set('bulkPdfs', [$files()[0]])->call('savePost')->assertHasNoErrors();
+            ->set('qmsDocuments', [$files()[0]])->call('savePost')->assertHasNoErrors();
         $this->assertDatabaseHas('portal_apca_posts', ['title' => 'Judul dokumen tunggal', 'sub_section' => 'instruksi_kerja_apca']);
     }
 
