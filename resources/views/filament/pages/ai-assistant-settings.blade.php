@@ -34,7 +34,7 @@
                         </div>
                     @endif
                     <div class="ik-ai-field">
-                        <label for="ai-model">ID model {{ $providerLabel }}</label>
+                        <label for="ai-model">ID model utama {{ $providerLabel }}</label>
                         <input
                             id="ai-model"
                             type="text"
@@ -48,19 +48,23 @@
                             <p class="ik-ai-error" role="alert">{{ $message }}</p>
                         @enderror
                         <p class="ik-ai-help" id="ai-model-help">Masukkan ID model yang tersedia pada akun {{ $providerLabel }} Anda.</p>
-                        @if (! empty($suggestedModels))
-                            <div class="ik-ai-starters" aria-label="Contoh ID model">
-                                @foreach ($suggestedModels as $suggestedModel)
-                                    <button
-                                        type="button"
-                                        class="ik-ai-starter-chip"
-                                        wire:click="$set('model', '{{ $suggestedModel }}')"
-                                    >
-                                        {{ $suggestedModel }}
-                                    </button>
-                                @endforeach
-                            </div>
-                        @endif
+                    </div>
+
+                    <div class="ik-ai-field">
+                        <label for="ai-additional-models">ID model tambahan</label>
+                        <textarea
+                            id="ai-additional-models"
+                            wire:model="additionalModels"
+                            rows="3"
+                            maxlength="10000"
+                            spellcheck="false"
+                            aria-describedby="ai-additional-models-help @error('additionalModels') ai-additional-models-error @enderror"
+                            @error('additionalModels') aria-invalid="true" @enderror
+                        ></textarea>
+                        <p class="ik-ai-help" id="ai-additional-models-help">Isi satu ID per baris. Saat {{ $providerLabel }} aktif, semua model yang disimpan muncul di menu Pilih AI dan berbagi API key serta batas token penyedia.</p>
+                        @error('additionalModels')
+                            <p class="ik-ai-error" id="ai-additional-models-error" role="alert">{{ $message }}</p>
+                        @enderror
                     </div>
 
                     <div class="ik-ai-field">
@@ -112,7 +116,7 @@
 
                     <label class="ik-ai-toggle">
                         <input type="checkbox" wire:model="isDefault">
-                        <span>Gunakan sebagai model default saat membuka Tanya Aku</span>
+                        <span>Gunakan model utama ini saat membuka Tanya Aku</span>
                     </label>
                     <p class="ik-ai-help">Model default harus aktif. Jika dinonaktifkan, WorkDesk memilih penyedia aktif berikutnya.</p>
                     @error('isDefault')

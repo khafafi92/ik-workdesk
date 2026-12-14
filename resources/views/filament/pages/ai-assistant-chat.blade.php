@@ -225,17 +225,17 @@
         @else
             <div class="ik-ai-chat-nav">
                 <button type="button" class="ik-ai-nav-action" x-on:click="historyOpen = !historyOpen" x-bind:aria-expanded="historyOpen" aria-controls="ai-history">Riwayat</button>
-                <details class="ik-ai-model-settings" x-on:click.outside="$el.open = false" x-on:keydown.escape.prevent="$el.open = false; $el.querySelector('summary').focus()">
-                    <summary class="ik-ai-nav-action">Pilih AI: {{ $providerLabel }} · {{ $availableModels->firstWhere('provider', $provider)?->model ?? 'Pilih model' }}</summary>
+                <details class="ik-ai-model-settings" wire:ignore.self x-on:click.outside="$el.open = false" x-on:keydown.escape.prevent="$el.open = false; $el.querySelector('summary').focus()">
+                    <summary class="ik-ai-nav-action">{{ $selectedModelLabel ? 'Pilih AI: '.$selectedModelLabel : 'Pilih AI' }}</summary>
                     <div class="ik-ai-field ik-ai-chat-model-picker">
                         <label for="ai-chat-provider">Model AI</label>
-                        <select id="ai-chat-provider" wire:model.live="provider" wire:loading.attr="disabled" wire:target="provider,send" aria-describedby="ai-chat-provider-help">
+                        <select id="ai-chat-provider" wire:model.live="modelSelection" wire:loading.attr="disabled" wire:target="send,regenerate" aria-describedby="ai-chat-provider-help">
                             <option value="" disabled>Pilih model</option>
-                            @foreach ($availableModels as $availableModel)
-                                <option value="{{ $availableModel->provider }}">{{ \App\Enums\AiProvider::from($availableModel->provider)->label() }}: {{ $availableModel->model }}</option>
+                            @foreach ($availableModels as $selection => $label)
+                                <option value="{{ $selection }}">{{ $label }}</option>
                             @endforeach
                         </select>
-                        <p class="ik-ai-help" id="ai-chat-provider-help">Riwayat percakapan dipisahkan per penyedia. Hanya model yang diaktifkan administrator yang tersedia.</p>
+                        <p class="ik-ai-help" id="ai-chat-provider-help">Model dari penyedia yang sama berbagi riwayat dan kuota token.</p>
                         @if ($tokenLimit > 0)
                             <div class="ik-ai-quota-bar" aria-label="Kuota token bulanan">
                                 <div class="ik-ai-quota-meta">
@@ -255,13 +255,14 @@
                 </details>
                 <a class="ik-ai-source-link" href="{{ \App\Filament\Pages\AiAssistantSourcesPage::getUrl() }}" wire:navigate>Sumber Saya</a>
             </div>
-            @error('provider')
+            @if (! $selectedModelAvailable || $errors->hasAny(['provider', 'modelSelection']))
                 <p class="ik-ai-error" role="alert">Model belum tersedia. Pilih model yang aktif atau hubungi administrator.</p>
-            @enderror
-            @if ($selectedProviderAvailable && $remainingTokens === 0)
+            @endif
+            @if ($selectedModelAvailable && $remainingTokens === 0)
                 <p class="ik-ai-error" role="status">Kuota token bulan ini sudah habis. Pilih penyedia lain atau hubungi administrator.</p>
             @endif
-            <p class="ik-ai-loading" role="status" wire:loading wire:target="provider,newThread,selectThread,deleteThread">Memuat riwayat percakapan…</p>
+            <p class="ik-ai-loading" role="status" wire:loading wire:target="modelSelection">Memuat pilihan model…</p>
+            <p class="ik-ai-loading" role="status" wire:loading wire:target="newThread,selectThread,deleteThread">Memuat riwayat percakapan…</p>
 
             <div class="ik-ai-workspace" x-bind:class="{ 'is-history-hidden': !historyOpen }">
                 <aside class="ik-ai-threads" id="ai-history" x-show="historyOpen" x-cloak aria-label="Daftar percakapan">
@@ -430,7 +431,7 @@
                                     </div>
                                     @if ($chatMessage->role === 'assistant')
                                         <div class="ik-ai-msg-actions">
-                                            @if ($loop->last && $threadId !== null && $selectedProviderAvailable && $remainingTokens > 0 && (! $chatMessage->uses_personal_sources || $personalSourcesAllowed))
+                                            @if ($loop->last && $threadId !== null && $selectedModelAvailable && $remainingTokens > 0 && (! $chatMessage->uses_personal_sources || $personalSourcesAllowed))
                                                 <button
                                                     type="button"
                                                     class="ik-ai-msg-copy"
@@ -524,7 +525,7 @@
                                     <span x-show="$wire.answerSource !== 'personal'">Apa yang ingin Anda tanyakan?</span>
                                     <span x-show="$wire.answerSource === 'personal'" x-cloak>Sebutkan topik atau judul sumber yang ingin Anda tanyakan.</span>
                                 </p>
-                                <fieldset class="ik-ai-starters" aria-label="Contoh pertanyaan cepat" x-show="$wire.answerSource !== 'personal'" x-bind:disabled="switchingThread" wire:loading.attr="disabled" wire:target="provider,newThread,selectThread,deleteThread,send,regenerate">
+                                <fieldset class="ik-ai-starters" aria-label="Contoh pertanyaan cepat" x-show="$wire.answerSource !== 'personal'" x-bind:disabled="switchingThread" wire:loading.attr="disabled" wire:target="modelSelection,newThread,selectThread,deleteThread,send,regenerate">
                                     <button type="button" class="ik-ai-starter-chip" x-on:click="useStarter('Tolong ringkas poin-poin penting dari dokumen yang saya lampirkan.')">Ringkas dokumen PDF / Word</button>
                                     <button type="button" class="ik-ai-starter-chip" x-on:click="useStarter('Tolong analisa data pada file Excel/tabel berikut dan buat kesimpulannya.')">Analisa tabel / Excel</button>
                                     <button type="button" class="ik-ai-starter-chip" x-on:click="useStarter('Tolong periksa foto/screenshot ini dan jelaskan langkah perbaikannya.')">Analisa foto / screenshot</button>
@@ -573,7 +574,7 @@
                             placeholder="Tulis pesan&hellip;" aria-description="Tekan Enter untuk mengirim atau Shift+Enter untuk baris baru."
                             x-bind:readonly="switchingThread || sending"
                             wire:loading.attr="disabled"
-                            wire:target="provider,newThread,selectThread,deleteThread,send,regenerate,incomingAttachments"
+                            wire:target="modelSelection,newThread,selectThread,deleteThread,send,regenerate,incomingAttachments"
                             x-on:input="autoResize($el)"
                             x-on:paste="handlePaste($event)"
                             x-on:keydown.enter="if (!$event.shiftKey && !$event.isComposing) { $event.preventDefault(); if (!$refs.submitButton.disabled) $el.closest('form').requestSubmit(); }"
@@ -617,7 +618,7 @@
                                     id="ai-answer-source"
                                     wire:model="answerSource"
                                     wire:loading.attr="disabled"
-                                    wire:target="provider,newThread,selectThread,deleteThread,send,regenerate"
+                                    wire:target="modelSelection,newThread,selectThread,deleteThread,send,regenerate"
                                     x-bind:disabled="switchingThread || uploading"
                                     aria-describedby="ai-answer-source-help"
                                 >
@@ -647,7 +648,7 @@
                                         x-on:livewire-upload-cancel="uploading = false; $el.value = ''"
                                         x-on:livewire-upload-error="uploading = false; uploadError = 'Gagal mengunggah file. Coba unggah kembali.'; $el.value = ''"
                                         wire:loading.attr="disabled"
-                                        wire:target="provider,newThread,selectThread,deleteThread,send,regenerate"
+                                        wire:target="modelSelection,newThread,selectThread,deleteThread,send,regenerate"
                                         x-bind:disabled="switchingThread || $wire.answerSource === 'personal'"
                                     >
                                     <x-filament::icon icon="heroicon-o-paper-clip" class="ik-ai-attach-icon" aria-hidden="true" />
@@ -659,10 +660,10 @@
                                 type="submit"
                                 x-ref="submitButton"
                                 aria-label="Kirim pertanyaan"
-                                wire:key="ai-send-{{ (int) ($selectedProviderAvailable && $remainingTokens > 0) }}"
-                                x-bind:disabled="uploading || switchingThread || @js(! $selectedProviderAvailable || $remainingTokens === 0)"
+                                wire:key="ai-send-{{ (int) ($selectedModelAvailable && $remainingTokens > 0) }}"
+                                x-bind:disabled="uploading || switchingThread || @js(! $selectedModelAvailable || $remainingTokens === 0)"
                                 wire:loading.attr="disabled"
-                                wire:target="provider,newThread,selectThread,deleteThread,send,regenerate"
+                                wire:target="modelSelection,newThread,selectThread,deleteThread,send,regenerate"
                             >
                                 <x-filament::icon icon="heroicon-o-arrow-up" class="ik-ai-send-icon" aria-hidden="true" />
                                 <span class="ik-ai-send-label" role="status">

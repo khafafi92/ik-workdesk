@@ -43,6 +43,8 @@ class AiAssistantChat extends Page
 
     public string $provider = '';
 
+    public string $modelSelection = '';
+
     #[Locked]
     public ?int $threadId = null;
 
@@ -71,11 +73,30 @@ class AiAssistantChat extends Page
     public function mount(): void
     {
         $this->provider = AiAssistantSettings::defaultProvider() ?? '';
+        $this->modelSelection = $this->provider;
         $this->threadId = $this->latestThreadIdForProvider($this->provider);
         $this->syncThreadInstruction();
     }
 
     public function updatedProvider(): void
+    {
+        $this->modelSelection = $this->provider;
+        $this->switchProvider();
+    }
+
+    public function updatedModelSelection(): void
+    {
+        [$provider] = explode(':', $this->modelSelection, 2);
+
+        if ($provider !== $this->provider) {
+            $this->provider = $provider;
+            $this->switchProvider();
+        } else {
+            $this->resetValidation(['provider', 'modelSelection']);
+        }
+    }
+
+    private function switchProvider(): void
     {
         if (! in_array($this->provider, ['openai', 'gemini'], true) && $this->responseMode === 'image') {
             $this->responseMode = 'default';
@@ -112,7 +133,10 @@ class AiAssistantChat extends Page
             ->findOrFail($id);
 
         $this->threadId = $thread->getKey();
-        $this->provider = $thread->provider;
+        if ($this->provider !== $thread->provider) {
+            $this->provider = $thread->provider;
+            $this->modelSelection = $thread->provider;
+        }
         $this->startingNewChat = false;
         $this->threadInstruction = (string) ($thread->system_instruction ?? '');
         $this->showInstructionPanel = false;
@@ -252,6 +276,7 @@ class AiAssistantChat extends Page
             app(AiChatService::class)->regenerate(
                 auth()->user(),
                 $this->threadId,
+                model: $this->selectedAdditionalModel(),
             );
         } catch (AiAssistantException $exception) {
             throw ValidationException::withMessages([
@@ -375,9 +400,13 @@ class AiAssistantChat extends Page
         abort_unless(static::canAccess(), 403);
         $this->question = trim($this->question);
 
+        $settings = AiAssistantSettings::query()->available()->where('provider', $this->provider)
+            ->first(['provider', 'model', 'additional_models']);
+
         $validated = $this->validate([
             'question' => ['required_without:attachments', 'nullable', 'string', 'max:4000'],
-            'provider' => ['required', Rule::in(AiAssistantSettings::query()->available()->pluck('provider')->all())],
+            'provider' => ['required', Rule::in($settings ? [$settings->provider] : [])],
+            'modelSelection' => ['required', Rule::in($settings ? array_keys($this->modelOptions($settings)) : [])],
             'responseMode' => ['required', Rule::in(['default', 'concise', 'analysis', 'code', 'image'])],
             'answerSource' => ['required', Rule::in(['model', 'personal'])],
             'threadInstruction' => ['nullable', 'string', 'max:1000'],
@@ -425,6 +454,7 @@ class AiAssistantChat extends Page
                 $this->threadId,
                 $validated['responseMode'],
                 $validated['answerSource'] === 'personal',
+                model: $this->selectedAdditionalModel(),
             );
         } catch (AiAssistantException $exception) {
             if ($createdThread !== null && ! $createdThread->messages()->exists()) {
@@ -468,9 +498,15 @@ class AiAssistantChat extends Page
 
     protected function getViewData(): array
     {
-        $availableModels = AiAssistantSettings::query()->available()
+        $availableProviders = AiAssistantSettings::query()->available()
             ->orderBy('id')
-            ->get(['provider', 'model']);
+            ->get(['provider', 'model', 'additional_models', 'monthly_token_limit', 'allows_personal_sources'])
+            ->keyBy('provider');
+        $availableModels = $availableProviders->mapWithKeys(function (AiAssistantSettings $settings): array {
+            $providerLabel = AiProvider::from($settings->provider)->label();
+
+            return array_map(fn (string $model): string => "{$providerLabel}: {$model}", $this->modelOptions($settings));
+        });
 
         $threads = $this->provider !== ''
             ? AiAssistantThread::query()
@@ -508,11 +544,7 @@ class AiAssistantChat extends Page
                 ->values();
         }
 
-        $currentSettings = $this->provider !== ''
-            ? AiAssistantSettings::query()
-                ->where('provider', $this->provider)
-                ->first(['provider', 'monthly_token_limit', 'allows_personal_sources'])
-            : null;
+        $currentSettings = $availableProviders->get($this->provider);
         $tokenLimit = (int) ($currentSettings?->monthly_token_limit ?? 0);
         $usedTokens = $this->provider !== ''
             ? app(AiChatService::class)->monthlyTokenUsage($this->provider)
@@ -532,11 +564,12 @@ class AiAssistantChat extends Page
 
         return [
             'availableModels' => $availableModels,
+            'selectedModelLabel' => $availableModels->get($this->modelSelection),
             'providerLabel' => AiProvider::tryFrom($this->provider)?->label() ?? 'AI provider',
             'threads' => $threads,
             'messages' => $messages,
             'assistantAvailable' => $availableModels->isNotEmpty(),
-            'selectedProviderAvailable' => $availableModels->contains('provider', $this->provider),
+            'selectedModelAvailable' => $availableModels->has($this->modelSelection),
             'personalSourcesAllowed' => $currentSettings?->allows_personal_sources ?? false,
             'personalSourceCount' => (int) $sourceCounts->get('ready', 0),
             'hasPendingSources' => $sourceCounts->has('pending'),
@@ -548,6 +581,20 @@ class AiAssistantChat extends Page
             'usagePercent' => $usagePercent,
             'threadTokens' => $threadTokens,
         ];
+    }
+
+    private function modelOptions(AiAssistantSettings $settings): array
+    {
+        return collect($settings->modelIds())
+            ->mapWithKeys(fn (string $model): array => [
+                ($model === $settings->model ? $settings->provider : "{$settings->provider}:{$model}") => $model,
+            ])
+            ->all();
+    }
+
+    private function selectedAdditionalModel(): ?string
+    {
+        return explode(':', $this->modelSelection, 2)[1] ?? null;
     }
 
     private function syncThreadInstruction(): void

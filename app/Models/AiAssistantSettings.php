@@ -13,6 +13,7 @@ class AiAssistantSettings extends Model
     protected $fillable = [
         'provider',
         'model',
+        'additional_models',
         'api_key',
         'base_url',
         'monthly_token_limit',
@@ -25,6 +26,7 @@ class AiAssistantSettings extends Model
     {
         return [
             'api_key' => 'encrypted',
+            'additional_models' => 'array',
             'monthly_token_limit' => 'integer',
             'is_enabled' => 'boolean',
             'is_default' => 'boolean',
@@ -50,6 +52,11 @@ class AiAssistantSettings extends Model
     public function hasApiKey(): bool
     {
         return filled($this->api_key);
+    }
+
+    public function modelIds(): array
+    {
+        return array_values(array_unique([$this->model, ...($this->additional_models ?? [])]));
     }
 
     public function scopeAvailable(Builder $query): void

@@ -37,6 +37,7 @@ class AiChatService
         ?int $threadId = null,
         string $mode = 'default',
         bool $usePersonalSources = false,
+        ?string $model = null,
     ): AiAssistantMessage {
         $provider ??= AiAssistantSettings::defaultProvider() ?? 'openai';
         $aiProvider = AiProvider::tryFrom($provider);
@@ -45,6 +46,8 @@ class AiChatService
         if (! $aiProvider || ! $settings || ! $settings->is_enabled || ! $settings->hasApiKey() || blank($settings->model)) {
             throw new AiAssistantException('Ask Me is unavailable until an administrator configures an AI provider.');
         }
+
+        $model = $this->resolveModel($settings, $model);
 
         if ($settings->monthly_token_limit < 1) {
             throw new AiAssistantException('Ask your administrator to set a monthly token limit.');
@@ -67,7 +70,7 @@ class AiChatService
             : [$effectiveQuestion, []];
 
         if ($mode === 'image') {
-            return $this->generateImage($user, $question, $aiProvider, $settings, $thread, $uploadedFiles);
+            return $this->generateImage($user, $question, $aiProvider, $settings, $model, $thread, $uploadedFiles);
         }
 
         $storedAttachments = $uploadedFiles !== []
@@ -85,7 +88,7 @@ class AiChatService
 
             $payload = $this->buildPayload(
                 $aiProvider,
-                $settings->model,
+                $model,
                 $systemPrompt,
                 $history,
                 $requestQuestion,
@@ -96,6 +99,7 @@ class AiChatService
             [$answer, $promptTokens, $completionTokens] = $this->dispatchProviderRequest(
                 $aiProvider,
                 $settings,
+                $model,
                 $payload,
             );
 
@@ -111,6 +115,7 @@ class AiChatService
                 $promptTokens,
                 $completionTokens,
                 $settings,
+                $model,
             ): AiAssistantMessage {
                 $this->lockThread($thread);
 
@@ -123,7 +128,7 @@ class AiChatService
                     'content' => $effectiveQuestion,
                     'attachments' => $storedAttachments !== [] ? $storedAttachments : null,
                     'provider' => $settings->provider,
-                    'model' => $settings->model,
+                    'model' => $model,
                 ]);
 
                 $reply = AiAssistantMessage::query()->create([
@@ -136,7 +141,7 @@ class AiChatService
                     'prompt_tokens' => (int) $promptTokens,
                     'completion_tokens' => (int) $completionTokens,
                     'provider' => $settings->provider,
-                    'model' => $settings->model,
+                    'model' => $model,
                 ]);
 
                 $thread?->touch();
@@ -150,7 +155,7 @@ class AiChatService
         }
     }
 
-    public function regenerate(User $user, int $threadId, string $mode = 'default'): AiAssistantMessage
+    public function regenerate(User $user, int $threadId, string $mode = 'default', ?string $model = null): AiAssistantMessage
     {
         $thread = AiAssistantThread::query()
             ->where('user_id', $user->getKey())
@@ -184,6 +189,8 @@ class AiChatService
             throw new AiAssistantException('Ask Me is unavailable until an administrator configures an AI provider.');
         }
 
+        $model = $this->resolveModel($settings, $model);
+
         if ($settings->monthly_token_limit < 1) {
             throw new AiAssistantException('Ask your administrator to set a monthly token limit.');
         }
@@ -206,6 +213,7 @@ class AiChatService
                 $lastUserMessage->content,
                 $aiProvider,
                 $settings,
+                $model,
                 $thread,
                 existingUserMessage: $lastUserMessage,
             );
@@ -220,7 +228,7 @@ class AiChatService
         $maxTokens = min(self::MAX_COMPLETION_TOKENS, $remainingTokens);
         $payload = $this->buildPayload(
             $aiProvider,
-            $settings->model,
+            $model,
             $this->buildSystemPrompt($user, $mode, $thread->system_instruction, $usePersonalSources),
             $history,
             $requestQuestion,
@@ -231,6 +239,7 @@ class AiChatService
         [$answer, $promptTokens, $completionTokens] = $this->dispatchProviderRequest(
             $aiProvider,
             $settings,
+            $model,
             $payload,
         );
 
@@ -244,6 +253,7 @@ class AiChatService
             $promptTokens,
             $completionTokens,
             $settings,
+            $model,
         ): AiAssistantMessage {
             $this->replaceThreadReply($thread, $lastUserMessage);
 
@@ -257,13 +267,22 @@ class AiChatService
                 'prompt_tokens' => $promptTokens,
                 'completion_tokens' => $completionTokens,
                 'provider' => $settings->provider,
-                'model' => $settings->model,
+                'model' => $model,
             ]);
 
             $thread->touch();
 
             return $reply;
         });
+    }
+
+    private function resolveModel(AiAssistantSettings $settings, ?string $model): string
+    {
+        if ($model !== null && ! in_array($model, $settings->modelIds(), true)) {
+            throw new AiAssistantException('Model belum tersedia. Pilih model yang aktif atau hubungi administrator.');
+        }
+
+        return $model ?? $settings->model;
     }
 
     private function conversationHistory(User $user, string $provider, ?int $threadId, ?int $before = null): array
@@ -447,6 +466,7 @@ class AiChatService
         string $prompt,
         AiProvider $aiProvider,
         AiAssistantSettings $settings,
+        string $model,
         ?AiAssistantThread $thread,
         array $uploadedFiles = [],
         ?AiAssistantMessage $existingUserMessage = null,
@@ -481,8 +501,8 @@ class AiChatService
                 : [];
 
             if ($aiProvider === AiProvider::OpenAi) {
-                $imageModel = (str_starts_with($settings->model, 'gpt-image') || str_starts_with($settings->model, 'dall-e'))
-                    ? $settings->model
+                $imageModel = (str_starts_with($model, 'gpt-image') || str_starts_with($model, 'dall-e'))
+                    ? $model
                     : 'gpt-image-2';
                 if ($imageModel === 'gpt-image-1') {
                     $imageModel = 'gpt-image-2';
@@ -569,7 +589,7 @@ class AiChatService
                         ->timeout(90)
                         ->connectTimeout(10)
                         ->withHeaders(['x-goog-api-key' => $settings->api_key])
-                        ->post($aiProvider->endpoint($settings->model), $payload);
+                        ->post($aiProvider->endpoint($model), $payload);
                 } catch (ConnectionException $exception) {
                     throw AiAssistantException::connectionFailure(AiProvider::Gemini, $exception);
                 }
@@ -614,7 +634,7 @@ class AiChatService
                 $promptTokens = (int) ($response->json('usageMetadata.promptTokenCount') ?? 0);
                 $completionTokens = (int) ($response->json('usageMetadata.candidatesTokenCount') ?? 0)
                     + (int) ($response->json('usageMetadata.thoughtsTokenCount') ?? 0);
-                $modelUsed = $settings->model;
+                $modelUsed = $model;
             }
 
             return DB::transaction(function () use (
@@ -628,6 +648,7 @@ class AiChatService
                 $promptTokens,
                 $completionTokens,
                 $settings,
+                $model,
                 $modelUsed,
             ): AiAssistantMessage {
                 if ($existingUserMessage !== null) {
@@ -643,7 +664,7 @@ class AiChatService
                         'content' => $effectivePrompt,
                         'attachments' => $userAttachments !== [] ? $userAttachments : null,
                         'provider' => $settings->provider,
-                        'model' => $settings->model,
+                        'model' => $model,
                     ]);
                 }
 
@@ -677,7 +698,7 @@ class AiChatService
      * @param  array<string, mixed>  $payload
      * @return array{0: string, 1: int, 2: int}
      */
-    private function dispatchProviderRequest(AiProvider $aiProvider, AiAssistantSettings $settings, array $payload): array
+    private function dispatchProviderRequest(AiProvider $aiProvider, AiAssistantSettings $settings, string $model, array $payload): array
     {
         $providerLabel = $aiProvider->label();
 
@@ -700,7 +721,7 @@ class AiChatService
 
             $endpoint = $aiProvider === AiProvider::Sumopod
                 ? rtrim($settings->base_url, '/').'/chat/completions'
-                : $aiProvider->endpoint($settings->model);
+                : $aiProvider->endpoint($model);
             $response = $request->post($endpoint, $payload);
         } catch (ConnectionException $exception) {
             throw AiAssistantException::connectionFailure($aiProvider, $exception);

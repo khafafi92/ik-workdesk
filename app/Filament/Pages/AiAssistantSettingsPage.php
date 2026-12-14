@@ -26,6 +26,8 @@ class AiAssistantSettingsPage extends Page
 
     public string $model = 'gpt-4o-mini';
 
+    public string $additionalModels = '';
+
     public string $provider = 'openai';
 
     public string $apiKey = '';
@@ -99,6 +101,7 @@ class AiAssistantSettingsPage extends Page
         $this->apiKey = '';
         $this->baseUrl = $settings->base_url ?? '';
         $this->model = $settings->model;
+        $this->additionalModels = implode("\n", $settings->additional_models ?? []);
         $this->monthlyTokenLimit = $settings->monthly_token_limit > 0
             ? (string) $settings->monthly_token_limit
             : '';
@@ -118,6 +121,7 @@ class AiAssistantSettingsPage extends Page
         $validated = $this->validate([
             'provider' => ['required', Rule::enum(AiProvider::class)],
             'model' => ['required', 'string', 'max:100'],
+            'additionalModels' => ['nullable', 'string', 'max:10000'],
             'apiKey' => ['nullable', 'string', 'max:500'],
             'baseUrl' => [$this->provider === 'sumopod' ? 'required' : 'nullable', 'string', 'max:500', 'url:https'],
             'monthlyTokenLimit' => ['required', 'integer', 'min:1', 'max:1000000000'],
@@ -133,6 +137,16 @@ class AiAssistantSettingsPage extends Page
             }
         }
 
+        $additionalModels = collect(preg_split('/\r\n|\n|\r/', $validated['additionalModels'] ?? ''))
+            ->map(fn (string $model): string => trim($model))
+            ->reject(fn (string $model): bool => $model === '' || $model === $validated['model'])
+            ->uniqueStrict()
+            ->values();
+
+        if ($additionalModels->contains(fn (string $model): bool => mb_strlen($model) > 100)) {
+            throw ValidationException::withMessages(['additionalModels' => 'Panjang setiap ID model maksimal 100 karakter.']);
+        }
+
         $settings = AiAssistantSettings::current($validated['provider']);
         $hasApiKey = filled($validated['apiKey']) || $settings->hasApiKey();
 
@@ -143,6 +157,7 @@ class AiAssistantSettingsPage extends Page
         }
 
         $settings->model = trim($validated['model']);
+        $settings->additional_models = $additionalModels->all();
         if ($this->provider === 'sumopod') {
             $settings->base_url = $validated['baseUrl'];
         }
@@ -168,6 +183,7 @@ class AiAssistantSettingsPage extends Page
         });
 
         $this->isDefault = $settings->fresh()->is_default;
+        $this->additionalModels = $additionalModels->implode("\n");
         $this->apiKey = '';
         $this->apiKeyConfigured = $settings->hasApiKey();
 
@@ -197,7 +213,6 @@ class AiAssistantSettingsPage extends Page
         return [
             'providers' => AiProvider::options(),
             'providerLabel' => AiProvider::tryFrom($this->provider)?->label() ?? 'AI provider',
-            'suggestedModels' => AiProvider::tryFrom($this->provider)?->suggestedModels() ?? [],
             'usedTokens' => $usedTokens,
             'limit' => $limit,
             'remainingTokens' => $remainingTokens,

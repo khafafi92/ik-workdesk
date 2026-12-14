@@ -429,7 +429,7 @@
 
 .ik-ai-field input,
 .ik-ai-field select,
-.ik-ai-sources .ik-ai-field textarea,
+.ik-ai-field textarea,
 .ik-ai-composer textarea {
     width: 100%;
     min-width: 0;
@@ -441,9 +441,14 @@
     background: #fff;
 }
 
+#ai-additional-models {
+    border-color: #858b99 !important;
+}
+
 .ik-ai-field input:focus-visible,
 .ik-ai-field select:focus-visible,
-.ik-ai-sources :is(textarea, button, a):focus-visible,
+.ik-ai-field textarea:focus-visible,
+.ik-ai-sources :is(button, a):focus-visible,
 .ik-ai-settings-panel a:focus-visible,
 .ik-ai-composer textarea:focus-visible,
 .ik-ai-toggle input:focus-visible,

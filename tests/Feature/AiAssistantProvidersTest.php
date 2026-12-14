@@ -106,6 +106,72 @@ class AiAssistantProvidersTest extends TestCase
         $this->assertFalse(AiAssistantSettings::current('anthropic')->is_enabled);
     }
 
+    public function test_saved_models_share_provider_settings_and_can_be_selected_in_chat(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->configure('openai', 'gpt-6-luna');
+        $this->configure('gemini', 'gemini-2.5-flash');
+        $this->fakeChatCompletion('api.openai.com/v1/chat/completions');
+
+        Livewire::actingAs($admin)->test(AiAssistantSettingsPage::class)
+            ->assertSet('model', 'gpt-6-luna')
+            ->set('additionalModels', " gpt-6-terra \r\n\r\ngpt-4o-mini\ngpt-6-terra\ngpt-6-luna")
+            ->call('save')->assertHasNoErrors()
+            ->set('provider', 'gemini')->assertSet('additionalModels', '')
+            ->set('provider', 'openai')->assertSet('additionalModels', "gpt-6-terra\ngpt-4o-mini")
+            ->assertSet('model', 'gpt-6-luna');
+
+        $user = User::factory()->create();
+        Livewire::actingAs($user)->test(AiAssistantChat::class)
+            ->assertSet('modelSelection', 'openai')
+            ->assertSee('OpenAI: gpt-6-luna')
+            ->assertSee('OpenAI: gpt-6-terra')
+            ->assertSee('OpenAI: gpt-4o-mini')
+            ->assertSee('Gemini (Google): gemini-2.5-flash')
+            ->assertDontSee('OpenAI: gpt-4.1-mini')
+            ->set('question', 'Pertanyaan untuk Terra')
+            ->set('modelSelection', 'openai:gpt-6-terra')
+            ->assertSet('question', 'Pertanyaan untuk Terra')
+            ->call('send')->assertHasNoErrors()
+            ->call('regenerate')->assertHasNoErrors();
+
+        Http::assertSentCount(2);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertSame('gpt-6-terra', $request['model']);
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer openai-secret'));
+        }
+        $this->assertSame(36, app(AiChatService::class)->monthlyTokenUsage('openai'));
+        $this->assertDatabaseHas('ai_assistant_messages', [
+            'user_id' => $user->id, 'role' => 'assistant', 'provider' => 'openai', 'model' => 'gpt-6-terra',
+        ]);
+    }
+
+    public function test_removed_and_unconfigured_models_cannot_receive_messages(): void
+    {
+        $settings = $this->configure('openai', 'gpt-6-luna');
+        $settings->update(['additional_models' => ['gpt-6-terra']]);
+        Http::fake();
+
+        $chat = Livewire::actingAs(User::factory()->create())->test(AiAssistantChat::class)
+            ->set('modelSelection', 'openai:gpt-6-terra');
+
+        $admin = User::factory()->create(['is_admin' => true]);
+        Livewire::actingAs($admin)->test(AiAssistantSettingsPage::class)
+            ->set('additionalModels', str_repeat('a', 101))
+            ->call('save')->assertHasErrors('additionalModels')
+            ->set('additionalModels', '')
+            ->call('save')->assertHasNoErrors();
+
+        $chat->set('question', 'Halo')->call('send')->assertHasErrors('modelSelection')
+            ->assertDontSee('OpenAI: gpt-6-terra')
+            ->set('modelSelection', 'openai:gpt-4o-mini')
+            ->call('send')->assertHasErrors('modelSelection');
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ai_assistant_messages', 0);
+        $this->assertDatabaseCount('ai_assistant_threads', 0);
+    }
+
     public function test_admin_can_choose_default_and_disabling_it_falls_back_to_an_enabled_provider(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
@@ -238,7 +304,7 @@ class AiAssistantProvidersTest extends TestCase
     {
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
-        $this->configure('gemini', 'gemini-test', 100);
+        $this->configure('gemini', 'gemini-primary', 100)->update(['additional_models' => ['gemini-test']]);
         foreach ([
             [$user, 'gemini', 'user', 'Pertanyaan lama'],
             [$user, 'gemini', 'assistant', 'Jawaban lama'],
@@ -257,6 +323,7 @@ class AiAssistantProvidersTest extends TestCase
         ])]);
 
         Livewire::actingAs($user)->test(AiAssistantChat::class)
+            ->set('modelSelection', 'gemini:gemini-test')
             ->set('question', 'Pertanyaan Gemini')->call('send')->assertHasNoErrors()
             ->assertSee('Jawaban Gemini')->assertDontSee('Pemikiran tersembunyi');
         Http::assertSent(fn (Request $request): bool => $request->url() === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent'

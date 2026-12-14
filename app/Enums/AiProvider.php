@@ -29,20 +29,6 @@ enum AiProvider: string
         };
     }
 
-    /**
-     * @return list<string>
-     */
-    public function suggestedModels(): array
-    {
-        return match ($this) {
-            self::OpenAi => ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
-            self::Gemini => ['gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-image'],
-            self::Anthropic => ['claude-sonnet-4-6', 'claude-opus-4-6'],
-            self::DeepSeek => ['deepseek-flash', 'deepseek-v4-pro'],
-            self::Sumopod => [],
-        };
-    }
-
     public function endpoint(string $model = ''): string
     {
         return match ($this) {
