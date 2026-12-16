@@ -112,15 +112,6 @@
             </section>
             {% endif %}
             <section>
-                <h2 class="pa-side-title">Layanan Cepat WorkDesk</h2>
-                <div class="pa-quick-apps">
-                    <a href="/panel/scm/pengadaan">PR / SR <small>Pengadaan</small></a>
-                    <a href="/panel/perjalanan-dinas/spd">SPD &amp; LPJ <small>Perjalanan dinas</small></a>
-                    <a href="/panel/service-desk">Service Desk <small>Tiket &amp; bantuan IT</small></a>
-                    <a href="/panel/live-attendance-page">Absensi &amp; Cuti <small>Kehadiran karyawan</small></a>
-                </div>
-            </section>
-            <section>
                 <h2 class="pa-side-title">Ruang Informasi</h2>
                 <ul class="pa-section-links">
                     {% for channel in nav %}<li><a href="{{ channel.url }}"><span>{{ channel.label }}</span><span>{{ sidebar.counts[channel.key] | default(0) }}</span></a></li>{% endfor %}

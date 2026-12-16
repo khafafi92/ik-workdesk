@@ -142,16 +142,6 @@
             @endif
 
             <section>
-                <h2 class="pa-side-title">Layanan Cepat WorkDesk</h2>
-                <div class="pa-quick-apps">
-                    <a href="{{ route('filament.admin.pages.scm.pengadaan') }}">PR / SR <small>Pengadaan</small></a>
-                    <a href="{{ route('filament.admin.pages.perjalanan-dinas.spd') }}">SPD &amp; LPJ <small>Perjalanan dinas</small></a>
-                    <a href="{{ route('filament.admin.resources.service-desk.index') }}">Service Desk <small>Tiket &amp; bantuan IT</small></a>
-                    <a href="{{ route('filament.admin.pages.live-attendance-page') }}">Absensi &amp; Cuti <small>Kehadiran karyawan</small></a>
-                </div>
-            </section>
-
-            <section>
                 <h2 class="pa-side-title">Ruang Informasi</h2>
                 <ul class="pa-section-links">
                     @foreach($sections as $key => $label)
