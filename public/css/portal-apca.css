@@ -552,7 +552,8 @@ h1.pa-section-heading {
 }
 
 .pa-gallery-section,
-.pa-qms-group {
+.pa-qms-group,
+.pa-side-list.pa-tips-list {
     border-top: 1px solid var(--pa-line);
     padding-top: 0.75rem;
 }
@@ -677,14 +678,16 @@ h1.pa-section-heading {
     margin-top: 1.5rem;
 }
 
-.pa-qms-list li {
+.pa-qms-list li,
+.pa-tips-list li > a {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: 1rem;
 }
 
-.pa-body .pa-qms-detail {
+.pa-body .pa-qms-detail,
+.pa-tips-detail {
     color: var(--pa-accent);
     font-size: 0.8125rem;
 }

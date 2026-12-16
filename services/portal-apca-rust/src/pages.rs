@@ -82,7 +82,11 @@ pub fn render(
     data["viewer"] = json!(viewer);
     data["year"] = json!(chrono::Utc::now().year());
     data["home_url"] = json!(HOME);
-    data["manage_url"] = json!(MANAGE);
+    data["manage_url"] = if data["tips"] == true {
+        json!(tips_editor_url())
+    } else {
+        json!(MANAGE)
+    };
     let html = state.templates.get_template(template)?.render(data)?;
     let mut response = Html(html).into_response();
     response.headers_mut().insert(
@@ -90,6 +94,10 @@ pub fn render(
         header::HeaderValue::from_static("private, no-store"),
     );
     Ok(response)
+}
+
+fn tips_editor_url() -> String {
+    query_url(MANAGE, &[("section", "pojok_serba_serbi"), ("sub", catalog::TIPS.0)])
 }
 
 #[derive(Default, Deserialize)]
@@ -178,6 +186,7 @@ pub async fn feed(
     } else {
         Vec::new()
     };
+    let tips = section == "pojok_serba_serbi" && sub == catalog::TIPS.0;
     let heading = if docs {
         "Dokumen & Lampiran".to_owned()
     } else if general {
@@ -229,7 +238,7 @@ pub async fn feed(
             "title": if section.is_empty() { "Portal APCA" } else { &heading },
             "section": section, "section_title": section_title, "section_url": source,
             "sub": sub, "sub_filter": sub, "search": search, "docs": docs, "general": general,
-            "gallery": gallery, "overview": overview, "gallery_groups": groups, "schedule": schedule,
+            "gallery": gallery, "overview": overview, "gallery_groups": groups, "schedule": schedule, "tips": tips,
             "gallery_back": (gallery && (!gallery_root_selected || general)).then(|| category_url(section, gallery_root)),
             "gallery_title": gallery_title,
             "heading": heading, "lead": lead, "highlights": highlights, "posts": posts, "qms": qms,
@@ -256,6 +265,7 @@ pub async fn article(
         &viewer,
         json!({
             "title": post["title"], "post": post, "author": article.author, "article_page": true,
+            "tips": section == "pojok_serba_serbi" && sub == catalog::TIPS.0,
             "section": section, "section_url": section_url(section), "section_title": post["section_label"],
             "search": "", "related": article.related.into_iter().map(post_view).collect::<Vec<_>>(),
             "sidebar": sidebar(article.sidebar), "nav": navigation(section, sub),

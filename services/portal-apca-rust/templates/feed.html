@@ -88,6 +88,17 @@
             </ul>
         </section>
         {% endfor %}
+    {% elif tips and posts %}
+    <ul class="pa-side-list pa-tips-list">
+        {% for post in posts %}
+        <li>
+            <a href="{{ post.url }}">
+                <span>{{ post.title }}<small>{{ post.attachment_name or post.date }}</small></span>
+                <span class="pa-tips-detail">Detail</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
     {% elif schedule and posts %}
     <div class="pa-agenda">
         {% for post in posts %}

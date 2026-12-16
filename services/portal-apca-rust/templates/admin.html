@@ -92,9 +92,18 @@
                     {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
                     {% set videos = ",.mp4,.webm,.mov,.m4v" %}
                     <label for="pa-editor-attachment" id="pa-editor-attachment-label">{{ 'Lampiran tambahan' if supports_video_link else 'Lampiran' }}</label>
-                    <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
+                    {% set tips_editor = editor.section == 'pojok_serba_serbi' and editor.sub_section == 'informasi_tips' %}
+                    {% set general_pojok = not edit and editor.section == 'pojok_serba_serbi' and not editor.sub_section %}
+                    <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch or tips_editor else 'attachment' }}" type="file"{% if supports_batch or general_pojok or tips_editor %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
                     <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
                     <small id="pa-editor-documents-help"{% if not supports_batch %} hidden{% endif %}>Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</small>
+                    <small id="pa-tips-picker-help" hidden>Pilih beberapa PDF sekaligus atau tambahkan satu per satu. Setiap dokumen menjadi satu entri. Maksimal 10 MB per dokumen dan 50 MB total.</small>
+                    <small id="pa-tips-general-help"{% if not general_pojok %} hidden{% endif %}>Jika kamu memilih beberapa dokumen, kategori akan berubah ke Informasi &amp; Tips Menarik. Setiap dokumen menjadi satu entri.</small>
+                    {% if edit %}
+                    <small id="pa-tips-edit-help"{% if not tips_editor %} hidden{% endif %}>Pilih satu file untuk mengganti lampiran, atau beberapa PDF untuk membuat entri baru. Simpan perubahan entri ini secara terpisah.</small>
+                    {% endif %}
+                    <small id="pa-tips-count" role="status" hidden></small>
+                    <ul class="pa-editor-photo-list" id="pa-tips-files" aria-label="Dokumen pilihan" hidden></ul>
                     {% if saved.attachment_kind %}
                     <div class="pa-editor-actions">
                         <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>
@@ -105,7 +114,7 @@
             </div>
         </fieldset>
         <div class="pa-editor-options">
-            <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> Publikasikan di Portal APCA</label>
+            <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> <span id="pa-editor-publish-label">Publikasikan di Portal APCA</span></label>
             <label data-pa-batch-hide><input type="checkbox" name="is_pinned" value="1"{% if editor.is_pinned %} checked{% endif %}> Sematkan di atas</label>
         </div>
         <div class="pa-editor-actions">

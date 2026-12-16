@@ -32,8 +32,8 @@ const FORM_FIELDS: &[&str] = &[
 ];
 const MAX_PHOTO: usize = 10 * 1024 * 1024;
 const MAX_ATTACHMENT: usize = 50 * 1024 * 1024;
-const MAX_QMS_DOCUMENT: usize = 10 * 1024 * 1024;
-const MAX_QMS_BATCH: usize = 50 * 1024 * 1024;
+const MAX_BATCH_DOCUMENT: usize = 10 * 1024 * 1024;
+const MAX_DOCUMENT_BATCH: usize = 50 * 1024 * 1024;
 
 #[derive(Default, Deserialize)]
 pub struct AdminQuery {
@@ -168,7 +168,7 @@ pub async fn submit(
                     pages::MANAGE,
                     &[
                         ("status", "documents_saved"),
-                        ("section", "qms"),
+                        ("section", form.value("section")),
                         ("sub", form.value("sub_section")),
                     ],
                 )
@@ -288,7 +288,11 @@ async fn render_editor(
     .into_iter()
     .filter_map(|(key, value)| value.map(|value| (key, value)))
     .collect::<Vec<_>>();
-    let supports_batch = query.edit.is_none() && pages::text(&editor, "section") == "qms";
+    let supports_batch = query.edit.is_none()
+        && catalog::supports_documents(
+            pages::text(&editor, "section"),
+            pages::text(&editor, "sub_section"),
+        );
     let posts = rows
         .as_array()
         .into_iter()
@@ -372,7 +376,7 @@ async fn receive_form(
                         write_upload(root, field, UploadKind::Attachment, &mut form.created)
                             .await?;
                     document_bytes += upload.size;
-                    if document_bytes > MAX_QMS_BATCH {
+                    if document_bytes > MAX_DOCUMENT_BATCH {
                         return Err(invalid("Ukuran total dokumen maksimal 50 MB per unggahan."));
                     }
                     form.documents.push(upload);
@@ -576,7 +580,7 @@ fn validated(form: &FormData) -> Result<Value, ApiError> {
     }
     if !gallery
         && !schedule
-        && section != "qms"
+        && !catalog::supports_documents(section, sub)
         && data["video_url"].is_null()
         && data["video_url_2"].is_null()
         && form.value("content").is_empty()
@@ -647,17 +651,52 @@ mod tests {
     fn editor_uses_the_same_attachment_field_for_single_and_batch_uploads() {
         let env = pages::templates().unwrap();
         let editor = env.get_template("admin.html").unwrap();
-        for supports_batch in [false, true] {
+        for (section, sub, edit, multiple) in [
+            ("news", "", None, false),
+            ("qms", "", None, true),
+            ("pojok_serba_serbi", "", None, true),
+            ("pojok_serba_serbi", "informasi_tips", None, true),
+            ("pojok_serba_serbi", "gallery_project", None, false),
+            ("pojok_serba_serbi", "informasi_tips", Some(1), true),
+        ] {
+            let supports_batch = edit.is_none() && catalog::supports_documents(section, sub);
             let html = editor
                 .render(json!({
                     "supports_batch": supports_batch, "view": {}, "viewer": {}, "manage_page": true,
-                    "saved": {}, "editor": {}, "sections": [], "posts": [],
+                    "saved": {}, "editor": {"section": section, "sub_section": sub}, "edit": edit,
+                    "sections": [], "posts": [],
                 }))
                 .unwrap();
             assert!(html.contains("id=\"pa-post-editor-form\""));
             assert_eq!(html.matches("id=\"pa-editor-attachment\"").count(), 1);
-            assert_eq!(html.contains("name=\"documents[]\""), supports_batch);
+            assert_eq!(
+                html.contains("name=\"documents[]\""),
+                supports_batch || sub == catalog::TIPS.0
+            );
+            let input = html.lines().find(|line| line.contains("id=\"pa-editor-attachment\"")).unwrap();
+            assert_eq!(input.contains(" multiple"), multiple, "{section}/{sub}");
         }
+    }
+
+    #[test]
+    fn tips_documents_stay_in_the_selected_category_without_a_qms_group() {
+        assert!(catalog::supports_documents("qms", ""));
+        assert!(catalog::supports_documents("pojok_serba_serbi", "informasi_tips"));
+        assert!(!catalog::supports_documents("pojok_serba_serbi", "gallery_project"));
+        assert!(!catalog::supports_documents("pojok_serba_serbi", ""));
+        assert!(!catalog::supports_documents("news", "informasi_tips"));
+
+        let mut form = FormData::default();
+        form.values.insert("section".into(), "pojok_serba_serbi".into());
+        form.values.insert("sub_section".into(), "informasi_tips".into());
+        form.values.insert("qms_group".into(), "k3l".into());
+        let fields = document_fields(&form).unwrap();
+        assert_eq!(fields["section"], "pojok_serba_serbi");
+        assert_eq!(fields["sub_section"], "informasi_tips");
+        assert!(fields["qms_group"].is_null());
+        assert_eq!(fields["is_published"], false);
+        form.values.insert("section".into(), "qms".into());
+        assert!(document_fields(&form).is_err());
     }
 
     #[test]
@@ -711,22 +750,31 @@ fn document_title(document: &Upload) -> &str {
         .rsplit_once('.')
         .map(|(title, _)| title.trim())
         .filter(|title| !title.is_empty())
-        .unwrap_or("Dokumen QMS")
+        .unwrap_or("Dokumen")
 }
 
 async fn save_editor(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
     if form.documents.is_empty() {
         return save(state, actor, form).await;
     }
-    if !form.value("id").is_empty() || form.value("section") != "qms" || form.attachment.is_some() {
+    let editing = form.id().is_some();
+    let section = form.value("section");
+    let sub = form.value("sub_section");
+    let replacing_tips_attachment =
+        editing && section == "pojok_serba_serbi" && sub == catalog::TIPS.0
+        && form.documents.len() == 1;
+    if (editing && !replacing_tips_attachment)
+        || !catalog::supports_documents(section, sub)
+        || form.attachment.is_some()
+    {
         return Err(invalid(
-            "Unggah beberapa dokumen melalui Tambah Konten di QMS.",
+            "Untuk mengunggah beberapa dokumen, pilih Tambah Konten di QMS atau Informasi & Tips Menarik.",
         ));
     }
     if form.documents.len() == 1
         && let Some(attachment) = form.documents.pop()
     {
-        if form.value("title").is_empty() {
+        if !editing && form.value("title").is_empty() {
             form.values
                 .insert("title".to_owned(), document_title(&attachment).to_owned());
         }
@@ -735,7 +783,7 @@ async fn save_editor(state: &AppState, actor: i64, form: &mut FormData) -> Resul
     }
     if !form.photos.is_empty()
         || form.documents.iter().any(|document| {
-            document.size > MAX_QMS_DOCUMENT
+            document.size > MAX_BATCH_DOCUMENT
                 || !matches!(
                     document.path.rsplit('.').next(),
                     Some("pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx")
@@ -746,31 +794,36 @@ async fn save_editor(state: &AppState, actor: i64, form: &mut FormData) -> Resul
             "Pilih dokumen PDF, Word, Excel, atau PowerPoint dengan ukuran maksimal 10 MB per file.",
         ));
     }
-    save_qms_documents(state, actor, form).await
+    save_documents(state, actor, form).await
 }
 
-async fn save_qms_documents(
-    state: &AppState,
-    actor: i64,
-    form: &mut FormData,
-) -> Result<(), ApiError> {
+fn document_fields(form: &FormData) -> Result<Value, ApiError> {
+    let section = form.value("section");
     let sub = form.value("sub_section");
     if !sub.is_empty()
-        && !catalog::subsections("qms")
+        && !catalog::subsections(section)
             .iter()
             .any(|item| item.key == sub)
     {
         return Err(invalid("Pilih kategori yang sesuai dengan kanal."));
     }
-    let group = form.value("qms_group");
+    let group = if section == "qms" {
+        form.value("qms_group")
+    } else {
+        ""
+    };
     if !group.is_empty() && catalog::label(catalog::QMS_GROUPS, group).is_none() {
         return Err(invalid("Pilih kelompok dokumen QMS yang tersedia."));
     }
-    let fields = json!({
-        "section": "qms", "sub_section": (!sub.is_empty()).then_some(sub),
+    Ok(json!({
+        "section": section, "sub_section": (!sub.is_empty()).then_some(sub),
         "qms_group": (!group.is_empty()).then_some(group),
         "content": "", "is_published": form.value("is_published") == "1", "is_pinned": false,
-    });
+    }))
+}
+
+async fn save_documents(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), ApiError> {
+    let fields = document_fields(form)?;
     let mut tx = state.db.begin().await?;
     form.documents
         .sort_by_cached_key(|document| slug_prefix(document_title(document)));
@@ -807,6 +860,12 @@ async fn save(state: &AppState, actor: i64, form: &mut FormData) -> Result<(), A
         .as_ref()
         .map(|upload| upload.path.as_str())
         .or(old["attachment_path"].as_str());
+    if form.value("sub_section") == catalog::TIPS.0
+        && form.value("content").is_empty()
+        && attachment_path.is_none()
+    {
+        return Err(invalid("Isi konten atau pilih lampiran."));
+    }
     if data["is_published"] == true
         && form.value("content").is_empty()
         && data["video_url"].is_null()

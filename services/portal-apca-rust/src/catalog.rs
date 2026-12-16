@@ -67,6 +67,10 @@ pub fn supports_video_link(section: &str, sub: &str) -> bool {
     section == "pojok_serba_serbi" && label(OTHER_GALLERY, sub).is_some()
 }
 
+pub fn supports_documents(section: &str, sub: &str) -> bool {
+    section == "qms" || (section == "pojok_serba_serbi" && sub == TIPS.0)
+}
+
 pub fn video_link<'a>(section: &str, sub: &str, value: &'a str) -> Option<&'a str> {
     if !supports_video_link(section, sub)
         || value.len() > 2048
@@ -153,7 +157,7 @@ pub fn drive_file(value: &str) -> Option<(String, Option<String>)> {
     valid_identifier(&id).then(|| (id, query("resourcekey").filter(|key| valid_identifier(key))))
 }
 
-const TIPS: (&str, &str) = ("informasi_tips", "Informasi & Tips Menarik");
+pub const TIPS: (&str, &str) = ("informasi_tips", "Informasi & Tips Menarik");
 
 #[derive(Serialize)]
 pub struct OptionLabel {
