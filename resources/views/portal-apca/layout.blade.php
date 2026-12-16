@@ -85,7 +85,7 @@
                                                 <a href="{{ route('portal-apca.section', ['section' => $key, 'sub' => $entry['sub']]) }}"
                                                     @if(($activeSubSection ?? null) === $entry['sub'])
                                                         aria-current="{{ request()->routeIs('portal-apca.show') || ! empty($generalGallery) ? 'location' : 'page' }}"
-                                                    @elseif($entry['sub'] === 'gallery_hse' && str_starts_with((string) $activeSubSection, 'gallery_hse_'))
+                                                    @elseif(($entry['sub'] === 'gallery_hse' && str_starts_with((string) $activeSubSection, 'gallery_hse_')) || ($entry['sub'] === \App\Models\PortalApcaPost::PHOTO_GALLERY && isset(\App\Models\PortalApcaPost::PHOTO_GALLERY_CATEGORIES[$activeSubSection])))
                                                         aria-current="location"
                                                     @endif>{{ $entry['label'] }}</a>
                                             @endif
@@ -112,7 +112,7 @@
                     <ol class="pa-side-list">
                         @foreach($popularPosts as $popular)
                             <li>
-                                <a class="pa-popular-item" href="{{ route('portal-apca.show', $popular) }}">
+                                <a class="pa-popular-item" @include('portal-apca.post-link', ['entry' => $popular])>
                                     <span class="pa-popular-rank" aria-hidden="true">{{ $loop->iteration }}</span>
                                     <span>
                                         <span>{{ $popular->title }}</span>
@@ -146,8 +146,6 @@
                 <div class="pa-quick-apps">
                     <a href="{{ route('filament.admin.pages.scm.pengadaan') }}">PR / SR <small>Pengadaan</small></a>
                     <a href="{{ route('filament.admin.pages.perjalanan-dinas.spd') }}">SPD &amp; LPJ <small>Perjalanan dinas</small></a>
-                    <a href="{{ route('filament.admin.pages.meeting-room-calendar') }}">Meeting Room <small>Jadwal ruangan</small></a>
-                    <a href="{{ route('filament.admin.pages.vehicle-booking-calendar') }}">Kendaraan <small>Booking operasional</small></a>
                     <a href="{{ route('filament.admin.resources.service-desk.index') }}">Service Desk <small>Tiket &amp; bantuan IT</small></a>
                     <a href="{{ route('filament.admin.pages.live-attendance-page') }}">Absensi &amp; Cuti <small>Kehadiran karyawan</small></a>
                 </div>

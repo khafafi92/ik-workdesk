@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% from "components.html" import post_link %}
 {% from "components.html" import category, event %}
 {% block content %}
 <article class="pa-article">
@@ -40,7 +41,7 @@
 <section class="pa-news-block" aria-labelledby="pa-related">
     <div class="pa-block-header"><h2 id="pa-related" class="pa-section-heading">Informasi Terkait</h2></div>
     <ul class="pa-side-list pa-related-list">
-        {% for item in related %}<li><a href="{{ item.url }}"><span>{{ item.title }}</span><small>{{ item.date }}</small></a></li>{% endfor %}
+        {% for item in related %}<li><a {{ post_link(item) }}><span>{{ item.title }}</span><small>{{ item.date }}</small></a></li>{% endfor %}
     </ul>
 </section>
 {% endif %}

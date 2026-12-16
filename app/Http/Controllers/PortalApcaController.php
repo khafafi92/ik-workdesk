@@ -171,12 +171,21 @@ class PortalApcaController extends Controller
         $homeFeed = $section === null && $search === '' && ! $onlyDocuments;
         $subSections = $section ? (PortalApcaPost::SUB_SECTIONS[$section] ?? []) : [];
         $rawSub = trim((string) $request->query('sub', ''));
-        $activeSubSection = ($rawSub !== '' && array_key_exists($rawSub, $subSections)) ? $rawSub : null;
+        $photoGallery = $section === 'pojok_serba_serbi' && $rawSub === PortalApcaPost::PHOTO_GALLERY;
+        $activeSubSection = ($photoGallery || array_key_exists($rawSub, $subSections)) ? $rawSub : null;
         $generalGallery = $activeSubSection === 'gallery_hse' && $request->boolean('umum');
+        $galleryCategories = PortalApcaPost::galleryCategories($section);
+        $galleryRoot = match ($section) {
+            'hse' => 'gallery_hse',
+            'pojok_serba_serbi' => PortalApcaPost::PHOTO_GALLERY,
+            default => null,
+        };
+        $galleryTitle = $section === 'hse' ? 'Galeri HSE' : 'Photo Gallery';
+        $isGallery = $activeSubSection !== null && ($activeSubSection === $galleryRoot || isset($galleryCategories[$activeSubSection]));
         $schedule = $activeSubSection === PortalApcaPost::HSE_SCHEDULE;
         $subSectionPrefix = ! $generalGallery && in_array($activeSubSection, ['info_hse', 'gallery_hse'], true);
         $page = LengthAwarePaginator::resolveCurrentPage();
-        $galleryOverview = $activeSubSection === 'gallery_hse' && ! $generalGallery
+        $galleryOverview = $isGallery && $activeSubSection === $galleryRoot && ! $generalGallery
             && $search === '' && ! $onlyDocuments && $page === 1;
 
         $rustFeed = $this->rust->enabled() ? $this->rust->read('/feed', [
@@ -205,7 +214,11 @@ class PortalApcaController extends Controller
             'search' => $search,
             'onlyDocuments' => $onlyDocuments,
             'sections' => PortalApcaPost::SECTIONS,
-            'galleryGroups' => $galleryOverview ? $this->galleryGroups($rustFeed['gallery_albums'] ?? null) : null,
+            'galleryGroups' => $galleryOverview ? $this->galleryGroups($section, $galleryCategories, $rustFeed['gallery_albums'] ?? null) : null,
+            'galleryHeading' => $isGallery ? ($activeSubSection === $galleryRoot && ! $generalGallery ? $galleryTitle : $galleryCategories[$activeSubSection]) : null,
+            'galleryBack' => $isGallery && ($activeSubSection !== $galleryRoot || $generalGallery)
+                ? ['url' => route('portal-apca.section', ['section' => $section, 'sub' => $galleryRoot]), 'title' => $galleryTitle]
+                : null,
             'generalGallery' => $generalGallery,
             'schedule' => $schedule,
             'canManage' => Access::has(auth()->user(), 'portal.apca.manage'),
@@ -225,9 +238,11 @@ class PortalApcaController extends Controller
         return PortalApcaPost::published()
             ->when($homeFeed, fn ($query) => $query->withoutWorkInstructions())
             ->when($section !== null, fn ($query) => $query->where('section', $section))
-            ->when($subsection !== null, function ($query) use ($subsection, $subSectionPrefix): void {
+            ->when($subsection !== null, function ($query) use ($section, $subsection, $subSectionPrefix): void {
                 if ($subSectionPrefix) {
                     $query->where('sub_section', 'like', "{$subsection}%");
+                } elseif ($section === 'pojok_serba_serbi' && $subsection === PortalApcaPost::PHOTO_GALLERY) {
+                    $query->whereIn('sub_section', array_keys(PortalApcaPost::PHOTO_GALLERY_CATEGORIES));
                 } else {
                     $query->where('sub_section', $subsection);
                 }
@@ -249,14 +264,14 @@ class PortalApcaController extends Controller
             ->paginate(10);
     }
 
-    private function galleryGroups(?array $rustAlbums = null): array
+    private function galleryGroups(string $section, array $categories, ?array $rustAlbums): array
     {
         $groups = [];
-        foreach (PortalApcaPost::GALLERY_CATEGORIES as $category => $label) {
+        foreach ($categories as $category => $label) {
             $albums = $rustAlbums !== null
                 ? $this->hydratePosts($rustAlbums[$category] ?? [])
                 : PortalApcaPost::published()
-                    ->where('section', 'hse')
+                    ->where('section', $section)
                     ->where('sub_section', $category)
                     ->orderByRaw('CASE WHEN photos IS NOT NULL THEN 0 WHEN attachment_path IS NOT NULL THEN 1 ELSE 2 END')
                     ->orderByDesc('is_pinned')

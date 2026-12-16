@@ -60,6 +60,19 @@ pub fn templates() -> Result<Environment<'static>, minijinja::Error> {
     Ok(env)
 }
 
+#[cfg(test)]
+#[test]
+fn horse_power_calculator_card_links_to_date_wheel_in_a_new_tab() {
+    let post = post_view(json!({
+        "id": 1, "section": "marketing_tools", "slug": "horse-power-calculator",
+        "title": "Horse Power Calculator", "content": "Kalkulator"
+    }));
+    let html = templates().unwrap().get_template("feed.html").unwrap()
+        .render(json!({"posts": [post], "heading": "Marketing Tools",
+            "viewer": {"app_name": "WorkDesk", "id": null}, "sidebar": {}})).unwrap();
+    assert!(html.contains(r#"class="pa-news-row pa-news-row--link" href="https:&#x2f;&#x2f;app.nextcomp.ca&#x2f;#date-wheel" target="_blank""#));
+}
+
 pub fn render(
     state: &AppState,
     template: &str,
@@ -119,23 +132,32 @@ pub async fn feed(
     let subsection = catalog::subsections(section)
         .into_iter()
         .find(|item| item.key == raw_sub);
-    let sub = subsection
-        .as_ref()
-        .map(|item| item.key.as_str())
-        .unwrap_or_default();
+    let (gallery_root, gallery_title) = match section {
+        "hse" => ("gallery_hse", "Galeri HSE"),
+        "pojok_serba_serbi" => (catalog::PHOTO_GALLERY, "Photo Gallery"),
+        _ => ("", ""),
+    };
+    let sub = if section == "pojok_serba_serbi" && raw_sub == gallery_root {
+        raw_sub
+    } else {
+        subsection.as_ref().map(|item| item.key.as_str()).unwrap_or_default()
+    };
     let search = query.q.as_deref().unwrap_or_default().trim();
     let page = query.page.unwrap_or(1).max(1);
     let docs = query.dokumen.as_deref() == Some("1");
     let general = sub == "gallery_hse" && query.umum.as_deref() == Some("1");
     let schedule = sub == catalog::SCHEDULE;
-    let gallery = sub.starts_with("gallery_hse");
-    let overview = sub == "gallery_hse" && !general && search.is_empty() && !docs && page == 1;
+    let categories = catalog::gallery_categories(section);
+    let gallery_category = catalog::label(categories, sub);
+    let gallery_root_selected = !sub.is_empty() && sub == gallery_root;
+    let gallery = gallery_root_selected || gallery_category.is_some();
+    let overview = gallery_root_selected && !general && search.is_empty() && !docs && page == 1;
     let home = section.is_empty() && search.is_empty() && !docs && page == 1;
     let data = store::feed(
         &state.db,
         store::FeedInput {
             section: (!section.is_empty()).then(|| section.to_owned()),
-            subsection: subsection.as_ref().map(|item| item.key.clone()),
+            subsection: (!sub.is_empty()).then(|| sub.to_owned()),
             subsection_prefix: !general && matches!(sub, "info_hse" | "gallery_hse"),
             documents_only: docs,
             search: search.to_owned(),
@@ -160,12 +182,10 @@ pub async fn feed(
         "Dokumen & Lampiran".to_owned()
     } else if general {
         "Dokumentasi Umum".to_owned()
-    } else if sub == "gallery_hse" {
-        "Galeri HSE".to_owned()
-    } else if gallery {
-        catalog::label(catalog::GALLERIES, sub)
-            .unwrap_or(sub)
-            .to_owned()
+    } else if gallery_root_selected {
+        gallery_title.to_owned()
+    } else if let Some(label) = gallery_category {
+        label.to_owned()
     } else if schedule {
         "Jadwal Pemeriksaan Kesehatan".to_owned()
     } else if section == "qms" && !sub.is_empty() {
@@ -186,11 +206,11 @@ pub async fn feed(
         paginate(&source, &params, page, data.total, 10)
     };
     let groups = if overview {
-        catalog::GALLERIES.iter().filter_map(|&(key, label)| {
+        categories.iter().filter_map(|&(key, label)| {
             let albums: Vec<_> = data.gallery_albums.get(key).into_iter().flatten().cloned().map(post_view).collect();
             if key == "gallery_hse" && albums.is_empty() { return None; }
             let media = albums.iter().filter_map(|post| post["media"].as_array()).flatten().take(3).cloned().collect::<Vec<_>>();
-            let url = category_url("hse", key) + if key == "gallery_hse" { "&umum=1" } else { "" };
+            let url = category_url(section, key) + if key == "gallery_hse" { "&umum=1" } else { "" };
             Some(json!({"key": key, "label": label, "albums": albums, "media": media, "url": url}))
         }).collect::<Vec<_>>()
     } else {
@@ -210,6 +230,8 @@ pub async fn feed(
             "section": section, "section_title": section_title, "section_url": source,
             "sub": sub, "sub_filter": sub, "search": search, "docs": docs, "general": general,
             "gallery": gallery, "overview": overview, "gallery_groups": groups, "schedule": schedule,
+            "gallery_back": (gallery && (!gallery_root_selected || general)).then(|| category_url(section, gallery_root)),
+            "gallery_title": gallery_title,
             "heading": heading, "lead": lead, "highlights": highlights, "posts": posts, "qms": qms,
             "pagination": pagination, "sidebar": sidebar(data.sidebar), "nav": navigation(section, sub),
         }),
@@ -326,7 +348,9 @@ fn navigation(section: &str, sub: &str) -> Vec<Value> {
                 }
             } else {
                 let menu_key = text(&menu, "key");
-                let current = menu_key == sub || (menu_key == "gallery_hse" && sub.starts_with("gallery_hse_"));
+                let current = menu_key == sub
+                    || (menu_key == "gallery_hse" && sub.starts_with("gallery_hse_"))
+                    || (menu_key == catalog::PHOTO_GALLERY && catalog::supports_video_link(key, sub));
                 menu["url"] = json!(category_url(key, menu_key));
                 menu["current"] = json!(current);
             }
@@ -422,6 +446,8 @@ pub fn post_view(mut post: Value) -> Value {
     let section = text(&post, "section");
     let sub = text(&post, "sub_section");
     let post_url = format!("{HOME}/artikel/{}", encoded(text(&post, "slug")));
+    let external_destination = (section == "marketing_tools" && text(&post, "slug") == "horse-power-calculator")
+        .then_some("https://app.nextcomp.ca/#date-wheel");
     let mut video_link =
         catalog::video_link(section, sub, text(&post, "video_url")).map(str::to_owned);
     let content = text(&post, "content");
@@ -518,6 +544,11 @@ pub fn post_view(mut post: Value) -> Value {
             json!({"kind": kind, "url": inline_url, "album_url": post_url, "name": post["title"]}),
         );
     }
+    if let Some(link) = &video_link {
+        let url = if video_embed.is_some() { format!("{post_url}#video") } else { link.clone() };
+        media.push(json!({"kind": "linked_video", "url": url, "album_url": post_url,
+            "thumbnail": thumbnail, "cover": cover, "name": format!("Tonton video {}", text(&post, "title"))}));
+    }
     let published = post["published_at"]
         .as_str()
         .or_else(|| post["created_at"].as_str())
@@ -537,6 +568,7 @@ pub fn post_view(mut post: Value) -> Value {
     let lead_excerpt = shorten(&summary, 220);
     let excerpt = shorten(&summary, 170);
     post["url"] = json!(post_url);
+    post["external_destination"] = json!(external_destination);
     post["section_url"] = json!(section_href);
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);

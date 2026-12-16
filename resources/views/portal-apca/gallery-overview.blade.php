@@ -5,7 +5,7 @@
                 <h2 id="pa-{{ $category }}" class="pa-section-heading">{{ $group['label'] }}</h2>
                 @if($group['albums']->isNotEmpty())
                     <a class="pa-gallery-link"
-                        href="{{ route('portal-apca.section', ['section' => 'hse', 'sub' => $category] + ($category === 'gallery_hse' ? ['umum' => 1] : [])) }}"
+                        href="{{ route('portal-apca.section', ['section' => $activeSection, 'sub' => $category] + ($category === 'gallery_hse' ? ['umum' => 1] : [])) }}"
                         aria-label="Lihat semua dokumentasi {{ $group['label'] }}">Lihat semua</a>
                 @endif
             </div>

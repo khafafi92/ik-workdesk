@@ -49,10 +49,19 @@ const HSE_INFO: &[(&str, &str)] = &[
     ("info_hse_donor_darah", "Surat Instruksi Aksi Donor Darah"),
     ("info_hse_program", "Program HSE"),
 ];
-const OTHER_GALLERY: &[(&str, &str)] = &[
+pub const PHOTO_GALLERY: &str = "photo_gallery";
+pub const OTHER_GALLERY: &[(&str, &str)] = &[
     ("gallery_other_event", "Other Event"),
     ("gallery_project", "Project"),
 ];
+
+pub fn gallery_categories(section: &str) -> &'static [(&'static str, &'static str)] {
+    match section {
+        "hse" => GALLERIES,
+        "pojok_serba_serbi" => OTHER_GALLERY,
+        _ => &[],
+    }
+}
 
 pub fn supports_video_link(section: &str, sub: &str) -> bool {
     section == "pojok_serba_serbi" && label(OTHER_GALLERY, sub).is_some()
@@ -238,7 +247,7 @@ pub fn menus(section: &str) -> Vec<Value> {
             .collect(),
         "pojok_serba_serbi" => vec![
             json!(OptionLabel::new(TIPS.0, TIPS.1)),
-            json!({"label": "Photo Gallery", "items": options(OTHER_GALLERY)}),
+            json!(OptionLabel::new(PHOTO_GALLERY, "Photo Gallery")),
         ],
         _ => Vec::new(),
     }

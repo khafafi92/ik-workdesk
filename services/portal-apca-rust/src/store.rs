@@ -70,8 +70,8 @@ pub async fn feed(db: &PgPool, input: FeedInput) -> Result<Feed, sqlx::Error> {
 
     let total = count.build_query_scalar::<i64>().fetch_one(db).await?;
     let posts = rows.build_query_scalar::<Value>().fetch_all(db).await?;
-    let gallery_albums = if input.gallery {
-        gallery_albums(db).await?
+    let gallery_albums = if let Some(section) = input.section.as_deref().filter(|_| input.gallery) {
+        gallery_albums(db, section).await?
     } else {
         BTreeMap::new()
     };
@@ -98,6 +98,12 @@ fn filter(query: &mut QueryBuilder<Postgres>, input: &FeedInput) {
                 .push(" AND starts_with(p.sub_section, ")
                 .push_bind(subsection.clone())
                 .push(")");
+        } else if input.section.as_deref() == Some("pojok_serba_serbi")
+            && subsection == crate::catalog::PHOTO_GALLERY
+        {
+            query.push(" AND p.sub_section = ANY(").push_bind(
+                crate::catalog::OTHER_GALLERY.iter().map(|&(key, _)| key).collect::<Vec<_>>()
+            ).push(")");
         } else {
             query
                 .push(" AND p.sub_section = ")
@@ -127,7 +133,7 @@ fn filter(query: &mut QueryBuilder<Postgres>, input: &FeedInput) {
     }
 }
 
-async fn gallery_albums(db: &PgPool) -> Result<BTreeMap<String, Vec<Value>>, sqlx::Error> {
+async fn gallery_albums(db: &PgPool, section: &str) -> Result<BTreeMap<String, Vec<Value>>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, Value)>(
         "SELECT ranked.sub_section, to_jsonb(ranked) - 'rank'
          FROM (
@@ -138,12 +144,13 @@ async fn gallery_albums(db: &PgPool) -> Result<BTreeMap<String, Vec<Value>>, sql
                           p.is_pinned DESC, p.published_at DESC, p.id DESC
              ) AS rank
              FROM portal_apca_posts p
-             WHERE p.is_published AND p.section = 'hse'
-               AND starts_with(p.sub_section, 'gallery_hse')
+             WHERE p.is_published AND p.section = $1 AND p.sub_section = ANY($2)
          ) ranked
          WHERE ranked.rank <= 3
          ORDER BY ranked.sub_section, ranked.rank",
     )
+    .bind(section)
+    .bind(crate::catalog::gallery_categories(section).iter().map(|&(key, _)| key).collect::<Vec<_>>())
     .fetch_all(db)
     .await?;
 

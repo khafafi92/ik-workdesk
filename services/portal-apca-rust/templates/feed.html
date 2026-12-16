@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% from "components.html" import category, event, media, pagination as pager, qms_nav %}
+{% from "components.html" import category, event, media, pagination as pager, qms_nav, post_link %}
 {% block content %}
 {% if lead %}
 <section class="pa-newsroom-top" aria-labelledby="pa-lead-label">
@@ -7,15 +7,15 @@
     <article class="pa-headline">
         <div class="pa-headline-body">
             <div class="pa-card-meta">{{ category(lead) }}</div>
-            <h1 class="pa-headline-title"><a href="{{ lead.url }}">{{ lead.title }}</a></h1>
+            <h1 class="pa-headline-title"><a {{ post_link(lead) }}>{{ lead.title }}</a></h1>
             <p class="pa-headline-summary">{{ lead.summary or lead.lead_excerpt }}</p>
             <div class="pa-card-meta"><span>{{ lead.date }}</span><span>{{ lead.views_count }} kali dibaca</span></div>
             <div class="pa-headline-footer">
-                <a class="pa-readmore" href="{{ lead.url }}" aria-label="Baca artikel {{ lead.title }}">Baca artikel <span aria-hidden="true">&rarr;</span></a>
+                <a class="pa-readmore" {{ post_link(lead) }}>{% if lead.external_destination %}Buka tab baru{% else %}Baca artikel{% endif %} <span aria-hidden="true">&rarr;</span></a>
                 {% if lead.attachment_kind and lead.attachment_kind != "image" %}<a class="pa-attachment-chip" href="{{ lead.download_url }}">{{ lead.attachment_name or "Unduh lampiran" }}</a>{% endif %}
             </div>
         </div>
-        <a class="pa-headline-media" href="{{ lead.url }}" aria-label="{{ lead.title }}"><img src="{{ lead.thumbnail }}" alt="" fetchpriority="high"></a>
+        <a class="pa-headline-media" {{ post_link(lead) }} aria-label="{{ lead.title }}"><img src="{{ lead.thumbnail }}" alt="" fetchpriority="high"></a>
     </article>
 </section>
 {% endif %}
@@ -26,9 +26,9 @@
     <div class="pa-highlights-grid">
         {% for post in highlights %}
         <article class="pa-highlight-card">
-            <a class="pa-highlight-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async"></a>
+            <a class="pa-highlight-thumb" {{ post_link(post) }} aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async"></a>
             <div class="pa-card-meta"><a class="pa-badge" href="{{ post.section_url }}">{{ post.section_label }}</a><span>{{ post.date }}</span></div>
-            <h3 class="pa-highlight-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>
+            <h3 class="pa-highlight-title"><a {{ post_link(post) }}>{{ post.title }}</a></h3>
         </article>
         {% endfor %}
     </div>
@@ -41,8 +41,8 @@
         {% if lead %}<h2 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h2>{% else %}<h1 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h1>{% endif %}
         {% if search %}<span class="pa-block-meta">Hasil untuk "{{ search }}"</span>{% endif %}
     </div>
-    {% if gallery and (sub != "gallery_hse" or general) %}
-        <a class="pa-gallery-link pa-gallery-back" href="{{ home_url }}/bagian/hse?sub=gallery_hse">Kembali ke Galeri HSE</a>
+    {% if gallery_back %}
+        <a class="pa-gallery-link pa-gallery-back" href="{{ gallery_back }}">Kembali ke {{ gallery_title }}</a>
     {% endif %}
     {% if overview %}
     <div class="pa-gallery-sections">
@@ -104,6 +104,16 @@
     {% elif posts %}
     <div class="pa-news-list">
         {% for post in posts %}
+        {% if post.external_destination %}
+        <a class="pa-news-row pa-news-row--link" {{ post_link(post) }} aria-labelledby="pa-tool-{{ post.id }}" aria-describedby="pa-tool-action-{{ post.id }}">
+            <span class="pa-news-thumb"><img src="{{ post.thumbnail }}" alt="" loading="lazy" decoding="async"></span>
+            <div class="pa-news-body">
+                <div class="pa-card-meta">{{ post.section_label }}</div>
+                {% if lead %}<h3 id="pa-tool-{{ post.id }}" class="pa-card-title">{{ post.title }}</h3>{% else %}<h2 id="pa-tool-{{ post.id }}" class="pa-card-title">{{ post.title }}</h2>{% endif %}
+                <p class="pa-card-summary" id="pa-tool-action-{{ post.id }}">Buka tab baru</p>
+            </div>
+        </a>
+        {% else %}
         <article class="pa-news-row">
             <a class="pa-news-thumb" href="{{ post.url }}" aria-label="{{ post.title }}"><img src="{{ post.thumbnail }}"{% if post.video_thumbnail %} data-pa-cover="{{ post.cover }}"{% endif %} alt="" loading="lazy" decoding="async">{% if post.video_embed or post.attachment_kind == "video" %}<span class="pa-video-badge">Video</span>{% endif %}</a>
             <div class="pa-news-body">
@@ -113,6 +123,7 @@
                 {% if post.video_link %}<a class="pa-readmore" href="{% if post.video_embed %}{{ post.url }}#video{% else %}{{ post.video_link }}{% endif %}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
             </div>
         </article>
+        {% endif %}
         {% endfor %}
     </div>
     {% endif %}

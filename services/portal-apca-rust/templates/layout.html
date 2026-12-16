@@ -1,3 +1,4 @@
+{% from "components.html" import post_link %}
 <!doctype html>
 <html lang="id">
 <head>
@@ -5,10 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ title }} | {{ viewer.app_name }}</title>
     <link rel="stylesheet" href="/fonts/filament/filament/inter/index.css">
-    <link rel="stylesheet" href="/css/portal-apca.css?v=20261211-video">
+    <link rel="stylesheet" href="/css/portal-apca.css?v=20261216-gallery">
     {% if manage_page %}
     <link rel="stylesheet" href="/css/portal-apca-editor.css?v=20261211-attachment">
-    <script src="/js/portal-apca-editor.js?v=20261214-qms" defer></script>
+    <script src="/js/portal-apca-editor.js?v=20261216-gallery" defer></script>
     {% else %}
     <script src="/js/portal-apca.js?v=20261211-drive" defer></script>
     {% endif %}
@@ -71,7 +72,7 @@
                                     {% for item in menu.items %}<a href="{{ item.url }}"{% if item.current %} aria-current="{% if article_page %}location{% else %}page{% endif %}"{% endif %}>{{ item.label }}</a>{% endfor %}
                                 </div>
                                 {% else %}
-                                <a href="{{ menu.url }}"{% if menu.current %} aria-current="{% if article_page or general or (menu.key == 'gallery_hse' and sub != menu.key) %}location{% else %}page{% endif %}"{% endif %}>{{ menu.label }}</a>
+                                <a href="{{ menu.url }}"{% if menu.current %} aria-current="{% if article_page or general or sub != menu.key %}location{% else %}page{% endif %}"{% endif %}>{{ menu.label }}</a>
                                 {% endif %}
                                 {% endfor %}
                             </div>
@@ -95,7 +96,7 @@
                 <h2 class="pa-side-title">Konten Populer</h2>
                 <ol class="pa-side-list">
                     {% for post in sidebar.popular %}
-                    <li><a class="pa-popular-item" href="{{ post.url }}"><span class="pa-popular-rank" aria-hidden="true">{{ loop.index }}</span><span><span>{{ post.title }}</span><small>{{ post.section_label }} · {{ post.views_count }} kali dibaca</small></span></a></li>
+                    <li><a class="pa-popular-item" {{ post_link(post) }}><span class="pa-popular-rank" aria-hidden="true">{{ loop.index }}</span><span><span>{{ post.title }}</span><small>{{ post.section_label }} · {{ post.views_count }} kali dibaca</small></span></a></li>
                     {% endfor %}
                 </ol>
             </section>
@@ -115,8 +116,6 @@
                 <div class="pa-quick-apps">
                     <a href="/panel/scm/pengadaan">PR / SR <small>Pengadaan</small></a>
                     <a href="/panel/perjalanan-dinas/spd">SPD &amp; LPJ <small>Perjalanan dinas</small></a>
-                    <a href="/panel/meeting-room-calendar">Meeting Room <small>Jadwal ruangan</small></a>
-                    <a href="/panel/vehicle-booking-calendar">Kendaraan <small>Booking operasional</small></a>
                     <a href="/panel/service-desk">Service Desk <small>Tiket &amp; bantuan IT</small></a>
                     <a href="/panel/live-attendance-page">Absensi &amp; Cuti <small>Kehadiran karyawan</small></a>
                 </div>

@@ -525,6 +525,10 @@ h1.pa-section-heading {
     padding-top: 0;
 }
 
+.pa-news-row--link:is(:hover, :focus-visible) .pa-card-title {
+    text-decoration: underline;
+}
+
 .pa-card-summary {
     margin: 0.45rem 0 0;
     color: var(--pa-muted);

@@ -23,6 +23,8 @@ if (editor) {
     const contentLabel = document.querySelector('#pa-post-content-label');
     const videoLinkField = document.querySelector('#pa-post-video-field');
     const attachment = document.querySelector('#pa-editor-attachment');
+    const attachmentLabel = document.querySelector('#pa-editor-attachment-label');
+    const photosLabel = document.querySelector('#pa-editor-photos-label');
     const videoUploadHelp = document.querySelector('#pa-editor-video-upload-help');
     const attachmentHelp = document.querySelector('#pa-editor-attachment-help');
     const documentsHelp = document.querySelector('#pa-editor-documents-help');
@@ -57,8 +59,9 @@ if (editor) {
 
     filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
         const scheduling = section === 'hse' && category === schedule.dataset.schedule;
-        const gallery = section === 'hse' && category.startsWith('gallery_hse');
+        const hseGallery = section === 'hse' && category.startsWith('gallery_hse');
         const linkedVideo = section === 'pojok_serba_serbi' && ['gallery_other_event', 'gallery_project'].includes(category);
+        const gallery = hseGallery || linkedVideo;
         schedule.hidden = !scheduling;
         schedule.disabled = !scheduling;
         qmsSection = section === 'qms';
@@ -67,8 +70,10 @@ if (editor) {
         attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
         attachment.multiple = qmsSection && newPost;
         attachment.name = attachment.multiple ? 'documents[]' : 'attachment';
+        attachmentLabel.textContent = linkedVideo ? 'Lampiran tambahan' : 'Lampiran';
+        photosLabel.textContent = gallery ? 'Unggah foto kegiatan' : 'Foto';
         videoUploadHelp.hidden = linkedVideo;
-        content.required = !(scheduling || gallery || section === 'qms' || linkedVideo);
+        content.required = !(scheduling || gallery || section === 'qms');
         contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
         refreshAttachment();
     });
@@ -116,7 +121,9 @@ if (editor) {
             row.append(name, remove);
             preview.append(row);
         });
-        photos.setCustomValidity(files.length > 12 ? 'Maksimal 12 foto per unggahan.' : '');
+        const message = files.length > 12 ? 'Maksimal 12 foto per unggahan.'
+            : files.some(file => file.size > 10 * 1024 * 1024) ? 'Setiap foto maksimal 10 MB.' : '';
+        photos.setCustomValidity(message);
     }
 
     photos.addEventListener('change', showPhotos);

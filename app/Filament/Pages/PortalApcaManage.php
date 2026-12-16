@@ -235,7 +235,7 @@ class PortalApcaManage extends Page
         }
         $allowedSubSections = array_keys(PortalApcaPost::SUB_SECTIONS[$section] ?? []);
         $isSchedule = $section === 'hse' && $input['sub_section'] === PortalApcaPost::HSE_SCHEDULE;
-        $isGallery = $section === 'hse' && isset(PortalApcaPost::GALLERY_CATEGORIES[$input['sub_section']]);
+        $isGallery = isset(PortalApcaPost::galleryCategories($section)[$input['sub_section']]);
         $supportsVideoLink = PortalApcaPost::supportsVideoLink($section, $input['sub_section']);
         $input['video_url'] = $supportsVideoLink ? ($input['video_url'] ?? null) : null;
         if (is_string($input['video_url'])) {

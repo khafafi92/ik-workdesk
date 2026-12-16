@@ -2,7 +2,7 @@
     $section = $post['section'] ?? 'news';
     $category = $post['sub_section'] ?? '';
     $isSchedule = $section === 'hse' && $category === \App\Models\PortalApcaPost::HSE_SCHEDULE;
-    $isGallery = $section === 'hse' && isset(\App\Models\PortalApcaPost::GALLERY_CATEGORIES[$category]);
+    $isGallery = isset(\App\Models\PortalApcaPost::galleryCategories($section)[$category]);
     $isQms = $section === 'qms';
     $supportsVideoLink = \App\Models\PortalApcaPost::supportsVideoLink($section, $category);
     $supportsMultipleDocuments = $isQms && ! $postId;
@@ -85,9 +85,9 @@
             <div class="pa-editor-media">
                 @unless($multipleDocuments)
                 <div class="scm-field">
-                    <label for="pa-editor-photos">{{ $isGallery ? 'Foto kegiatan' : 'Foto' }}</label>
+                    <label for="pa-editor-photos">{{ $isGallery ? 'Unggah foto kegiatan' : 'Foto' }}</label>
                     <input id="pa-editor-photos" type="file" wire:model="photos" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-photos-help">
-                    <p class="scm-help" id="pa-photos-help">JPG, PNG atau WebP. Maksimal 12 foto per unggahan, masing-masing 10 MB. Foto pertama menjadi sampul.</p>
+                    <p class="scm-help" id="pa-photos-help">Pilih hingga 12 foto sekaligus. Format JPG, PNG, atau WebP, maksimal 10 MB per foto. Foto pertama menjadi sampul.</p>
                     <p wire:loading wire:target="photos" role="status">Mengunggah foto…</p>
                     @if($errors->has('photos') || $errors->has('photos.*'))
                         <p class="pa-media-error" role="alert">{{ $errors->first('photos') ?: $errors->first('photos.*') }}</p>
@@ -118,7 +118,7 @@
                 </div>
                 @endunless
                 <div class="scm-field">
-                    <label for="scm-post-attachment">{{ $isGallery ? 'Lampiran atau video' : 'Lampiran' }}</label>
+                    <label for="scm-post-attachment">{{ $supportsVideoLink ? 'Lampiran tambahan' : ($isGallery ? 'Lampiran atau video' : 'Lampiran') }}</label>
                     <input id="scm-post-attachment" wire:key="pa-attachment-{{ $supportsMultipleDocuments ? 'multiple' : 'single' }}" type="file" @if($supportsMultipleDocuments) multiple x-ref="qmsDocumentPicker" x-on:change="uploadDocuments($el)" x-bind:disabled="uploadingDocuments" @else wire:model="attachment" @endif accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp{{ $supportsVideoLink ? '' : ',.mp4,.webm,.mov,.m4v' }}" aria-describedby="pa-attachment-help">
                     @if($supportsMultipleDocuments)
                         <p class="scm-help" id="pa-attachment-help">Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</p>
@@ -126,7 +126,7 @@
                         <p x-cloak x-show="documentUploadError" class="pa-media-error" role="alert">Unggahan belum lengkap. Pilih kembali dokumen yang ingin diunggah.</p>
                         @if($qmsDocuments)<p class="scm-help" x-show="!documentUploadError">{{ count($qmsDocuments) }} file siap disimpan.</p>@endif
                     @else
-                    <p class="scm-help" id="pa-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint{{ $supportsVideoLink ? ', dan foto' : ', foto, dan video' }}. PDF dapat dibuka langsung dari portal.</p>
+                    <p class="scm-help" id="pa-attachment-help">{{ $supportsVideoLink ? 'Satu file tambahan' : 'Opsional' }}, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint{{ $supportsVideoLink ? ', dan foto' : ', foto, dan video' }}. PDF dapat dibuka langsung dari portal.</p>
                     <p wire:loading wire:target="attachment" role="status">Mengunggah lampiran…</p>
                     @endif
                     @if($attachment instanceof \Livewire\Features\SupportFileUploads\TemporaryUploadedFile)

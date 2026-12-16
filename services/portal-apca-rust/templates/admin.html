@@ -70,9 +70,9 @@
             <legend>Foto dan lampiran</legend>
             <div class="pa-editor-grid">
                 <div data-pa-batch-hide>
-                    <label for="pa-editor-photos">Foto</label>
+                    <label for="pa-editor-photos" id="pa-editor-photos-label">{{ 'Unggah foto kegiatan' if supports_video_link else 'Foto' }}</label>
                     <input id="pa-editor-photos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-editor-photos-help">
-                    <small id="pa-editor-photos-help">JPG, PNG atau WebP. Maksimal 12 foto per unggahan, masing-masing 10 MB. Foto pertama menjadi sampul.</small>
+                    <small id="pa-editor-photos-help">Pilih hingga 12 foto sekaligus. Format JPG, PNG, atau WebP, maksimal 10 MB per foto. Foto pertama menjadi sampul.</small>
                     {% if saved.photo_items %}
                     <ul class="pa-editor-photo-list" aria-label="Foto tersimpan">
                         {% for photo in saved.photo_items %}
@@ -85,7 +85,7 @@
                 <div>
                     {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
                     {% set videos = ",.mp4,.webm,.mov,.m4v" %}
-                    <label for="pa-editor-attachment">Lampiran</label>
+                    <label for="pa-editor-attachment" id="pa-editor-attachment-label">{{ 'Lampiran tambahan' if supports_video_link else 'Lampiran' }}</label>
                     <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
                     <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
                     <small id="pa-editor-documents-help"{% if not supports_batch %} hidden{% endif %}>Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</small>

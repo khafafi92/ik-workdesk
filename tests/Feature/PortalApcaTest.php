@@ -237,6 +237,8 @@ class PortalApcaTest extends TestCase
             ->assertSee('Berita Utama')
             ->assertDontSee('Kanal Informasi')
             ->assertSee('Layanan Cepat WorkDesk')
+            ->assertDontSee('meeting-room-calendar')
+            ->assertDontSee('vehicle-booking-calendar')
             ->assertSee('Konten Populer')
             ->assertSee('Panduan Keselamatan Kerja Lapangan')
             ->assertDontSee('Pusat Informasi')
@@ -507,6 +509,51 @@ class PortalApcaTest extends TestCase
 
         $post->update(['video_url' => 'https://youtube.com.example.test/watch?v=hiQLx99jIB4']);
         $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('Tonton video')->assertDontSee('data-pa-video-embed');
+    }
+
+    public function test_pojok_serba_serbi_gallery_groups_albums_with_multiple_photos(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post.section', 'pojok_serba_serbi')
+            ->set('post.sub_section', 'gallery_other_event')
+            ->set('post.title', 'Album kegiatan kantor')
+            ->set('post.is_published', true)
+            ->set('photos', [UploadedFile::fake()->image('kegiatan-1.jpg'), UploadedFile::fake()->image('kegiatan-2.png')])
+            ->call('savePost')->assertHasNoErrors();
+        $album = PortalApcaPost::where('title', 'Album kegiatan kantor')->sole();
+        $this->assertCount(2, $album->photos);
+        Storage::disk('local')->assertExists(array_column($album->photos, 'path'));
+        PortalApcaPost::create([
+            'section' => 'pojok_serba_serbi', 'sub_section' => 'informasi_tips', 'slug' => 'tips-kantor',
+            'title' => 'Tips kantor', 'content' => 'Isi tips', 'is_published' => true, 'published_at' => now(),
+        ]);
+        auth()->logout();
+
+        $overview = route('portal-apca.section', ['section' => 'pojok_serba_serbi', 'sub' => 'photo_gallery']);
+        $category = route('portal-apca.section', ['section' => 'pojok_serba_serbi', 'sub' => 'gallery_other_event']);
+        $this->get($overview)->assertOk()->assertSee('pa-gallery-sections')->assertSee($category)
+            ->assertSee($album->photoUrl($album->photos[0]))->assertSeeText('Project');
+        $this->get($category)->assertOk()->assertSee('pa-gallery-grid')->assertSee($album->photoUrl($album->photos[1]))
+            ->assertSeeText('2 foto')->assertSeeText('Kembali ke Photo Gallery');
+        $results = $this->get($overview.'&q=kantor')->assertOk()->getContent();
+        $main = \Illuminate\Support\Str::between($results, '<main', '</main>');
+        $this->assertStringContainsString($album->title, $main);
+        $this->assertStringNotContainsString('Tips kantor', $main);
+    }
+
+    public function test_horse_power_calculator_opens_date_wheel_from_marketing_tools(): void
+    {
+        PortalApcaPost::create([
+            'section' => 'marketing_tools', 'slug' => 'horse-power-calculator',
+            'title' => 'Horse Power Calculator', 'content' => 'Kalkulator',
+            'is_published' => true, 'published_at' => now(),
+        ]);
+
+        $this->get(route('portal-apca.section', 'marketing_tools'))->assertOk()
+            ->assertSee('href="https://app.nextcomp.ca/#date-wheel" target="_blank"', false)
+            ->assertSeeText('Buka tab baru');
     }
 
     public function test_drive_links_show_a_thumbnail_and_preview_with_the_resource_key(): void

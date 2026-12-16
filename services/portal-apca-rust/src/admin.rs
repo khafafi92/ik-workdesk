@@ -532,7 +532,7 @@ fn validated(form: &FormData) -> Result<Value, ApiError> {
     let section = form.value("section");
     let sub = form.value("sub_section");
     let schedule = section == "hse" && sub == catalog::SCHEDULE;
-    let gallery = section == "hse" && catalog::label(catalog::GALLERIES, sub).is_some();
+    let gallery = catalog::label(catalog::gallery_categories(section), sub).is_some();
     if catalog::label(catalog::SECTIONS, section).is_none() {
         return Err(invalid("Pilih kanal yang tersedia."));
     }

@@ -5,7 +5,6 @@
 @section('content')
     @php
         $isHome = $activeSection === null && $search === '' && empty($onlyDocuments) && $posts->currentPage() === 1;
-        $isGalleryView = $activeSection === 'hse' && str_starts_with((string) $activeSubSection, 'gallery_hse');
         $collection = $posts->getCollection();
         $leadPost = $isHome ? $collection->first() : null;
         $highlightPosts = $isHome ? $collection->slice(1, 3) : collect();
@@ -29,7 +28,7 @@
                         @endif
                     </div>
                     <h1 class="pa-headline-title">
-                        <a href="{{ route('portal-apca.show', $leadPost) }}">{{ $leadPost->title }}</a>
+                        <a @include('portal-apca.post-link', ['entry' => $leadPost])>{{ $leadPost->title }}</a>
                     </h1>
                     <p class="pa-headline-summary">
                         {{ $leadPost->summary ?: \Illuminate\Support\Str::limit(strip_tags($leadPost->content), 220) }}
@@ -39,7 +38,7 @@
                         <span>{{ $leadPost->views_count }} kali dibaca</span>
                     </div>
                     <div class="pa-headline-footer">
-                        <a class="pa-readmore" href="{{ route('portal-apca.show', $leadPost) }}" aria-label="Baca artikel: {{ $leadPost->title }}">Baca artikel <span aria-hidden="true">&rarr;</span></a>
+                        <a class="pa-readmore" @include('portal-apca.post-link', ['entry' => $leadPost])>{{ $leadPost->externalDestination() ? 'Buka tab baru' : 'Baca artikel' }} <span aria-hidden="true">&rarr;</span></a>
                         @if($leadPost->attachment_path && ! $leadPost->isImageAttachment())
                             <a class="pa-attachment-chip" href="{{ route('portal-apca.attachment', $leadPost) }}">
                                 Lampiran: {{ $leadPost->attachment_name ?: 'Unduh Dokumen' }}
@@ -47,7 +46,7 @@
                         @endif
                     </div>
                 </div>
-                <a class="pa-headline-media" href="{{ route('portal-apca.show', $leadPost) }}" aria-label="{{ $leadPost->title }}">
+                <a class="pa-headline-media" @include('portal-apca.post-link', ['entry' => $leadPost]) aria-label="{{ $leadPost->title }}">
                     <img src="{{ $leadPost->thumbnailUrl() }}" alt="" fetchpriority="high">
                 </a>
             </article>
@@ -61,7 +60,7 @@
                 <div class="pa-highlights-grid">
                     @foreach($highlightPosts as $highlight)
                         <article class="pa-highlight-card">
-                            <a class="pa-highlight-thumb" href="{{ route('portal-apca.show', $highlight) }}" aria-label="{{ $highlight->title }}">
+                            <a class="pa-highlight-thumb" @include('portal-apca.post-link', ['entry' => $highlight]) aria-label="{{ $highlight->title }}">
                                 <img src="{{ $highlight->thumbnailUrl() }}" alt="" loading="lazy" decoding="async">
                             </a>
                             <div class="pa-card-meta">
@@ -69,7 +68,7 @@
                                 <span>{{ ($highlight->published_at ?? $highlight->created_at)?->format('d M Y') }}</span>
                             </div>
                             <h3 class="pa-highlight-title">
-                                <a href="{{ route('portal-apca.show', $highlight) }}">{{ $highlight->title }}</a>
+                                <a @include('portal-apca.post-link', ['entry' => $highlight])>{{ $highlight->title }}</a>
                             </h3>
                         </article>
                     @endforeach
@@ -85,8 +84,8 @@
                 <{{ $headingTag }} id="pa-feed-heading" class="pa-section-heading">
                     @if(! empty($onlyDocuments))
                         Dokumen &amp; Lampiran
-                    @elseif($isGalleryView)
-                        {{ $generalGallery ? 'Dokumentasi Umum' : ($activeSubSection === 'gallery_hse' ? 'Galeri HSE' : \App\Models\PortalApcaPost::GALLERY_CATEGORIES[$activeSubSection]) }}
+                    @elseif($galleryHeading)
+                        {{ $galleryHeading }}
                     @elseif($schedule)
                         Jadwal Pemeriksaan Kesehatan
                     @elseif($activeSection === 'qms' && $activeSubSection)
@@ -104,13 +103,13 @@
                 @endif
             </div>
 
-            @if($isGalleryView && ($activeSubSection !== 'gallery_hse' || $generalGallery))
-                <a class="pa-gallery-link pa-gallery-back" href="{{ route('portal-apca.section', ['section' => 'hse', 'sub' => 'gallery_hse']) }}">Kembali ke Galeri HSE</a>
+            @if($galleryBack)
+                <a class="pa-gallery-link pa-gallery-back" href="{{ $galleryBack['url'] }}">Kembali ke {{ $galleryBack['title'] }}</a>
             @endif
 
             @if($galleryGroups !== null)
                 @include('portal-apca.gallery-overview')
-            @elseif($isGalleryView && $feedPosts->isNotEmpty())
+            @elseif($galleryHeading && $feedPosts->isNotEmpty())
                 @include('portal-apca.gallery-albums', ['albums' => $feedPosts])
             @elseif($activeSection === 'qms')
                 @include('portal-apca.qms', ['documents' => $feedPosts])
@@ -137,6 +136,17 @@
             @else
                 <div class="pa-news-list">
                     @forelse($feedPosts as $post)
+                        @if($post->externalDestination())
+                            <a class="pa-news-row pa-news-row--link" @include('portal-apca.post-link', ['entry' => $post]) aria-labelledby="pa-tool-{{ $post->id }}" aria-describedby="pa-tool-action-{{ $post->id }}">
+                                <span class="pa-news-thumb"><img src="{{ $post->coverUrl() }}" alt="" loading="lazy" decoding="async"></span>
+                                <div class="pa-news-body">
+                                    <div class="pa-card-meta">{{ $post->sectionLabel() }}</div>
+                                    <h3 class="pa-card-title" id="pa-tool-{{ $post->id }}">{{ $post->title }}</h3>
+                                    <p class="pa-card-summary" id="pa-tool-action-{{ $post->id }}">Buka tab baru</p>
+                                </div>
+                            </a>
+                            @continue
+                        @endif
                         @php($video = $post->externalVideo())
                         <article class="pa-news-row">
                             <a class="pa-news-thumb" href="{{ route('portal-apca.show', $post) }}" aria-label="{{ $post->title }}">

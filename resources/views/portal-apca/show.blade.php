@@ -99,7 +99,7 @@
             <ul class="pa-side-list pa-related-list">
                 @foreach($related as $item)
                     <li>
-                        <a href="{{ route('portal-apca.show', $item) }}">
+                        <a @include('portal-apca.post-link', ['entry' => $item])>
                             <span>{{ $item->title }}</span>
                             <small>{{ ($item->published_at ?? $item->created_at)?->format('d M Y') }}</small>
                         </a>

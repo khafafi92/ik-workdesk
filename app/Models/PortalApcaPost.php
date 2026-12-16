@@ -23,6 +23,13 @@ class PortalApcaPost extends Model
 
     public const HSE_SCHEDULE = 'info_hse_jadwal_pemeriksaan';
 
+    public const PHOTO_GALLERY = 'photo_gallery';
+
+    public const PHOTO_GALLERY_CATEGORIES = [
+        'gallery_other_event' => 'Other Event',
+        'gallery_project' => 'Project',
+    ];
+
     public const GALLERY_CATEGORIES = [
         'gallery_hse_fire_drill' => 'Fire Drill',
         'gallery_hse_safety_induction' => 'Safety Induction',
@@ -114,10 +121,7 @@ class PortalApcaPost extends Model
         ],
         'pojok_serba_serbi' => [
             ['label' => 'Informasi & Tips Menarik', 'sub' => 'informasi_tips'],
-            ['label' => 'Photo Gallery', 'items' => [
-                ['label' => 'Other Event', 'sub' => 'gallery_other_event'],
-                ['label' => 'Project', 'sub' => 'gallery_project'],
-            ]],
+            ['label' => 'Photo Gallery', 'sub' => self::PHOTO_GALLERY],
         ],
     ];
 
@@ -152,6 +156,13 @@ class PortalApcaPost extends Model
     public function sectionLabel(): string
     {
         return self::SECTIONS[$this->section] ?? strtoupper($this->section);
+    }
+
+    public function externalDestination(): ?string
+    {
+        return $this->section === 'marketing_tools' && $this->slug === 'horse-power-calculator'
+            ? 'https://app.nextcomp.ca/#date-wheel'
+            : null;
     }
 
     public function subSectionLabel(): ?string
@@ -198,7 +209,16 @@ class PortalApcaPost extends Model
 
     public static function supportsVideoLink(string $section, ?string $subSection): bool
     {
-        return $section === 'pojok_serba_serbi' && in_array($subSection, ['gallery_other_event', 'gallery_project'], true);
+        return $section === 'pojok_serba_serbi' && isset(self::PHOTO_GALLERY_CATEGORIES[$subSection]);
+    }
+
+    public static function galleryCategories(?string $section): array
+    {
+        return match ($section) {
+            'hse' => self::GALLERY_CATEGORIES,
+            'pojok_serba_serbi' => self::PHOTO_GALLERY_CATEGORIES,
+            default => [],
+        };
     }
 
     public function externalVideo(): array
@@ -320,6 +340,10 @@ class PortalApcaPost extends Model
         $media = $this->photos ?? [];
         if ($this->isImageAttachment() || $this->isVideoAttachment()) {
             $media[] = null;
+        }
+        $video = $this->externalVideo();
+        if ($video['url']) {
+            $media[] = ['video' => $video];
         }
 
         return $media;
