@@ -2,9 +2,9 @@
     @php
         $video = $photo['video'];
         $articleUrl = route('portal-apca.show', $album);
-        $watchUrl = $video['embed'] ? $articleUrl.'#video' : $video['url'];
+        $watchUrl = $video['embed'] ? $articleUrl.'#'.$photo['anchor'] : $video['url'];
     @endphp
-    <a class="pa-gallery-media" href="{{ empty($openMedia) ? $articleUrl : $watchUrl }}" aria-label="Tonton video {{ $album->title }}">
+    <a class="pa-gallery-media" href="{{ empty($openMedia) ? $articleUrl : $watchUrl }}" aria-label="Tonton video{{ $photo['anchor'] === 'video-2' ? ' 2' : '' }} {{ $album->title }}">
         <img src="{{ $video['thumbnail'] ?? $album->coverUrl() }}" @if($video['thumbnail']) data-pa-cover="{{ $album->coverUrl() }}" @endif alt="" loading="lazy" decoding="async">
         <span class="pa-video-badge">Video</span>
     </a>

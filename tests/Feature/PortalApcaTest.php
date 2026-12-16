@@ -543,6 +543,38 @@ class PortalApcaTest extends TestCase
         $this->assertStringNotContainsString('Tips kantor', $main);
     }
 
+    public function test_pojok_serba_serbi_can_save_two_video_links_together_with_photos(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['is_admin' => true]);
+        $editor = Livewire::actingAs($admin)->test(PortalApcaManage::class)
+            ->set('post.section', 'pojok_serba_serbi')
+            ->set('post.sub_section', 'gallery_other_event')
+            ->set('post.title', 'Dokumentasi dengan dua video')
+            ->set('post.is_published', true)
+            ->set('post.video_url', 'https://youtu.be/hiQLx99jIB4')
+            ->set('post.video_url_2', 'ftp://example.test/video')
+            ->call('savePost')->assertHasErrors(['video_url_2' => 'url']);
+
+        $second = 'https://drive.google.com/file/d/abc-123_def/view';
+        $editor->set('post.video_url_2', $second)
+            ->set('photos', [UploadedFile::fake()->image('pertama.png'), UploadedFile::fake()->image('kedua.png')])
+            ->call('savePost')->assertHasNoErrors();
+        $post = PortalApcaPost::where('title', 'Dokumentasi dengan dua video')->sole();
+        $this->assertCount(2, $post->photos);
+        $this->assertSame($second, $post->video_url_2);
+        $this->get(route('portal-apca.show', $post))->assertOk()->assertSee('id="video"', false)
+            ->assertSee('id="video-2"', false)->assertSee('Buka di YouTube')->assertSee('Buka di Google Drive');
+        $this->get(route('portal-apca.section', ['section' => $post->section, 'sub' => $post->sub_section]))
+            ->assertOk()->assertSee($post->slug.'#video-2');
+
+        $editor->call('editPost', $post->id)->assertSet('post.video_url_2', $second)
+            ->set('post.video_url_2', '')->call('savePost')->assertHasNoErrors();
+        $post->refresh();
+        $this->assertNull($post->video_url_2);
+        $this->assertCount(2, $post->photos);
+    }
+
     public function test_horse_power_calculator_opens_date_wheel_from_marketing_tools(): void
     {
         PortalApcaPost::create([

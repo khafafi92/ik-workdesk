@@ -60,8 +60,10 @@
                     <textarea id="scm-post-content" rows="5" wire:model="post.content" @required($textRequired)></textarea>
                 </div>
                 @if($supportsVideoLink)
-                    <x-scm.field model="post.video_url" label="Tautan video" type="url" maxlength="2048" help="Tempel tautan video dari layanan tempat video disimpan." />
+                    <x-scm.field model="post.video_url" label="Tautan video 1" type="url" maxlength="2048" help="Tempel tautan video, misalnya dari YouTube atau Google Drive." />
                     @error('video_url')<p class="pa-media-error" role="alert">{{ $message }}</p>@enderror
+                    <x-scm.field model="post.video_url_2" label="Tautan video 2" type="url" maxlength="2048" help="Opsional. Tambahkan tautan video lain dari acara ini." />
+                    @error('video_url_2')<p class="pa-media-error" role="alert">{{ $message }}</p>@enderror
                 @endif
                 @endunless
             </div>

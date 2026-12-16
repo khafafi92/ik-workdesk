@@ -224,14 +224,32 @@ class PortalApcaPost extends Model
     public function externalVideo(): array
     {
         $content = (string) $this->content;
-        $video = ['url' => null, 'embed' => null, 'provider' => null, 'thumbnail' => null, 'content' => $content];
         if (! self::supportsVideoLink($this->section, $this->sub_section)) {
-            return $video;
+            return [...self::videoDetails(null), 'content' => $content];
         }
 
-        $url = Str::isUrl($this->video_url, ['http', 'https'])
-            ? $this->video_url
-            : null;
+        return self::videoDetails($this->video_url, $content);
+    }
+
+    public function externalVideos(): array
+    {
+        if (! self::supportsVideoLink($this->section, $this->sub_section)) {
+            return [];
+        }
+
+        $first = $this->externalVideo();
+        $second = self::videoDetails($this->video_url_2);
+
+        return array_filter([
+            'video' => $first['url'] ? $first : null,
+            'video-2' => $second['url'] && $second['url'] !== $first['url'] ? $second : null,
+        ]);
+    }
+
+    private static function videoDetails(?string $url, string $content = ''): array
+    {
+        $video = ['url' => null, 'embed' => null, 'provider' => null, 'thumbnail' => null, 'content' => $content];
+        $url = Str::isUrl($url, ['http', 'https']) ? $url : null;
         $candidate = $url ?? trim($content);
         if ($id = self::youtubeId($candidate)) {
             return ['url' => 'https://www.youtube.com/watch?v='.$id, 'embed' => "https://www.youtube-nocookie.com/embed/{$id}?autoplay=1&playsinline=1",
@@ -304,7 +322,9 @@ class PortalApcaPost extends Model
 
     public function thumbnailUrl(): string
     {
-        return $this->externalVideo()['thumbnail'] ?? $this->coverUrl();
+        $videos = $this->externalVideos();
+
+        return reset($videos)['thumbnail'] ?? $this->coverUrl();
     }
 
     public function coverUrl(): string
@@ -341,9 +361,8 @@ class PortalApcaPost extends Model
         if ($this->isImageAttachment() || $this->isVideoAttachment()) {
             $media[] = null;
         }
-        $video = $this->externalVideo();
-        if ($video['url']) {
-            $media[] = ['video' => $video];
+        foreach ($this->externalVideos() as $anchor => $video) {
+            $media[] = ['video' => $video, 'anchor' => $anchor];
         }
 
         return $media;

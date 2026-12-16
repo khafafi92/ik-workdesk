@@ -48,10 +48,16 @@
                 <label for="pa-post-content" data-pa-batch-hide><span id="pa-post-content-label">Isi konten</span>
                     <textarea id="pa-post-content" name="content" rows="5">{{ editor.content or '' }}</textarea>
                 </label>
-                <label class="pa-editor-wide" for="pa-post-video-url" id="pa-post-video-field"{% if not supports_video_link %} hidden{% endif %}>Tautan video
+                <div class="pa-editor-wide" data-pa-video-field{% if not supports_video_link %} hidden{% endif %}>
+                    <label for="pa-post-video-url">Tautan video 1</label>
                     <input id="pa-post-video-url" name="video_url" type="url" value="{{ editor.video_url or '' }}" maxlength="2048" aria-describedby="pa-post-video-help"{% if not supports_video_link %} disabled{% endif %}>
-                    <small id="pa-post-video-help">Tempel tautan video dari layanan tempat video disimpan.</small>
-                </label>
+                    <small id="pa-post-video-help">Tempel tautan video, misalnya dari YouTube atau Google Drive.</small>
+                </div>
+                <div class="pa-editor-wide" data-pa-video-field{% if not supports_video_link %} hidden{% endif %}>
+                    <label for="pa-post-video-url-2">Tautan video 2</label>
+                    <input id="pa-post-video-url-2" name="video_url_2" type="url" value="{{ editor.video_url_2 or '' }}" maxlength="2048" aria-describedby="pa-post-video-help-2"{% if not supports_video_link %} disabled{% endif %}>
+                    <small id="pa-post-video-help-2">Opsional. Tambahkan tautan video lain dari acara ini.</small>
+                </div>
             </div>
         </fieldset>
 

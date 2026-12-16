@@ -442,51 +442,52 @@ pub fn paginate(
     json!({"pages": pages, "previous": (current > 1).then(|| page_url(current - 1)), "next": (current < last).then(|| page_url(current + 1))})
 }
 
+fn linked_video(link: Option<&str>, content: &str, anchor: &str) -> (Option<Value>, bool) {
+    let candidate = link.unwrap_or_else(|| content.trim());
+    if let Some(id) = catalog::youtube_id(candidate) {
+        return (Some(json!({
+            "anchor": anchor, "url": format!("https://www.youtube.com/watch?v={id}"),
+            "embed": format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1&playsinline=1"),
+            "thumbnail": format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"), "provider": "YouTube",
+        })), catalog::youtube_id(content.trim()).as_deref() == Some(id.as_str()));
+    }
+    if let Some((id, resource_key)) = catalog::drive_file(candidate) {
+        let base = format!("https://drive.google.com/file/d/{id}");
+        let query = resource_key.as_ref().map(|key| format!("?resourcekey={key}")).unwrap_or_default();
+        let thumbnail_key = resource_key.map(|key| format!("&resourcekey={key}")).unwrap_or_default();
+        return (Some(json!({
+            "anchor": anchor, "url": format!("{base}/view{query}"), "embed": format!("{base}/preview{query}"),
+            "thumbnail": format!("https://drive.google.com/thumbnail?id={id}&sz=w640{thumbnail_key}"), "provider": "Google Drive",
+        })), content.trim() == candidate);
+    }
+
+    (link.map(|url| json!({"anchor": anchor, "url": url})), false)
+}
+
 pub fn post_view(mut post: Value) -> Value {
     let section = text(&post, "section");
     let sub = text(&post, "sub_section");
     let post_url = format!("{HOME}/artikel/{}", encoded(text(&post, "slug")));
     let external_destination = (section == "marketing_tools" && text(&post, "slug") == "horse-power-calculator")
         .then_some("https://app.nextcomp.ca/#date-wheel");
-    let mut video_link =
-        catalog::video_link(section, sub, text(&post, "video_url")).map(str::to_owned);
     let content = text(&post, "content");
     let mut display_content = content;
-    let mut video_embed = None;
-    let mut video_thumbnail = None;
-    let mut video_provider = None;
+    let mut videos = Vec::new();
     if catalog::supports_video_link(section, sub) {
-        let candidate = video_link.as_deref().unwrap_or_else(|| content.trim());
-        if let Some(id) = catalog::youtube_id(candidate) {
-            if catalog::youtube_id(content.trim()).as_deref() == Some(id.as_str()) {
-                display_content = "";
-            }
-            video_link = Some(format!("https://www.youtube.com/watch?v={id}"));
-            video_embed = Some(format!(
-                "https://www.youtube-nocookie.com/embed/{id}?autoplay=1&playsinline=1"
-            ));
-            video_thumbnail = Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
-            video_provider = Some("YouTube");
-        } else if let Some((id, resource_key)) = catalog::drive_file(candidate) {
-            if content.trim() == candidate {
-                display_content = "";
-            }
-            let base = format!("https://drive.google.com/file/d/{id}");
-            let query = resource_key
-                .as_ref()
-                .map(|key| format!("?resourcekey={key}"))
-                .unwrap_or_default();
-            let thumbnail_key = resource_key
-                .map(|key| format!("&resourcekey={key}"))
-                .unwrap_or_default();
-            video_link = Some(format!("{base}/view{query}"));
-            video_embed = Some(format!("{base}/preview{query}"));
-            video_thumbnail = Some(format!(
-                "https://drive.google.com/thumbnail?id={id}&sz=w640{thumbnail_key}"
-            ));
-            video_provider = Some("Google Drive");
+        let first = catalog::video_link(section, sub, text(&post, "video_url"));
+        let (primary, hide_content) = linked_video(first, content, "video");
+        if hide_content {
+            display_content = "";
+        }
+        videos.extend(primary);
+        let second = catalog::video_link(section, sub, text(&post, "video_url_2"));
+        if let Some(additional) = linked_video(second, "", "video-2").0
+            && !videos.iter().any(|video| video["url"] == additional["url"])
+        {
+            videos.push(additional);
         }
     }
+    let primary = videos.first().unwrap_or(&Value::Null);
     let attachment = !text(&post, "attachment_path").is_empty();
     let attachment_name = text(&post, "attachment_name");
     let kind = if attachment {
@@ -537,17 +538,23 @@ pub fn post_view(mut post: Value) -> Value {
             }
         )
     };
-    let thumbnail = video_thumbnail.as_ref().unwrap_or(&cover).clone();
+    let thumbnail = primary["thumbnail"].as_str().unwrap_or(&cover).to_owned();
     let mut media = photo_items.clone();
     if matches!(kind, "image" | "video") {
         media.push(
             json!({"kind": kind, "url": inline_url, "album_url": post_url, "name": post["title"]}),
         );
     }
-    if let Some(link) = &video_link {
-        let url = if video_embed.is_some() { format!("{post_url}#video") } else { link.clone() };
+    for (index, video) in videos.iter().enumerate() {
+        let url = if video["embed"].is_string() {
+            format!("{post_url}#{}", text(video, "anchor"))
+        } else {
+            text(video, "url").to_owned()
+        };
+        let number = if videos.len() > 1 { format!(" {}", index + 1) } else { String::new() };
         media.push(json!({"kind": "linked_video", "url": url, "album_url": post_url,
-            "thumbnail": thumbnail, "cover": cover, "name": format!("Tonton video {}", text(&post, "title"))}));
+            "thumbnail": video["thumbnail"].as_str().unwrap_or(&cover), "cover": cover,
+            "name": format!("Tonton video{number} {}", text(&post, "title"))}));
     }
     let published = post["published_at"]
         .as_str()
@@ -572,10 +579,12 @@ pub fn post_view(mut post: Value) -> Value {
     post["section_url"] = json!(section_href);
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);
-    post["video_link"] = json!(video_link);
-    post["video_embed"] = json!(video_embed);
-    post["video_provider"] = json!(video_provider);
-    post["video_thumbnail"] = json!(video_thumbnail);
+    post["video_link"] = primary["url"].clone();
+    post["video_embed"] = primary["embed"].clone();
+    post["video_provider"] = primary["provider"].clone();
+    post["video_thumbnail"] = primary["thumbnail"].clone();
+    post["video_anchor"] = primary["anchor"].clone();
+    post["videos"] = json!(videos);
     post["cover"] = json!(cover);
     post["article_content"] = article_content;
     post["sub_label"] = json!(sub_label);

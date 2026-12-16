@@ -21,7 +21,7 @@ if (editor) {
     const qms = document.querySelector('#pa-post-qms-field');
     const content = document.querySelector('#pa-post-content');
     const contentLabel = document.querySelector('#pa-post-content-label');
-    const videoLinkField = document.querySelector('#pa-post-video-field');
+    const videoLinkFields = editor.querySelectorAll('[data-pa-video-field]');
     const attachment = document.querySelector('#pa-editor-attachment');
     const attachmentLabel = document.querySelector('#pa-editor-attachment-label');
     const photosLabel = document.querySelector('#pa-editor-photos-label');
@@ -65,8 +65,10 @@ if (editor) {
         schedule.hidden = !scheduling;
         schedule.disabled = !scheduling;
         qmsSection = section === 'qms';
-        videoLinkField.hidden = !linkedVideo;
-        videoLinkField.querySelector('input').disabled = !linkedVideo;
+        videoLinkFields.forEach(field => {
+            field.hidden = !linkedVideo;
+            field.querySelector('input').disabled = !linkedVideo;
+        });
         attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
         attachment.multiple = qmsSection && newPost;
         attachment.name = attachment.multiple ? 'documents[]' : 'attachment';
