@@ -197,6 +197,8 @@ pub async fn feed(
         label.to_owned()
     } else if schedule {
         "Jadwal Pemeriksaan Kesehatan".to_owned()
+    } else if tips {
+        catalog::TIPS.1.to_owned()
     } else if section == "qms" && !sub.is_empty() {
         let label = &subsection.as_ref().unwrap().label;
         label.rsplit(" · ").next().unwrap_or(label).to_owned()
