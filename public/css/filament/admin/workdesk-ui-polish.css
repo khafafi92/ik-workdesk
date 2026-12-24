@@ -2883,7 +2883,8 @@ body[data-attendance-flow] main :is(a, button, input):focus-visible {
     color: #b91c1c;
 }
 
-.fi-body .fi-resource-users.fi-resource-edit-record-page .fi-sc-form#form {
+.fi-body .fi-resource-users.fi-resource-edit-record-page .fi-sc-form#form,
+.fi-body .fi-resource-employees.fi-resource-edit-record-page .fi-sc-form#form {
     border-inline-start: 1px solid var(--ik-border);
 }
 

@@ -31,6 +31,10 @@
         padding: 0 !important;
     }
 
+    .daily-worksheet .daily-time {
+        width: 24px;
+    }
+
     .daily-worksheet .average-value {
         padding-right: 4px !important;
     }
@@ -70,8 +74,39 @@
         width: 100%;
         overflow-x: auto;
         display: flex;
-        justify-content: center;
-        /* FIX: tabel di tengah */
+        justify-content: flex-start;
+    }
+
+    @media screen {
+        .daily-worksheet {
+            flex: none;
+            min-width: 82rem;
+            font-size: 0.8125rem;
+        }
+
+        .daily-worksheet .daily-time {
+            width: 3.5rem;
+        }
+
+        .daily-worksheet :is(input, select, textarea, th) {
+            font-size: inherit;
+        }
+
+        .daily-worksheet [data-excel-cell="daily-reading"],
+        .daily-worksheet td input {
+            height: 44px !important;
+            font-size: inherit !important;
+        }
+
+        .daily-worksheet :is(input, select, textarea) {
+            min-height: 44px;
+        }
+
+        .daily-print-wrapper:focus-visible,
+        .daily-worksheet :focus-visible {
+            outline: 2px solid #005fcc;
+            outline-offset: -2px;
+        }
     }
 
     /* FIX: tombol-tombol bawah juga terpusat */
@@ -192,7 +227,7 @@
         </div>
         @endif
 
-        <section class="daily-print-wrapper">
+        <section class="daily-print-wrapper" tabindex="0" aria-label="Daily report LTRO-01 B">
             <table class="daily-worksheet table-fixed border-collapse bg-white text-[8px] text-black">
                 <colgroup>
                     <col style="width: 24px;">
@@ -203,7 +238,7 @@
                     <col style="width: 45px;">
 
                     @foreach($timeColumns as $time)
-                    <col style="width: 24px;">
+                    <col class="daily-time">
                     @endforeach
 
                     <col style="width: 75px;">
@@ -301,7 +336,7 @@
                     </tr>
 
                     <tr class="text-center font-black">
-                        <th rowspan="3" class="border border-black px-1 py-1">{{ __('No') }}</th>
+                        <th rowspan="3" class="border border-black px-1 py-1">No.</th>
                         <th rowspan="3" class="border border-black px-1 py-1">DESCRIPTION</th>
                         <th rowspan="3" class="border border-black px-1 py-1">{{ __('Unit') }}</th>
                         <th colspan="2" class="border border-black px-1 py-1">Alarm , Shutdown</th>
@@ -374,6 +409,7 @@
                         @foreach($timeColumns as $time)
                         <td class="border border-black p-0">
                             <input type="text"
+                                aria-label="{{ $parameter['description'] }} {{ $time['label'] }}"
                                 wire:model.live.debounce.500ms="dailyValues.engine.{{ $parameter['number'] }}.{{ $time['key'] }}"
                                 data-excel-cell="daily-reading" data-excel-paste="daily-reading"
                                 data-excel-section="engine" data-excel-row="{{ $parameter['number'] }}"
@@ -453,6 +489,7 @@
                         @foreach($timeColumns as $time)
                         <td class="border border-black p-0">
                             <input type="text"
+                                aria-label="{{ $parameter['description'] }} {{ $time['label'] }}"
                                 wire:model.live.debounce.500ms="dailyValues.compressor.{{ $parameter['number'] }}.{{ $time['key'] }}"
                                 data-excel-cell="daily-reading" data-excel-paste="daily-reading"
                                 data-excel-section="compressor" data-excel-row="{{ $parameter['number'] }}"

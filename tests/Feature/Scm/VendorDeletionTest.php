@@ -48,7 +48,7 @@ class VendorDeletionTest extends TestCase
     {
         $vendor = $this->vendor();
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)
-            ->call('switchSection', 'vendors')->assertSee('Hapus')
+            ->call('switchSection', 'vendors')->assertSee('Remove')
             ->call('deleteVendor', $vendor->id, $vendor->version)->assertHasNoErrors()->assertDontSee('DELETE-TEST');
         $this->assertNotNull($vendor->fresh()->archived_at);
         $this->assertFalse($vendor->fresh()->is_active);

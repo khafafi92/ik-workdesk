@@ -60,6 +60,12 @@ class ProcurementReceipt
             if (! $order || (int) $order->cbe_id !== (int) $request->cbe->id) {
                 throw ValidationException::withMessages(['receipt' => 'Reception requires PO for this purchase request.']);
             }
+            if ($order->status === 'cancelled') {
+                throw ValidationException::withMessages(['receipt' => __('Cannot receive goods for a cancelled PO.')]);
+            }
+            if ($order->issued_at && Carbon::parse($data['received_on'])->toDateString() < $order->issued_at->toDateString()) {
+                throw ValidationException::withMessages(['received_on' => __('The receipt date cannot be earlier than the PO date (:date).', ['date' => $order->issued_at->format('d/m/Y')])]);
+            }
             $warehouse = InventoryWarehouse::findOrFail($data['warehouse_id']);
             if (! InventoryAccess::warehouseMatches($warehouse, $request->company, $request->need_type, $request->project_numbering_id)) {
                 throw ValidationException::withMessages(['warehouse_id' => 'The destination warehouse should be appropriate entity and HO/Project on the purchase request.']);

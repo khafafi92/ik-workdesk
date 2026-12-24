@@ -19,7 +19,14 @@ class CbeApprovals
 
     public static function defaults(): array
     {
-        return ['company' => 'KPMOG', 'acknowledger_id' => '', 'crosschecker_id' => '', 'approver_id' => '', 'version' => 0];
+        return ['company' => 'KPMOG', 'need_type' => 'HO', 'acknowledger_id' => '', 'crosschecker_id' => '', 'approver_id' => '', 'version' => 0];
+    }
+
+    public static function missingRuleMessage(Procurement $request): string
+    {
+        return __('Aturan CBE :company untuk :type belum tersedia. Atur di Master Approval > CBE.', [
+            'company' => $request->company, 'type' => $request->need_type === 'HO' ? 'HO' : 'Project',
+        ]);
     }
 
     public function savePolicy(User $actor, array $input): CbeApprovalPolicy
@@ -27,18 +34,22 @@ class CbeApprovals
         abort_unless(Access::has($actor, 'scm.configure'), 403);
         $data = Validation::make($input, [
             'company' => ['required', Rule::in(array_keys(config('scm.companies')))],
+            'need_type' => ['required', Rule::in(['HO', 'PROJECT'])],
             'acknowledger_id' => 'required|integer|exists:users,id',
-            'crosschecker_id' => 'required|integer|exists:users,id',
+            'crosschecker_id' => 'nullable|integer|exists:users,id',
             'approver_id' => 'required|integer|exists:users,id',
             'version' => 'required|integer|min:0',
         ])->validate();
-        $users = User::whereIn('id', [$data['acknowledger_id'], $data['crosschecker_id'], $data['approver_id']])->get();
-        $this->reject($users->count() !== 3, 'Ketiga penandatangan CBE harus memakai akun yang berbeda.');
+        $data['crosschecker_id'] ??= null;
+        $ids = array_filter([$data['acknowledger_id'], $data['crosschecker_id'], $data['approver_id']], fn ($id) => $id !== null);
+        $users = User::whereIn('id', $ids)->get();
+        $this->reject($users->count() !== count($ids), 'Setiap penandatangan pada master CBE harus memakai akun yang berbeda.');
         $this->reject($users->contains(fn ($user) => ! $user->isActiveForAccess()), 'Penandatangan CBE harus memakai akun aktif.');
 
         try {
             return DB::transaction(function () use ($actor, $data): CbeApprovalPolicy {
-                $policy = CbeApprovalPolicy::where('company', $data['company'])->lockForUpdate()->first();
+                $policy = CbeApprovalPolicy::where('company', $data['company'])->where('need_type', $data['need_type'])->lockForUpdate()->first();
+                $this->reject($policy && (int) $data['version'] === 0, 'Aturan CBE untuk perusahaan dan jenis kebutuhan ini sudah ada. Klik Edit pada baris yang sesuai.');
                 $this->reject(($policy?->version ?? 0) !== (int) $data['version'], 'Aturan CBE pada Master Approval berubah atau sudah ada. Buka ulang master sebelum menyimpan.');
                 $before = $policy?->getAttributes();
                 $policy ??= new CbeApprovalPolicy;
@@ -70,28 +81,31 @@ class CbeApprovals
         $request = $cbe->request;
         abort_unless(Access::manages($actor, $request), 403);
         $this->reject((int) $cbe->prepared_by !== (int) $actor->id, 'Prepared by harus ditandatangani akun SCM yang menyiapkan CBE ini.');
-        $policy = CbeApprovalPolicy::with(['acknowledger', 'crosschecker', 'approver'])->where('company', $request->company)->lockForUpdate()->first();
-        $this->reject(! $policy, 'Aturan CBE untuk perusahaan ini belum diatur. Buka Pengaturan SCM > Master Approval, pilih CBE, lalu tetapkan Acknowledged, Crosschecked, dan Approved by.');
+        $policy = CbeApprovalPolicy::forRequest($request)->with(['acknowledger', 'crosschecker', 'approver'])->lockForUpdate()->first();
+        $this->reject(! $policy, self::missingRuleMessage($request));
         $this->reject($cbe->approvals()->exists(), 'Persetujuan CBE sudah dimulai.');
-        $users = [$actor, $policy->acknowledger, $policy->crosschecker, $policy->approver];
+        $users = ['prepared' => $actor, 'acknowledged' => $policy->acknowledger, 'approved' => $policy->approver];
+        if ($policy->crosschecker_id !== null) {
+            $users['crosschecked'] = $policy->crosschecker;
+        }
         $skipAcknowledgment = (int) $actor->id === (int) $policy->acknowledger_id;
-        $this->reject(collect($users)->pluck('id')->unique()->count() !== ($skipAcknowledgment ? 3 : 4), 'Prepared by tidak boleh sama dengan Crosschecked atau Approved by. Tiga penandatangan pada master harus berbeda.');
-        $this->reject(collect($users)->contains(fn ($user) => ! $user->isActiveForAccess()), 'Akun penandatangan CBE tidak aktif. Perbarui master terlebih dahulu.');
+        $this->reject(collect($users)->contains(fn ($user) => ! $user?->isActiveForAccess()), 'Akun penandatangan CBE tidak aktif. Perbarui master terlebih dahulu.');
+        $this->reject(collect($users)->pluck('id')->unique()->count() !== count($users) - (int) $skipAcknowledgment, 'Prepared By harus berbeda dari Crosschecked By dan Approved By. Gunakan akun yang berbeda untuk setiap penandatangan pada master CBE.');
         $signature = app(Signatures::class)->current($actor);
         $this->reject(! $signature || ! Storage::disk('scm')->exists($signature->path), 'Simpan gambar TTD pada profil SCM sebelum menandatangani dan mengajukan CBE.');
 
         foreach (array_keys(self::LABELS) as $position => $role) {
-            $user = $users[$position];
-            $skip = $role === 'acknowledged' && $skipAcknowledgment;
+            $user = $users[$role] ?? null;
+            $skip = ($role === 'acknowledged' && $skipAcknowledgment) || ($role === 'crosschecked' && $user === null);
             $cbe->approvals()->create([
-                'position' => $position, 'role' => $role, 'user_id' => $user->id, 'assigned_name' => $user->name,
+                'position' => $position, 'role' => $role, 'user_id' => $user?->id, 'assigned_name' => $user?->name ?? '',
                 'status' => $position === 0 ? 'signed' : ($skip ? 'skipped' : 'pending'),
                 'signature_id' => $position === 0 ? $signature->id : null,
                 'signed_name' => $position === 0 ? $actor->name : null, 'acted_at' => $position === 0 || $skip ? now() : null,
             ]);
         }
         app(Workflow::class)->audit($actor, $cbe, 'mulai_approval_cbe', ['policy_id' => $policy->id, 'policy_version' => $policy->version,
-            'prepared_by' => $actor->id, 'acknowledged_skipped' => $skipAcknowledgment,
+            'need_type' => $request->need_type, 'prepared_by' => $actor->id, 'acknowledged_skipped' => $skipAcknowledgment, 'crosschecked_skipped' => $policy->crosschecker_id === null,
             'skip_reason' => $skipAcknowledgment ? 'Prepared by sama dengan Acknowledged by pada master.' : null], $request->id);
     }
 
@@ -150,10 +164,20 @@ class CbeApprovals
 
         $prepared = $steps->firstWhere('role', 'prepared');
 
-        return $steps->count() === 4 && $steps->every(fn ($step) => $step->status === 'signed'
-            || ($step->role === 'acknowledged' && $step->status === 'skipped' && $prepared?->status === 'signed'
-                && (int) $step->user_id === (int) $prepared->user_id && (int) $prepared->user_id === (int) $cbe->prepared_by
-                && $step->signature_id === null && $step->signed_name === null));
+        return $steps->pluck('role')->all() === array_keys(self::LABELS) && $steps->every(function ($step) use ($prepared, $cbe) {
+            if ($step->status === 'signed') {
+                return $step->user_id !== null;
+            }
+            if ($step->status !== 'skipped' || $step->signature_id !== null || $step->signed_name !== null) {
+                return false;
+            }
+            if ($step->role === 'crosschecked') {
+                return $step->user_id === null && $step->assigned_name === '' && $step->acted_at !== null;
+            }
+
+            return $step->role === 'acknowledged' && $prepared?->status === 'signed'
+                && (int) $step->user_id === (int) $prepared->user_id && (int) $prepared->user_id === (int) $cbe->prepared_by;
+        });
     }
 
     public function startExisting(User $actor, int $id, int $version): Procurement

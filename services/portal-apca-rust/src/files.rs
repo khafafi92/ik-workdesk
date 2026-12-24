@@ -67,6 +67,13 @@ pub async fn photo(
         .into_iter()
         .find(|photo| photo.id == id)
         .ok_or(ApiError::Missing)?;
+    let mime = mime_guess::from_path(&photo.name).first_or_octet_stream();
+    if !matches!(
+        mime.essence_str(),
+        "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+    ) {
+        return Err(ApiError::Missing);
+    }
     serve(&state, &photo.path, &photo.name, true, request).await
 }
 

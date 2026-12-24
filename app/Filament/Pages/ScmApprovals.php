@@ -133,7 +133,7 @@ class ScmApprovals extends Page
         app(CbeApprovals::class)->sign(auth()->user(), $this->selectedCbe, $this->cbeVersion);
         $this->openCbe($this->selectedCbe);
         $this->dispatch('refresh-sidebar');
-        Notification::make()->title('Tanda tangan CBE tersimpan.')->success()->send();
+        Notification::make()->title(__('Tanda tangan CBE tersimpan.'))->success()->send();
     }
 
     public function open(int $id): void
@@ -160,7 +160,12 @@ class ScmApprovals extends Page
         $record = app(Approvals::class)->decide(auth()->user(), $this->selected, $this->version, $stepId, $decision, $this->returnReason);
         $this->open($record->id);
         $this->dispatch('refresh-sidebar');
-        Notification::make()->title($record->status === 'submitted' ? 'Persetujuan lengkap. Permintaan siap diproses melalui menu '.($record->need_type === 'HO' ? 'Purchasing Officer' : 'SCM').'.' : 'Keputusan tersimpan.')->success()->send();
+        Notification::make()->title(match ($record->displayStatus()) {
+            'submitted' => __('Persetujuan lengkap. Permintaan siap diproses melalui menu :team.', ['team' => __($record->need_type === 'HO' ? 'Purchasing Officer' : 'SCM')]),
+            'rejected' => __('Pengajuan ditolak. Alasan tersimpan dalam riwayat.'),
+            'returned' => __('Pengajuan dikembalikan untuk revisi.'),
+            default => __('Keputusan tersimpan.'),
+        })->success()->send();
     }
 
     protected function getViewData(): array
@@ -179,6 +184,6 @@ class ScmApprovals extends Page
         return ['records' => $this->assigned()->with(['requester', 'department', 'approvals.user'])->latest('id')->paginate(15),
             'isSuperuser' => auth()->user()->isSystemAdministrator(),
             'record' => $record, 'canRequest' => false, 'nextApproval' => $record ? app(Approvals::class)->next($record) : null,
-            'statuses' => array_replace(Workflow::STATUSES, ['submitted' => 'Menunggu penerimaan Purchasing Officer/SCM'])];
+            'statuses' => array_replace(Workflow::REQUEST_STATUS_LABELS, ['submitted' => 'Menunggu penerimaan Purchasing Officer/SCM'])];
     }
 }

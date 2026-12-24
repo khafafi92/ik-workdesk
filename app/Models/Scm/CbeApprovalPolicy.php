@@ -3,10 +3,16 @@
 namespace App\Models\Scm;
 
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 class CbeApprovalPolicy extends Record
 {
     protected $table = 'scm_cbe_approval_policies';
+
+    public function scopeForRequest(Builder $query, Procurement $request): Builder
+    {
+        return $query->where('company', $request->company)->where('need_type', $request->need_type);
+    }
 
     public function acknowledger()
     {

@@ -6,30 +6,30 @@
     <div class="mr-calendar-page">
         <section class="mr-calendar-hero">
             <div>
-                <p class="mr-calendar-eyebrow">MEETING ROOM</p>
-                <h1>Weekly room schedule</h1>
+                <p class="mr-calendar-eyebrow">{{ __('Meeting Room') }}</p>
+                <h1>{{ __('Weekly room schedule') }}</h1>
                 <p>
                     {{ __('See the availableness of the entire room and book the schedule without clashing.') }}
                 </p>
             </div>
 
             <div class="mr-calendar-nav">
-                <button type="button" wire:click="previousWeek" aria-label="Previous week">
+                <button type="button" wire:click="previousWeek" aria-label="{{ __('Previous week') }}">
                     <x-heroicon-o-chevron-left />
                 </button>
                 <button type="button" wire:click="currentWeek" class="mr-calendar-today">
                     {{ __('Today') }}
                 </button>
-                <button type="button" wire:click="nextWeek" aria-label="Next week">
+                <button type="button" wire:click="nextWeek" aria-label="{{ __('Next week') }}">
                     <x-heroicon-o-chevron-right />
                 </button>
             </div>
         </section>
 
-        <div class="mr-calendar-period">
-            {{ $calendar['start']->format('d M') }}
+        <div class="mr-calendar-period" aria-live="polite" aria-atomic="true">
+            {{ $calendar['start']->translatedFormat('d M') }}
             –
-            {{ $calendar['end']->format('d M Y') }}
+            {{ $calendar['end']->translatedFormat('d M Y') }}
         </div>
 
         @if ($calendar['rooms']->isEmpty())
@@ -48,9 +48,9 @@
                             'mr-calendar-day',
                             'is-today' => $day->isToday(),
                         ])>
-                            <span>{{ $day->format('D') }}</span>
+                            <span>{{ $day->translatedFormat('D') }}</span>
                             <strong>{{ $day->format('d') }}</strong>
-                            <small>{{ $day->format('M') }}</small>
+                            <small>{{ $day->translatedFormat('M') }}</small>
                         </div>
                     @endforeach
 
@@ -58,8 +58,8 @@
                         <div class="mr-calendar-room">
                             <strong>{{ $room->name }}</strong>
                             <span>
-                                {{ $room->location ?: 'Location not set' }}
-                                · {{ $room->capacity }} people
+                                {{ $room->location ?: __('Location not set') }}
+                                · {{ __(':count people', ['count' => $room->capacity]) }}
                             </span>
                             <small>
                                 {{ substr($room->available_from, 0, 5) }}
@@ -94,13 +94,13 @@
                                             {{ $booking->start_at->format('H:i') }}
                                             –{{ $booking->end_at->format('H:i') }}
                                         </time>
-                                        <strong>{{ $canView ? $booking->title : 'Booked' }}</strong>
-                                        <span>{{ $canView ? ($booking->organizer?->name ?? '-') : 'Reserved' }}</span>
+                                        <strong>{{ $canView ? $booking->title : __('Booked') }}</strong>
+                                        <span>{{ $canView ? ($booking->organizer?->name ?? '-') : __('Reserved') }}</span>
                                     </a>
                                 @empty
                                     @if ($day->copy()->endOfDay()->isPast())
                                         <span class="mr-calendar-open is-past">
-                                            <span>Past</span>
+                                            <span>{{ __('Past') }}</span>
                                         </span>
                                     @elseif ($this->canCreateBooking())
                                         <a
@@ -125,7 +125,7 @@
         @endif
 
         <div class="mr-calendar-legend">
-            <span><i class="is-booked"></i> Booked</span>
+            <span><i class="is-booked"></i> {{ __('Booked') }}</span>
             <span><i class="is-open"></i> {{ __('Available') }}</span>
             <span>{{ __('Calendar uses Asia/Jakarta time.') }}</span>
         </div>

@@ -2,8 +2,9 @@
 
 namespace Tests\Feature\Scm;
 
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\PurchaseRequests;
-use App\Filament\Pages\ScmProcurement;
+use App\Filament\Pages\ScmApprovals;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Permission;
@@ -244,9 +245,57 @@ class ApprovalPoliciesTest extends TestCase
         $this->pending();
     }
 
+    public function test_copy_for_one_requester_routes_new_pr_and_sr_without_changing_pending_requests(): void
+    {
+        $service = app(ApprovalPolicies::class);
+        $general = $service->save($this->scm, $this->data());
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class);
+        $page->call('copyApprovalPolicy', $general->id)->set('approvalPolicy.requester_id', (string) $this->staff->id)
+            ->set('approvalPolicy.acknowledger_id', '')->call('saveApprovalPolicy')->assertHasNoErrors();
+        $specific = ApprovalPolicy::where('requester_id', $this->staff->id)->sole();
+        $page->call('editApprovalPolicy', $specific->id)->assertSet('approvalPolicy.requester_id', $this->staff->id);
+        $page->set('approvalPolicy.requester_id', 0)->call('saveApprovalPolicy')->assertHasErrors('scm');
+        $this->assertSame($this->manager->id, $general->fresh()->acknowledger_id);
+        $this->assertSame($general->id, $service->find('APCA', $this->department->id, 'PROJECT', 'PR', $this->manager->id)->id);
+        $approvals = app(Approvals::class);
+        foreach (['PR', 'SR'] as $kind) {
+            $pending = $this->pending(kind: $kind);
+            $this->assertSame($this->coo->id, $approvals->next($pending)->user_id);
+        }
+        $service->delete($this->scm, $specific->id, $specific->version);
+        $this->assertSame($this->coo->id, $approvals->next($pending->fresh())->user_id);
+        $this->assertSame($this->manager->id, $approvals->next($this->pending())->user_id);
+    }
+
+    public function test_a_named_requester_cannot_be_the_final_approver(): void
+    {
+        $this->expectException(ValidationException::class);
+        app(ApprovalPolicies::class)->save($this->scm, $this->data(['requester_id' => $this->coo->id]));
+    }
+
+    public function test_single_document_selector_controls_create_edit_and_copy_for_pr_and_sr(): void
+    {
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->assertDontSee('scm-approvalPolicy-request_kind')->assertDontSee('Berlaku untuk')
+            ->assertSee('PR and SR')->assertSet('approvalDocument', 'PRSR');
+        $page->set('approvalDocument', 'PR')->set('approvalPolicy', $this->data())
+            ->call('saveApprovalPolicy')->assertHasNoErrors()->assertSet('approvalDocument', 'PR')
+            ->assertSet('approvalPolicy.request_kind', 'PR');
+        $pr = ApprovalPolicy::sole();
+        $this->assertSame('PR', $pr->request_kind);
+        $page->set('approvalDocument', 'PRSR')->call('copyApprovalPolicy', $pr->id)
+            ->assertSet('approvalDocument', 'PR')->set('approvalDocument', 'SR')
+            ->assertSet('approvalPolicy.approver_id', $this->coo->id)
+            ->call('saveApprovalPolicy')->assertHasNoErrors()->assertSet('approvalDocument', 'SR');
+        $page->call('editApprovalPolicy', $pr->id)->assertSet('approvalDocument', 'PR')
+            ->call('newApprovalPolicy')->set('approvalDocument', 'PRSR')
+            ->set('approvalPolicy', $this->data())->call('saveApprovalPolicy')->assertHasNoErrors();
+        $this->assertSame(['PR', 'SR', 'ALL'], ApprovalPolicy::orderBy('id')->pluck('request_kind')->all());
+    }
+
     public function test_master_can_be_saved_and_edited_through_scm_settings(): void
     {
-        $page = Livewire::actingAs($this->scm)->test(ScmProcurement::class)->set('section', 'settings');
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class);
         $page->set('approvalPolicy', $this->data())->call('saveApprovalPolicy')->assertHasNoErrors();
         $policy = ApprovalPolicy::sole();
         $page->call('editApprovalPolicy', $policy->id)->assertSet('approvalPolicy.need_type', 'PROJECT')
@@ -257,11 +306,44 @@ class ApprovalPoliciesTest extends TestCase
         $this->assertFalse(Access::has($this->coo, 'scm.configure'));
     }
 
+    public function test_each_decision_field_is_paired_with_its_signer_and_disabled_until_assigned(): void
+    {
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class);
+        $checkRows = function (array $active) use ($page): void {
+            $doc = new \DOMDocument;
+            $doc->loadHTML($page->html(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($doc);
+            $this->assertSame(4, $xpath->query('//select[starts-with(@id,"scm-approvalPolicy-decision_modes-")]')->length);
+            foreach (['supervised' => 'supervisor_id', 'acknowledged' => 'acknowledger_id', 'crosschecked' => 'crosschecker_id', 'approved' => 'approver_id'] as $role => $field) {
+                $row = "//div[@aria-labelledby='scm-stage-$role']";
+                $this->assertSame(1, $xpath->query("$row//select[@id='scm-approvalPolicy-$field']")->length);
+                $select = $xpath->query("$row//select[@id='scm-approvalPolicy-decision_modes-$role']")->item(0);
+                $this->assertNotNull($select);
+                $enabled = in_array($role, $active, true);
+                $this->assertSame(! $enabled, $select->hasAttribute('disabled'));
+                $this->assertSame($enabled, $select->hasAttribute('required'));
+                $this->assertSame($enabled ? "approvalPolicy.decision_modes.$role" : '', $select->getAttribute('wire:model'));
+            }
+            $this->assertSame(in_array('crosschecked', $active, true) ? 1 : 0, $xpath->query("//select[@id='scm-approvalPolicy-crosscheck_mode']")->length);
+        };
+        $checkRows([]);
+        $page->set('approvalPolicy', $this->data())->set('approvalPolicy.decision_modes.acknowledged', 'both');
+        $checkRows(['acknowledged', 'approved']);
+        $page->set('approvalPolicy.supervisor_id', $this->staff->id)->set('approvalPolicy.crosschecker_id', $this->manager->id);
+        $checkRows(['supervised', 'acknowledged', 'crosschecked', 'approved']);
+        $page->set('approvalPolicy.crosschecker_id', '')->set('approvalPolicy.acknowledger_id', '')->set('approvalPolicy.approver_id', '');
+        $checkRows(['supervised']);
+        $page->set('approvalPolicy.acknowledger_id', $this->manager->id)->assertSet('approvalPolicy.decision_modes.acknowledged', 'both');
+        $checkRows(['supervised', 'acknowledged']);
+        $page->call('newApprovalPolicy');
+        $checkRows([]);
+    }
+
     public function test_editing_an_existing_master_saves_a_new_signer(): void
     {
         $policy = app(ApprovalPolicies::class)->save($this->scm, $this->data());
         $replacement = $this->actor('Penandatangan pengganti', 'manager');
-        Livewire::actingAs($this->scm)->test(ScmProcurement::class)->set('section', 'settings')
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
             ->call('editApprovalPolicy', $policy->id)->set('approvalPolicy.version', (string) $policy->version)
             ->set('approvalPolicy.acknowledger_id', (string) $replacement->id)
             ->call('saveApprovalPolicy')->assertHasNoErrors();
@@ -275,7 +357,7 @@ class ApprovalPoliciesTest extends TestCase
         $policy = ApprovalPolicy::sole();
         $request = $this->pending('HO');
         $before = $request->approvals()->orderBy('id')->get()->toArray();
-        Livewire::actingAs($this->scm)->test(ScmProcurement::class)->set('section', 'settings')
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
             ->call('deleteApprovalPolicy', $policy->id, $policy->version)->assertHasNoErrors();
         $this->assertDatabaseMissing('scm_approval_policies', ['id' => $policy->id]);
         $this->assertDatabaseCount('scm_approval_routes', 0);
@@ -359,10 +441,154 @@ class ApprovalPoliciesTest extends TestCase
         app(Approvals::class)->decide($this->cbo, $request->id, $request->version, $step->id, 'skip');
     }
 
-    public function test_ho_master_cannot_omit_cbo_review(): void
+    public function test_ho_master_requires_cbo_unless_configured_otherwise(): void
     {
         $this->expectException(ValidationException::class);
         app(ApprovalPolicies::class)->save($this->scm, $this->data(['need_type' => 'HO']));
+    }
+
+    public function test_rejection_options_are_saved_per_step_and_frozen_for_each_round(): void
+    {
+        $policy = app(ApprovalPolicies::class)->save($this->scm, $this->data(['need_type' => 'HO', 'require_ho_cbo' => false]));
+        $first = $this->pending('HO');
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->call('editApprovalPolicy', $policy->id)->assertSet('approvalPolicy.decision_modes.acknowledged', 'return')
+            ->set('approvalPolicy.decision_modes.acknowledged', 'both')->set('approvalPolicy.decision_modes.approved', 'reject')
+            ->call('saveApprovalPolicy')->assertHasNoErrors()->call('editApprovalPolicy', $policy->id)
+            ->assertSet('approvalPolicy.decision_modes.approved', 'reject');
+        $approvals = app(Approvals::class);
+        $reason = 'Anggaran kegiatan belum disetujui.';
+        Livewire::actingAs($this->manager)->test(ScmApprovals::class)->call('open', $first->id)
+            ->assertDontSee('Reject request')->set('returnReason', $reason)
+            ->call('decide', $approvals->next($first)->id, 'reject')->assertForbidden();
+        $request = $this->pending('HO');
+        $step = $approvals->next($request);
+        $final = $request->approvals()->where('role', 'approved')->sole();
+        Livewire::actingAs($this->coo)->test(ScmApprovals::class)->call('open', $request->id)
+            ->set('returnReason', $reason)->call('decide', $final->id, 'reject')->assertForbidden();
+        $this->actingAs($this->scm);
+        $page->set('approvalPolicy.decision_modes.acknowledged', 'return')->call('saveApprovalPolicy')->assertHasNoErrors();
+        Livewire::actingAs($this->manager)->test(ScmApprovals::class)->call('open', $request->id)
+            ->assertSee('Reject request')->assertSee('Return to preparer for revision')
+            ->set('returnReason', '        no        ')->call('decide', $step->id, 'reject')->assertHasErrors('reason')
+            ->set('returnReason', $reason)->call('decide', $step->id, 'reject')->assertHasNoErrors()->assertSee('Rejected');
+        $request->refresh();
+        $this->assertSame('rejected', $request->displayStatus());
+        $this->assertSame('cancelled', $final->fresh()->status);
+        $this->assertFalse($request->hasPreparedSignature());
+        $this->assertNull($approvals->next($request));
+        $this->assertDatabaseHas('scm_audits', ['actor_id' => $this->manager->id, 'request_id' => $request->id,
+            'action' => 'keputusan_persetujuan_ho', 'reason' => $reason]);
+        Livewire::actingAs($this->staff)->test(PurchaseRequests::class)->set('statusFilter', 'rejected')
+            ->assertSee($request->number)->assertDontSee($first->number)->call('open', $request->id)->assertSee($reason);
+        $signed = app(Signatures::class)->sign($this->staff, $request->id, $request->version);
+        $again = app(Workflow::class)->submit($this->staff, $signed->id, $signed->version);
+        $this->assertSame($request->number, $again->number);
+        $this->assertSame('approval', $again->displayStatus());
+        $this->assertSame('return', $approvals->next($again)->decision_mode);
+        $this->assertSame('rejected', $step->fresh()->status);
+        $this->assertSame(2, $again->approval_round);
+    }
+
+    public function test_final_approver_can_reject_but_cannot_return_when_disabled(): void
+    {
+        app(ApprovalPolicies::class)->save($this->scm, $this->data(['decision_modes' => [...ApprovalPolicies::DEFAULT_DECISIONS, 'approved' => 'reject']]));
+        $request = $this->pending(kind: 'SR');
+        $approvals = app(Approvals::class);
+        $request = $approvals->decide($this->manager, $request->id, $request->version, $approvals->next($request)->id, 'sign');
+        $step = $approvals->next($request);
+        $reason = 'Jasa tidak diperlukan untuk proyek ini.';
+        Livewire::actingAs($this->coo)->test(ScmApprovals::class)->call('open', $request->id)
+            ->assertDontSee('Return to preparer for revision')->assertSee('Reject request')
+            ->set('returnReason', $reason)->call('decide', $step->id, 'return')->assertForbidden();
+        $request = $approvals->decide($this->coo, $request->id, $request->version, $step->id, 'reject', $reason);
+        $this->assertSame('rejected', $request->displayStatus());
+        $this->assertSame('signed', $request->approvals()->where('role', 'acknowledged')->sole()->status);
+        $this->assertNull($request->submitted_at);
+        $this->expectException(ValidationException::class);
+        app(Workflow::class)->submit($this->staff, $request->id, $request->version);
+    }
+
+    public function test_unknown_decision_mode_is_rejected(): void
+    {
+        $this->expectException(ValidationException::class);
+        app(ApprovalPolicies::class)->save($this->scm, $this->data(['decision_modes' => [...ApprovalPolicies::DEFAULT_DECISIONS, 'approved' => 'unknown']]));
+    }
+
+    public function test_supervisor_and_optional_crosschecker_receive_their_own_options(): void
+    {
+        $supervisor = $this->actor('SPV Project', 'supervisor');
+        $checker = $this->actor('Pemeriksa', 'manager');
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->set('approvalPolicy', $this->data(['supervisor_id' => $supervisor->id, 'crosschecker_id' => $checker->id, 'crosscheck_mode' => 'optional']))
+            ->set('approvalPolicy.decision_modes.supervised', 'reject')
+            ->set('approvalPolicy.decision_modes.crosschecked', 'both')->call('saveApprovalPolicy')->assertHasNoErrors();
+        $request = $this->pending();
+        $approvals = app(Approvals::class);
+        $step = $approvals->next($request);
+        $this->assertTrue($step->allowsDecision('reject'));
+        $this->assertFalse($step->allowsDecision('return'));
+        $request = $approvals->decide($supervisor, $request->id, $request->version, $step->id, 'sign');
+        $request = $approvals->decide($this->manager, $request->id, $request->version, $approvals->next($request)->id, 'sign');
+        $step = $approvals->next($request);
+        $this->assertTrue($step->allowsDecision('skip'));
+        $this->assertTrue($step->allowsDecision('reject'));
+        Livewire::actingAs($checker)->test(ScmApprovals::class)->call('open', $request->id)
+            ->set('returnReason', 'Lampiran spesifikasi belum sesuai.')->call('decide', $step->id, 'return')
+            ->assertHasNoErrors()->assertSee('Revision required');
+        $this->assertSame('returned', $request->fresh()->displayStatus());
+    }
+
+    public function test_admin_can_change_ho_signers_per_master_and_resubmission_preserves_the_previous_round(): void
+    {
+        $policies = app(ApprovalPolicies::class);
+        $policy = $policies->save($this->scm, $this->data(['need_type' => 'HO', 'request_kind' => 'PR', 'approver_id' => $this->cbo->id]));
+        $request = $this->pending('HO');
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->call('editApprovalPolicy', $policy->id)->assertSet('approvalPolicy.require_ho_cbo', true)
+            ->set('approvalPolicy.approver_id', (string) $this->coo->id)->call('saveApprovalPolicy')->assertHasErrors('scm')
+            ->set('approvalPolicy.require_ho_cbo', false)->call('saveApprovalPolicy')->assertHasNoErrors()
+            ->assertSee('CBO Optional')->call('editApprovalPolicy', $policy->id)->assertSet('approvalPolicy.require_ho_cbo', false);
+        $this->assertSame($this->cbo->id, $request->approvals()->where('role', 'approved')->sole()->user_id);
+
+        $approvals = app(Approvals::class);
+        $request = $approvals->decide($this->manager, $request->id, $request->version, $approvals->next($request)->id, 'return', 'Koreksi alur persetujuan.');
+        $this->assertSame('returned', $request->displayStatus());
+        Livewire::actingAs($this->staff)->test(PurchaseRequests::class)->call('open', $request->id)
+            ->assertSee('Approved by: COO II.')->assertDontSee('Approved by: CBO.');
+        $request = app(Signatures::class)->sign($this->staff, $request->id, $request->version);
+        $request = app(Workflow::class)->submit($this->staff, $request->id, $request->version);
+        $this->assertSame('cancelled', $request->approvals()->where('round', 1)->where('role', 'approved')->sole()->status);
+        $this->assertSame([$this->staff->id, $this->manager->id, $this->coo->id], $request->approvals()->where('round', 2)->pluck('user_id')->all());
+        $request = $approvals->decide($this->manager, $request->id, $request->version, $approvals->next($request)->id, 'sign');
+        $this->assertSame($this->coo->id, $approvals->next($request)->user_id);
+        $request = $approvals->decide($this->coo, $request->id, $request->version, $approvals->next($request)->id, 'sign');
+        $this->assertSame('submitted', $request->status);
+        $this->actingAs($this->scm);
+        $page->set('approvalPolicy.require_ho_cbo', true)->set('approvalPolicy.approver_id', $this->cbo->id)
+            ->call('saveApprovalPolicy')->assertHasNoErrors();
+        $this->assertTrue($policy->fresh()->require_ho_cbo);
+    }
+
+    public function test_optional_cbo_keeps_the_configured_crosscheck_mode_and_amount_escalation(): void
+    {
+        $policies = app(ApprovalPolicies::class);
+        $policy = $policies->save($this->scm, $this->data(['need_type' => 'HO', 'request_kind' => 'SR', 'require_ho_cbo' => false,
+            'crosschecker_id' => $this->cbo->id, 'crosscheck_mode' => 'above_limit', 'use_amount_escalation' => true]));
+        $this->assertFalse($this->pending('HO', 'SR')->approvals()->where('role', 'crosschecked')->sole()->is_required);
+        try {
+            $this->pending('HO', 'SR', true);
+            $this->fail('The high approver is missing.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('di atas Rp5 juta', $exception->getMessage());
+        }
+        $highApprover = $this->actor('COO III', 'coo-3');
+        $policies->save($this->scm, [...$policy->toArray(), 'high_approver_id' => $highApprover->id]);
+        $high = $this->pending('HO', 'SR', true);
+        $this->assertTrue($high->approvals()->where('role', 'crosschecked')->sole()->is_required);
+        $this->assertSame($highApprover->id, $high->approvals()->where('role', 'approved')->sole()->user_id);
+        $this->expectException(ValidationException::class);
+        $policies->save($this->scm, $this->data(['need_type' => 'HO', 'request_kind' => 'PR']));
     }
 
     public function test_project_master_still_validates_an_inactive_final_approver(): void

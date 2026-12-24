@@ -13,6 +13,7 @@ use BackedEnum;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -77,6 +78,11 @@ class UserResource extends Resource
         return static::currentUserCanManageUsers();
     }
 
+    public static function getCreateAuthorizationResponse(): Response
+    {
+        return static::canCreate() ? Response::allow() : Response::deny();
+    }
+
     public static function canEdit(Model $record): bool
     {
         $actor = auth()->user();
@@ -105,6 +111,11 @@ class UserResource extends Resource
 
         // User dengan System Administrator juga dilindungi.
         return ! static::recordHasSystemAdminRole($record);
+    }
+
+    public static function getEditAuthorizationResponse(Model $record): Response
+    {
+        return static::canEdit($record) ? Response::allow() : Response::deny();
     }
 
     public static function canDelete(Model $record): bool

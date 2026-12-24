@@ -48,10 +48,16 @@
                 <label for="pa-post-content" data-pa-batch-hide><span id="pa-post-content-label">Isi konten</span>
                     <textarea id="pa-post-content" name="content" rows="5">{{ editor.content or '' }}</textarea>
                 </label>
-                <label class="pa-editor-wide" for="pa-post-video-url" id="pa-post-video-field"{% if not supports_video_link %} hidden{% endif %}>Tautan video
+                <div class="pa-editor-wide" data-pa-video-field{% if not supports_video_link %} hidden{% endif %}>
+                    <label for="pa-post-video-url">Tautan video 1</label>
                     <input id="pa-post-video-url" name="video_url" type="url" value="{{ editor.video_url or '' }}" maxlength="2048" aria-describedby="pa-post-video-help"{% if not supports_video_link %} disabled{% endif %}>
-                    <small id="pa-post-video-help">Tempel tautan video dari layanan tempat video disimpan.</small>
-                </label>
+                    <small id="pa-post-video-help">Tempel tautan video, misalnya dari YouTube atau Google Drive.</small>
+                </div>
+                <div class="pa-editor-wide" data-pa-video-field{% if not supports_video_link %} hidden{% endif %}>
+                    <label for="pa-post-video-url-2">Tautan video 2</label>
+                    <input id="pa-post-video-url-2" name="video_url_2" type="url" value="{{ editor.video_url_2 or '' }}" maxlength="2048" aria-describedby="pa-post-video-help-2"{% if not supports_video_link %} disabled{% endif %}>
+                    <small id="pa-post-video-help-2">Opsional. Tambahkan tautan video lain dari acara ini.</small>
+                </div>
             </div>
         </fieldset>
 
@@ -70,9 +76,9 @@
             <legend>Foto dan lampiran</legend>
             <div class="pa-editor-grid">
                 <div data-pa-batch-hide>
-                    <label for="pa-editor-photos">Foto</label>
+                    <label for="pa-editor-photos" id="pa-editor-photos-label">{{ 'Unggah foto kegiatan' if supports_video_link else 'Foto' }}</label>
                     <input id="pa-editor-photos" name="photos[]" type="file" multiple accept=".jpg,.jpeg,.png,.webp" aria-describedby="pa-editor-photos-help">
-                    <small id="pa-editor-photos-help">JPG, PNG atau WebP. Maksimal 12 foto per unggahan, masing-masing 10 MB. Foto pertama menjadi sampul.</small>
+                    <small id="pa-editor-photos-help">Pilih hingga 12 foto sekaligus. Format JPG, PNG, atau WebP, maksimal 10 MB per foto. Foto pertama menjadi sampul.</small>
                     {% if saved.photo_items %}
                     <ul class="pa-editor-photo-list" aria-label="Foto tersimpan">
                         {% for photo in saved.photo_items %}
@@ -85,10 +91,19 @@
                 <div>
                     {% set documents = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" %}
                     {% set videos = ",.mp4,.webm,.mov,.m4v" %}
-                    <label for="pa-editor-attachment">Lampiran</label>
-                    <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch else 'attachment' }}" type="file"{% if supports_batch %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
+                    {% set tips_editor = editor.section == 'pojok_serba_serbi' and editor.sub_section == 'informasi_tips' %}
+                    <label for="pa-editor-attachment" id="pa-editor-attachment-label">{{ 'Lampiran tambahan' if supports_video_link else 'Lampiran' }}</label>
+                    {% set general_pojok = not edit and editor.section == 'pojok_serba_serbi' and not editor.sub_section %}
+                    <input id="pa-editor-attachment" name="{{ 'documents[]' if supports_batch or tips_editor else 'attachment' }}" type="file"{% if supports_batch or general_pojok or tips_editor %} multiple{% endif %} accept="{{ documents }}{% if not supports_video_link %}{{ videos }}{% endif %}" data-documents="{{ documents }}" data-videos="{{ videos }}" aria-describedby="pa-editor-attachment-help{% if supports_batch %} pa-editor-documents-help{% endif %}">
                     <small id="pa-editor-attachment-help">Opsional, maksimal 50 MB. Mendukung PDF, Word, Excel, PowerPoint, foto<span id="pa-editor-video-upload-help"{% if supports_video_link %} hidden{% endif %}> dan video</span>.</small>
                     <small id="pa-editor-documents-help"{% if not supports_batch %} hidden{% endif %}>Untuk beberapa dokumen, pilih PDF, Word, Excel, atau PowerPoint. Maksimal 10 MB per dokumen dan 50 MB total. Nama setiap file menjadi judul dokumennya.</small>
+                    <small id="pa-tips-picker-help" hidden>Pilih beberapa PDF sekaligus atau tambahkan satu per satu. Setiap dokumen menjadi satu entri. Maksimal 10 MB per dokumen dan 50 MB total.</small>
+                    <small id="pa-tips-general-help"{% if not general_pojok %} hidden{% endif %}>Jika kamu memilih beberapa dokumen, kategori akan berubah ke Informasi &amp; Tips Menarik. Setiap dokumen menjadi satu entri.</small>
+                    {% if edit %}
+                    <small id="pa-tips-edit-help"{% if not tips_editor %} hidden{% endif %}>Pilih satu file untuk mengganti lampiran, atau beberapa PDF untuk membuat entri baru. Simpan perubahan entri ini secara terpisah.</small>
+                    {% endif %}
+                    <small id="pa-tips-count" role="status" hidden></small>
+                    <ul class="pa-editor-photo-list" id="pa-tips-files" aria-label="Dokumen pilihan" hidden></ul>
                     {% if saved.attachment_kind %}
                     <div class="pa-editor-actions">
                         <a href="{{ saved.download_url }}">{{ saved.attachment_name or "Lampiran tersimpan" }}</a>
@@ -99,7 +114,7 @@
             </div>
         </fieldset>
         <div class="pa-editor-options">
-            <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> Publikasikan di Portal APCA</label>
+            <label><input type="checkbox" name="is_published" value="1"{% if editor.is_published %} checked{% endif %}> <span id="pa-editor-publish-label">Publikasikan di Portal Apca Group</span></label>
             <label data-pa-batch-hide><input type="checkbox" name="is_pinned" value="1"{% if editor.is_pinned %} checked{% endif %}> Sematkan di atas</label>
         </div>
         <div class="pa-editor-actions">
@@ -155,7 +170,7 @@
         <button class="pa-btn" type="submit">Cari</button>
     </form>
     {% if posts %}
-    <div class="pa-editor-table" role="region" aria-label="Tabel konten Portal APCA" tabindex="0">
+    <div class="pa-editor-table" role="region" aria-label="Tabel konten Portal Apca Group" tabindex="0">
         <table>
             <thead><tr><th scope="col">Judul</th><th scope="col">Kanal</th><th scope="col">Status</th><th scope="col">Dibaca</th><th scope="col">Aksi</th></tr></thead>
             <tbody>

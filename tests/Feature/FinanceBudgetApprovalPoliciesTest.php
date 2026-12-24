@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\ScmProcurement;
+use App\Filament\Pages\MasterApproval;
 use App\Models\FinanceBudgetApprovalPolicy;
 use App\Models\Permission;
 use App\Models\User;
@@ -60,8 +60,8 @@ class FinanceBudgetApprovalPoliciesTest extends TestCase
         $admin = User::factory()->create(['is_admin' => false]);
         $admin->directPermissions()->attach(Permission::where('code', 'scm.configure')->sole());
         $users = User::factory()->count(3)->create();
-        Livewire::actingAs($admin)->test(ScmProcurement::class)->call('switchSection', 'settings')
-            ->set('approvalDocument', 'BUDGET')->assertSee('Aturan ini belum aktif')
+        Livewire::actingAs($admin)->test(MasterApproval::class)
+            ->set('approvalDocument', 'BUDGET')->assertSee(__('Aturan ini belum aktif untuk PR, PO, atau pembayaran sampai pengendalian anggaran selesai dihubungkan.'))
             ->set('budgetApprovalPolicy.finance_manager_id', $users[0]->id)
             ->set('budgetApprovalPolicy.cbo_id', $users[1]->id)
             ->set('budgetApprovalPolicy.coo_id', $users[2]->id)

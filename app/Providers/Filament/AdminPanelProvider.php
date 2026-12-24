@@ -97,7 +97,7 @@ class AdminPanelProvider extends PanelProvider
                     ->icon('heroicon-o-globe-alt')
                     ->sort(-9)
                     ->visible(fn (): bool => Auth::check()),
-                NavigationItem::make('Kelola Konten Portal APCA')
+                NavigationItem::make('Kelola Konten Portal Apca Group')
                     ->url(fn (): string => \App\Filament\Pages\PortalApcaManage::getUrl())
                     ->icon('heroicon-o-document-plus')
                     ->sort(-8)

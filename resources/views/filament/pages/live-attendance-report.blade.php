@@ -1,19 +1,19 @@
 <x-filament-panels::page>
-    <div class="space-y-6">
+    <div class="ik-hr space-y-6">
         {{-- Filter --}}
         <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 items-end">
+            <div class="grid gap-3 hr-report-filters items-end">
                 <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Dari Tanggal</label>
-                    <input type="date" wire:model.live="startDate" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    <label for="report-start" class="block text-xs font-medium text-gray-600 mb-1">Dari Tanggal</label>
+                    <input id="report-start" type="date" wire:model.live="startDate" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Sampai Tanggal</label>
-                    <input type="date" wire:model.live="endDate" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    <label for="report-end" class="block text-xs font-medium text-gray-600 mb-1">Sampai Tanggal</label>
+                    <input id="report-end" type="date" wire:model.live="endDate" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Departemen</label>
-                    <select wire:model.live="departmentId" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    <label for="report-department" class="block text-xs font-medium text-gray-600 mb-1">Departemen</label>
+                    <select id="report-department" wire:model.live="departmentId" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
                         <option value="">Semua Departemen</option>
                         @foreach ($departments as $dept)
                             <option value="{{ $dept->id }}">{{ $dept->name }}</option>
@@ -21,8 +21,8 @@
                     </select>
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">Status</label>
-                    <select wire:model.live="statusFilter" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    <label for="report-status" class="block text-xs font-medium text-gray-600 mb-1">Status</label>
+                    <select id="report-status" wire:model.live="statusFilter" class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
                         <option value="all">Semua Status</option>
                         <option value="on_time">Tepat Waktu</option>
                         <option value="late">Terlambat (&gt; 09:00)</option>
@@ -46,7 +46,7 @@
             </div>
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-xs text-gray-500">Tepat Waktu</div>
-                <div class="text-2xl font-bold text-emerald-600">{{ $summary['on_time'] }}</div>
+                <div class="text-2xl font-bold text-emerald-700">{{ $summary['on_time'] }}</div>
             </div>
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-xs text-gray-500">Terlambat (&gt; 09:00)</div>
@@ -54,7 +54,7 @@
             </div>
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-xs text-gray-500">Di Luar Radius</div>
-                <div class="text-2xl font-bold text-amber-600">{{ $summary['out_of_radius'] }}</div>
+                <div class="text-2xl font-bold text-amber-800">{{ $summary['out_of_radius'] }}</div>
             </div>
             <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-xs text-gray-500">Overtime Leave Earned</div>
@@ -63,7 +63,7 @@
         </div>
 
         {{-- Tabel Laporan --}}
-        <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-xs overflow-x-auto">
+        <div role="region" aria-label="Laporan kehadiran" tabindex="0" class="rounded-xl border border-gray-200 bg-white p-4 shadow-xs overflow-x-auto">
             <table class="w-full text-left text-sm">
                 <thead class="border-b border-gray-200 text-xs uppercase text-gray-500">
                     <tr>
@@ -95,7 +95,7 @@
                                 @elseif ($row->status === 'leave')
                                     <span class="inline-flex rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Cuti/Izin</span>
                                 @else
-                                    <span class="inline-flex rounded bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">Tepat Waktu</span>
+                                    <span class="inline-flex rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white">Tepat Waktu</span>
                                 @endif
                             </td>
                             <td class="py-2.5 pr-4 text-xs">

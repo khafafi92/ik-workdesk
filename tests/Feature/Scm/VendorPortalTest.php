@@ -326,10 +326,10 @@ class VendorPortalTest extends TestCase
         $registration = $this->fill($registration);
         $this->enrollment->saveStep($registration, $registration->version, 5, $this->answers(5), true);
         $page = Livewire::actingAs($this->scm)->test(ScmProcurement::class)->call('switchSection', 'vendors')
-            ->assertSet('vendorId', 0)->assertSee('Kiriman Form 005 menunggu pemeriksaan (1)')
+            ->assertSet('vendorId', 0)->assertSee('Form 005 Submissions Awaiting Review (1)')
             ->assertSee(route('scm.vendor-review', $registration));
         $this->enrollment->review($this->scm, $registration->id, $registration->fresh()->version, 'correction', 'Perbaiki data perusahaan dan lampiran.');
-        $page->call('$refresh')->assertSee('Kiriman Form 005 menunggu pemeriksaan (0)');
+        $page->call('$refresh')->assertSee('Form 005 Submissions Awaiting Review (0)');
     }
 
     public function test_continue_saves_answers_before_navigating_and_keeps_invalid_answers_on_current_page(): void

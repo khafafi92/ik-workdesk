@@ -450,7 +450,11 @@
    ======================================================================== */
 
 .wd-login-page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
     min-height: 100vh;
+    min-height: 100svh;
     margin: 0;
     overflow-x: hidden;
     color: #fff;
@@ -482,10 +486,7 @@
 }
 
 .wd-login-brand {
-    position: fixed;
-    top: 18px;
-    left: 20px;
-    z-index: 2;
+    margin: 18px 0 0 20px;
     width: 220px;
     height: 64px;
     pointer-events: none;
@@ -501,8 +502,9 @@
 }
 
 .wd-login-shell {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
     width: 100%;
-    min-height: 100vh;
     margin: 0;
     padding: 24px;
     display: grid;
@@ -510,11 +512,9 @@
 }
 
 .wd-login-websites {
-    position: fixed;
-    top: 22px;
-    right: 24px;
-    z-index: 2;
+    margin: 18px 24px 0;
     display: flex;
+    justify-content: flex-end;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
@@ -524,7 +524,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    min-height: 38px;
+    min-height: 44px;
     padding: 9px 14px;
     border: 1px solid rgba(255, 255, 255, 0.48);
     border-radius: 999px;
@@ -721,6 +721,36 @@
     backdrop-filter: none;
 }
 
+.wd-login-company {
+    --apca-name-start: 85.3%;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    margin: 0;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.wd-login-company img {
+    grid-area: 1 / 1;
+    width: clamp(110px, 14vw, 132px);
+    max-width: 100%;
+    height: auto;
+    clip-path: inset(0 0 calc(100% - var(--apca-name-start)));
+}
+
+.wd-login-company .wd-login-company-name {
+    clip-path: inset(var(--apca-name-start) 0 0);
+    filter: brightness(0) invert(1);
+}
+
+.wd-login-company span {
+    letter-spacing: .35em;
+    padding-inline-start: .35em;
+}
+
 .wd-login-card-kicker {
     color: rgba(255, 255, 255, 0.68);
     font-size: 10px;
@@ -757,6 +787,7 @@
 
 .wd-login-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 19px;
     margin-top: 27px;
 }
@@ -824,6 +855,10 @@
     transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 
+.wd-login-input-wrap input:only-child {
+    padding-inline: 12px;
+}
+
 .wd-login-input-wrap input::placeholder {
     color: #5b6070;
 }
@@ -877,12 +912,13 @@
     justify-content: center;
     gap: 9px;
     width: 100%;
-    height: 48px;
+    min-height: 48px;
+    padding: 10px 12px;
     margin-top: 3px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 9px;
     color: #fff;
-    background: #1683ee;
+    background: #005fbd;
     box-shadow: none;
     font-size: 11px;
     font-weight: 700;
@@ -892,7 +928,7 @@
 }
 
 .wd-login-submit:hover {
-    filter: brightness(1.08);
+    background: #004e9e;
     box-shadow: none;
     transform: translateY(-1px);
 }
@@ -986,31 +1022,37 @@
 
 }
 
+@media (max-width: 760px) {
+    .wd-login-page {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto 1fr;
+    }
+
+    .wd-login-brand {
+        margin: 12px auto 0;
+        width: min(190px, 80%);
+        height: 56px;
+    }
+
+    .wd-login-brand img {
+        object-position: center;
+    }
+
+    .wd-login-websites {
+        margin: 8px 12px 0;
+        justify-content: center;
+    }
+}
+
 @media (max-width: 520px) {
     .wd-login-shell {
         width: 100%;
         padding: 12px;
     }
 
-    .wd-login-websites {
-        top: 12px;
-        right: 12px;
-        left: 12px;
-        justify-content: center;
-    }
-
-    .wd-login-brand {
-        top: 58px;
-        left: 50%;
-        width: 190px;
-        height: 56px;
-        transform: translateX(-50%);
-    }
-
     .wd-login-websites a {
-        min-height: 36px;
         padding: 8px 11px;
-        font-size: 10px;
+        font-size: 11px;
     }
 
     .wd-login-topbar {

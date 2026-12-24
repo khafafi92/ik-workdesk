@@ -22,6 +22,11 @@ class AuthenticationTest extends TestCase
             ->assertSee('x-bind:type="showPassword ? \'text\' : \'password\'"', false)
             ->assertSee('img/brands/internal9-header.png', false)
             ->assertSee('alt="Internal9"', false)
+            ->assertSeeInOrder(['img/brands/apca.png', '<span>GROUP</span>', 'id="email"'], false)
+            ->assertSee('alt="APCA Tirta Engineering"', false)
+            ->assertDontSeeText('Welcome back')
+            ->assertDontSeeText('Sign In to Internal 9')
+            ->assertDontSeeText('Use your company account.')
             ->assertSee('https://www.kpmog.com', false)
             ->assertSee('https://www.apcaengineering.com', false);
     }

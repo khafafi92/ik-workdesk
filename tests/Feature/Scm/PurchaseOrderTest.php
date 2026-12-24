@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Scm;
 
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\ScmProcurement;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Permission;
 use App\Models\Scm\Cbe;
+use App\Models\Scm\PoApprovalPolicy;
 use App\Models\Scm\Procurement;
 use App\Models\Scm\Vendor;
 use App\Models\User;
@@ -92,8 +94,8 @@ class PurchaseOrderTest extends TestCase
     {
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)
             ->call('open', $this->request->id)->call('showTab', 'po')
-            ->assertSee('PO dapat dibuat setelah seluruh persetujuan CBE')
-            ->assertDontSee('Simpan draft PO');
+            ->assertSee('You can create a PO once all CBE approvals are complete')
+            ->assertDontSee('Save PO Draft');
         try {
             app(PurchaseOrders::class)->save($this->scm, $this->request->id, $this->request->version, $this->form());
             $this->fail('CBE belum disetujui.');
@@ -133,8 +135,8 @@ class PurchaseOrderTest extends TestCase
         $this->approve(false);
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)
             ->call('open', $this->request->id)->call('showTab', 'po')
-            ->assertSee('Selesaikan legalitas vendor terpilih melalui tombol Selesaikan pengadaan pada tab Legalitas sebelum membuat PO.')
-            ->assertDontSee('Simpan draft PO');
+            ->assertSee('On the Compliance tab, finish the vendor review and select Complete Procurement before creating the PO.')
+            ->assertDontSee('Save PO Draft');
         try {
             app(PurchaseOrders::class)->save($this->scm, $this->request->id, $this->request->version, $this->form());
             $this->fail('Legalitas belum selesai.');
@@ -221,7 +223,7 @@ class PurchaseOrderTest extends TestCase
         $updated = app(PurchaseOrders::class)->save($this->scm, $this->request->id, $this->request->version, $this->form());
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)
             ->call('open', $updated->id)->call('showTab', 'po')
-            ->assertSee('Purchase Order')->assertSee('PO/TEST/001')->assertSee('Buka PO untuk cetak / simpan PDF');
+            ->assertSee('Purchase Order')->assertSee('PO/TEST/001')->assertSee('Print PO or Save as PDF');
         $url = route('scm.purchase-order-print', $updated->purchaseOrder);
         $response = $this->actingAs($this->scm)->get($url)->assertOk()->assertSeeText('Vendor Pengujian')
             ->assertSeeText('PO/TEST/001')->assertSeeText('Rp 233,10')->assertSeeText('November 10, 2026')->assertDontSeeText('Belum ditandatangani')
@@ -269,10 +271,14 @@ class PurchaseOrderTest extends TestCase
         } catch (ValidationException $error) {
             $this->assertArrayHasKey('second_buyer_id', $error->errors());
         }
-        Livewire::actingAs($admin)->test(ScmProcurement::class)->call('switchSection', 'settings')
+        Livewire::actingAs($admin)->test(MasterApproval::class)
             ->set('approvalDocument', 'PO')->set('poApprovalPolicy.buyer_id', $buyer->id)
             ->set('poApprovalPolicy.buyer_position', 'Director')->set('poApprovalPolicy.second_buyer_id', $secondBuyer->id)
-            ->set('poApprovalPolicy.second_buyer_position', 'President Director')->call('savePoApprovalPolicy')->assertHasNoErrors();
+            ->set('poApprovalPolicy.second_buyer_position', 'President Director')->call('savePoApprovalPolicy')->assertHasNoErrors()
+            ->set('approvalDocument', 'SO')->assertSee('PO and SO share the same signers')
+            ->call('editPoApprovalPolicy', PoApprovalPolicy::where('company', 'KPMOG')->sole()->id)
+            ->assertSet('approvalDocument', 'SO')->assertSet('poApprovalPolicy.buyer_id', $buyer->id)
+            ->call('newPoApprovalPolicy')->assertSet('approvalDocument', 'SO');
         $url = route('scm.purchase-order-print', $updated->purchaseOrder);
         $this->actingAs($admin)->get($url)->assertOk()->assertSeeText('Direktur Pengujian')->assertSeeText('Director')
             ->assertSeeText('Direktur Utama Pengujian')->assertSeeText('President Director')->assertDontSeeText('Belum ditandatangani');
@@ -304,8 +310,8 @@ class PurchaseOrderTest extends TestCase
         $updated = app(PurchaseOrders::class)->save($this->scm, $updated->id, $updated->version, $this->form());
         $this->assertSame('PO/TEST/001', $updated->purchaseOrder->number);
         $this->scm->directPermissions()->attach(Permission::where('code', 'scm.configure')->sole()->id);
-        Livewire::actingAs($this->scm->fresh())->test(ScmProcurement::class)->call('switchSection', 'settings')
-            ->set('approvalDocument', 'PO')->assertSee('Master Approval PO belum dipasang atau diperbarui di database.');
+        Livewire::actingAs($this->scm->fresh())->test(MasterApproval::class)
+            ->set('approvalDocument', 'PO')->assertSee('PO approval settings are unavailable or out of date.');
     }
 
     public function test_processor_can_upload_signed_po_which_locks_draft_and_allows_download(): void
@@ -317,12 +323,12 @@ class PurchaseOrderTest extends TestCase
 
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)
             ->call('open', $updated->id)->call('showTab', 'po')
-            ->assertSee('Menunggu unggah scan PO bertanda tangan basah')
+            ->assertSee('Awaiting the signed PO scan')
             ->set('signedPoFile', $pdf)
             ->call('uploadSignedPurchaseOrder')
             ->assertHasNoErrors()
-            ->assertSee('Unduh scan PO bertanda tangan (po-signed.pdf)')
-            ->assertDontSee('Simpan draft PO');
+            ->assertSee('Download Signed PO Scan (po-signed.pdf)')
+            ->assertDontSee('Save PO Draft');
 
         $order = $updated->purchaseOrder->fresh();
         $this->assertTrue($order->isSigned());

@@ -85,7 +85,7 @@ class ScmVendorRegistrations extends Page
     public function reissueVendorId(int $registrationId, int $version): void
     {
         app(VendorPublicPortal::class)->reissueAccessCode(auth()->user(), $registrationId, $version);
-        Notification::make()->title('Vendor ID pengganti diterbitkan. ID dan tautan formulir lama tidak berlaku.')->success()->send();
+        Notification::make()->title(__('Vendor ID pengganti diterbitkan. ID dan tautan formulir lama tidak berlaku.'))->success()->send();
     }
 
     protected function getViewData(): array
@@ -127,6 +127,6 @@ class ScmVendorRegistrations extends Page
         return ['registrations' => $registrations, 'directoryFilters' => $directoryFilters,
             'masterVendorPage' => ScmProcurement::masterVendorPage(auth()->user()),
             'canManageVendorId' => auth()->user()->isSystemAdministrator(),
-            'statuses' => self::STATUSES, 'companies' => collect(config('scm.companies'))->map(fn ($company) => $company['name'])->all()];
+            'statuses' => array_map(fn (string $status) => __($status), self::STATUSES), 'companies' => collect(config('scm.companies'))->map(fn ($company) => $company['name'])->all()];
     }
 }

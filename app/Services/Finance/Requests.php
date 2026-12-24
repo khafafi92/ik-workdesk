@@ -384,11 +384,27 @@ class Requests
                 $record->invoice_reference = app(VoucherNumbers::class)->next($record->department, $record->company);
             }
             $record->update(['status' => 'submitted', 'round' => $record->round + 1, 'version' => $version + 1, 'submitted_at' => now()]);
+            if ($record->kind === 'expense_report') {
+                $this->archiveReport($record);
+            }
             $record->approvals()->createMany(array_map(fn ($step) => [...$step, 'round' => $record->round], $plan));
             $this->notify($plan[0]['user_id'], $record, 'Perlu persetujuan');
 
             return $record;
         }, 3);
+    }
+
+    private function archiveReport(FinanceRequest $record): void
+    {
+        $submission = $record->erSubmissions()->create([
+            'round' => $record->round, 'submitted_at' => $record->submitted_at,
+            'snapshot' => [
+                'issued_on' => $record->issued_on->toDateString(), 'requester_id' => $record->requesterId(),
+                'payment_voucher_id' => $record->payment_voucher_id, 'voucher' => $record->paymentVoucher?->reference(),
+                'total_minor' => $record->total_minor, 'data' => $record->data,
+            ],
+        ]);
+        $submission->files()->attach($record->files()->pluck('id'));
     }
 
     public function decide(User $actor, int $id, int $version, bool $approved, string $note): FinanceRequest
@@ -403,6 +419,10 @@ class Requests
             Validator::make(['note' => $note], ['note' => ($approved ? 'nullable' : 'required').'|string|max:1000'],
                 ['note.required' => 'Tulis alasan pengembalian.'])->validate();
 
+            if ($record->kind === 'expense_report' && $record->submitted_at
+                && ! $record->erSubmissions()->where('round', $record->round)->exists()) {
+                $this->archiveReport($record);
+            }
             $step->update(['status' => $approved ? 'approved' : 'returned', 'note' => $note ?: null, 'decided_at' => now()]);
             $next = $approved ? $pending->get(1) : null;
             $status = $next ? 'submitted' : ($approved ? 'approved' : 'returned');
@@ -450,6 +470,12 @@ class Requests
         return DB::transaction(function () use ($actor, $id, $version, $fileId): FinanceRequest {
             $record = $this->editable($actor, $id, $version);
             $file = $record->files()->findOrFail($fileId);
+            if ($record->kind === 'expense_report' && DB::table('finance_er_submission_files')->where('file_id', $file->id)->exists()) {
+                $file->update(['detached_at' => now()]);
+                $record->increment('version');
+
+                return $record;
+            }
             $file->delete();
             $record->increment('version');
             DB::afterCommit(function () use ($file): void {

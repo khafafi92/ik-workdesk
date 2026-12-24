@@ -1,6 +1,6 @@
 <x-filament-panels::page>
     <div
-        class="space-y-6"
+        class="ik-hr space-y-6"
         x-data="{
             step: 'home',
             mode: 'clockIn',
@@ -179,7 +179,7 @@
                                 <button
                                     type="button"
                                     x-on:click="startFlow('clockOut')"
-                                    class="min-h-12 flex-1 rounded-xl bg-emerald-600 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-700"
+                                    class="min-h-12 flex-1 rounded-xl bg-emerald-700 px-5 py-3 text-base font-semibold text-white hover:bg-emerald-800"
                                 >
                                     Clock Out
                                 </button>
@@ -220,7 +220,7 @@
                                         @elseif ($todayLog->status === 'leave')
                                             <span class="inline-flex rounded-md bg-blue-600 px-2.5 py-0.5 text-xs font-semibold text-white">Cuti / Izin</span>
                                         @else
-                                            <span class="inline-flex rounded-md bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">Tepat Waktu</span>
+                                            <span class="inline-flex rounded-md bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">Tepat Waktu</span>
                                         @endif
                                     </dd>
                                 </div>
@@ -247,7 +247,7 @@
                 {{-- Riwayat 7 Hari Terakhir --}}
                 <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
                     <h3 class="text-base font-semibold text-gray-900 mb-3">Riwayat 7 Hari Terakhir</h3>
-                    <div class="overflow-x-auto">
+                <div class="overflow-x-auto" role="region" aria-label="Riwayat 7 hari terakhir" tabindex="0">
                         <table class="w-full text-left text-sm">
                             <thead class="border-b border-gray-200 text-xs uppercase text-gray-500">
                                 <tr>
@@ -270,7 +270,7 @@
                                             @elseif ($item->status === 'leave')
                                                 <span class="inline-flex rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">Cuti/Izin</span>
                                             @else
-                                                <span class="inline-flex rounded bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white">Tepat Waktu</span>
+                                                <span class="inline-flex rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white">Tepat Waktu</span>
                                             @endif
                                         </td>
                                         <td class="py-2.5 pr-4 text-xs text-gray-600">
@@ -310,7 +310,7 @@
                 <div class="rounded-lg border p-4 text-sm space-y-2 {{ $geo['within_radius'] ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900' }}">
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-semibold">Koordinat GPS</span>
-                        <button type="button" x-on:click="detectGps()" class="min-h-10 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-800">
+                        <button type="button" x-on:click="detectGps()" class="min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-800">
                             <span x-show="! locating">Refresh GPS</span>
                             <span x-show="locating" x-cloak>Mencari...</span>
                         </button>
@@ -395,6 +395,7 @@
                 <p x-show="cameraError" x-text="cameraError" class="text-xs font-medium text-amber-700"></p>
 
                 <div x-show="cameraError" class="space-y-2">
+                    <label for="attendance-photo-fallback">Foto absensi</label>
                     <input
                         id="attendance-photo-fallback"
                         type="file"
@@ -426,7 +427,7 @@
                         type="button"
                         x-show="cameraActive && ! submitting"
                         x-on:click="captureAndSubmit()"
-                        class="min-h-11 flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+                        class="min-h-11 flex-1 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
                     >
                         Ambil Foto Sekarang
                     </button>

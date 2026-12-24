@@ -8,6 +8,7 @@ use App\Filament\Pages\Dashboard;
 use App\Filament\Pages\GlobalChatRoom;
 use App\Filament\Pages\Inventory;
 use App\Filament\Pages\LanguageSettings;
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\ModuleAccessSettingsPage;
 use App\Filament\Pages\PortalApcaManage;
 use App\Filament\Pages\PurchasingOfficer;
@@ -80,6 +81,7 @@ class MenuAccessCatalogTest extends TestCase
             UserResource::class => 'Administrator access level',
             ModuleAccessSettingsPage::class => 'System administrator only',
             ScmApprovals::class => 'Assigned PR/SR or CBE approval, SCM processor, or system administrator',
+            MasterApproval::class => 'SCM or travel configuration, with document-specific access',
             ScmProcurement::class => 'Project processing permissions or SCM configuration',
             PurchasingOfficer::class => 'HO processing permissions or SCM configuration',
             ScmVendorRegistrations::class => 'SCM processing permissions',
@@ -88,7 +90,7 @@ class MenuAccessCatalogTest extends TestCase
             SignatureProfile::class => 'SCM requester, processor or assigned approver',
             Inventory::class => 'Catalogue, stock, and transactions follow inventory and existing module permissions',
         ];
-        $aliases = ['Business Travel' => ['SPD' => 'View department SPD', 'LPJ' => 'View department LPJ', 'Master Approval' => 'Manage Master Approval SPD/LPJ'], 'Requests' => ['PR' => 'PR dan SR', 'SR' => 'PR dan SR', 'Department budget' => 'Anggaran departemen'], 'SCM' => ['SCM' => 'Proses Pengadaan SCM', 'Data Vendor' => 'Proses Pengadaan SCM'],
+        $aliases = ['Business Travel' => ['SPD' => 'View department SPD', 'LPJ' => 'View department LPJ'], 'Requests' => ['PR' => 'PR dan SR', 'SR' => 'PR dan SR', 'Department budget' => 'Anggaran departemen'], 'SCM' => ['SCM' => 'Proses Pengadaan SCM', 'Data Vendor' => 'Proses Pengadaan SCM'],
             'Portal APCA' => ['Kelola Portal APCA' => 'Kelola Konten Portal APCA'],
             'Finance' => ['Payment Voucher (PV)' => 'Buat Payment Voucher (PV) KPMOG', 'Payment Request' => 'Buat Payment Request APCA',
                 'Expense Report (ER)' => 'Buat Expense Report (ER) KPMOG', 'Reimbursement' => 'Buat Form Reimbursement APCA'],

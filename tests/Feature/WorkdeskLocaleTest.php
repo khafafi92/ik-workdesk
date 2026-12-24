@@ -121,7 +121,7 @@ class WorkdeskLocaleTest extends TestCase
             ->assertSee('<span>Head Office Procurement</span>', false)
             ->assertSee('<span>Vendor Directory</span>', false)
             ->assertSee('<span>Submission Reports</span>', false)
-            ->assertSee('<span>Manage APCA Portal</span>', false)
+            ->assertSee('<span>Manage Apca Group Portal</span>', false)
             ->assertSee('<span>Payment Request</span>', false)
             ->assertDontSee('<span>Persetujuan</span>', false)
             ->assertDontSee('<span>Data Vendor</span>', false)

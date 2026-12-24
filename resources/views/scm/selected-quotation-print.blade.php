@@ -42,10 +42,13 @@
         </table>
     </div>
     <p>Biaya tambahan: {{ \App\Services\Scm\Decimal::money($quote['extra_minor'], $quote['currency']) }}</p>
+    @if(!empty($quote['extra_tax_minor']))
+        <p>PPN biaya tambahan {{ \App\Services\Scm\Decimal::money($quote['extra_tax_minor'], $quote['currency']) }}</p>
+    @endif
     <p><strong>Total penawaran: {{ \App\Services\Scm\Decimal::money($quote['total_minor'], $quote['currency']) }}</strong></p>
     @if(isset($quote['evaluation']))
     <h2>Evaluasi CBE</h2>
-    <p>Status pajak: {{ $quote['evaluation']['non_pkp'] ? 'Non PKP (PPN tidak aktif)' : 'PKP' }}. PPN master: {{ $quote['evaluation']['vat_percent'] }}%.</p>
+    <p>{{ $quote['evaluation']['non_pkp'] ? 'Non PKP (PPN tidak aktif)' : 'PPN efektif '.$quote['evaluation']['vat_percent'].'%' }}</p>
     <p>Diskon tambahan CBE: {{ \App\Services\Scm\Decimal::money($quote['evaluation']['additional_discount_minor'], $quote['currency']) }}. PPN CBE: {{ \App\Services\Scm\Decimal::money($quote['evaluation']['tax_minor'], $quote['currency']) }}.</p>
     <p><strong>Total setelah evaluasi CBE: {{ \App\Services\Scm\Decimal::money($quote['evaluation']['total_minor'], $quote['currency']) }}</strong></p>
     @endif

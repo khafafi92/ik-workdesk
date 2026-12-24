@@ -3,7 +3,7 @@
         ...(\App\Filament\Pages\AiAssistantChat::canAccess()
             ? [['label' => __('Ask Me'), 'url' => \App\Filament\Pages\AiAssistantChat::getUrl(), 'external' => false]]
             : []),
-        ['label' => 'Portal APCA', 'url' => route('portal-apca.index'), 'external' => false],
+        ['label' => 'Portal Apca Group', 'url' => route('portal-apca.index'), 'external' => false],
         ['label' => __('Web APCA'), 'url' => 'https://www.apcaengineering.com', 'external' => true],
         ['label' => __('Web KPMOG'), 'url' => 'https://www.kpmog.com', 'external' => true],
     ];

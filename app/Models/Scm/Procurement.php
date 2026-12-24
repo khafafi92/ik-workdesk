@@ -8,11 +8,24 @@ use App\Models\FinanceBudgetLine;
 use App\Models\FinanceRequest;
 use App\Models\User;
 use App\Models\WorkProject;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class Procurement extends Record
 {
     protected $table = 'scm_requests';
+
+    public function displayStatus(): string
+    {
+        return $this->approval_outcome ?? $this->status;
+    }
+
+    public static function statusCounts(Builder $query): Collection
+    {
+        return (clone $query)->selectRaw('COALESCE(approval_outcome, status) as display_status, count(*) as total')
+            ->groupByRaw('COALESCE(approval_outcome, status)')->pluck('total', 'display_status');
+    }
 
     protected function casts(): array
     {
@@ -53,6 +66,17 @@ class Procurement extends Record
     public function cbe()
     {
         return $this->hasOne(Cbe::class, 'request_id');
+    }
+
+    public function canReceiveGoods(): bool
+    {
+        return $this->kind === 'PR'
+            && in_array($this->status, ['selected', 'legal', 'completed'], true)
+            && $this->cbe?->status === 'final'
+            && $this->cbe->selected_vendor_id
+            && $this->purchaseOrder
+            && $this->purchaseOrder->status !== 'cancelled'
+            && (int) $this->purchaseOrder->cbe_id === (int) $this->cbe->id;
     }
 
     public function purchaseOrder()

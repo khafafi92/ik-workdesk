@@ -44,6 +44,16 @@ class Decimal
         return $currency.' '.($value < 0 ? '-' : '').$whole.','.$fraction;
     }
 
+    public static function percentageOf(int $total, int $basisPoints): int
+    {
+        return intdiv($total, 10000) * $basisPoints + intdiv(($total % 10000) * $basisPoints + 5000, 10000);
+    }
+
+    public static function percentInput(int $basisPoints): string
+    {
+        return rtrim(rtrim(self::input($basisPoints), '0'), ',');
+    }
+
     public static function quantityInput(int $value): string
     {
         return rtrim(rtrim(self::input($value, 3), '0'), ',');

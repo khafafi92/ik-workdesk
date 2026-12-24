@@ -19,7 +19,7 @@ class Approvals
 
     public const ROLE_LABELS = ['supervised' => 'Persetujuan SPV', ...self::LABELS];
 
-    public const STATUSES = ['pending' => 'Menunggu', 'signed' => 'Ditandatangani', 'skipped' => 'Dilewati', 'returned' => 'Dikembalikan', 'cancelled' => 'Dibatalkan'];
+    public const STATUSES = ['pending' => 'Menunggu', 'signed' => 'Ditandatangani', 'skipped' => 'Dilewati', 'returned' => 'Dikembalikan', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan'];
 
     private const MANAGER_CROSSCHECK_NOTE = 'Pengaju adalah atasan yang ditetapkan; pengajuan tidak memerlukan COO 3, sehingga Crosschecked by dilewati otomatis.';
 
@@ -116,6 +116,8 @@ class Approvals
         $route = $plan['route'];
         $request->approval_round++;
         $request->status = 'approval';
+        $request->approval_outcome = null;
+        $modes = $plan['is_custom'] ? $route->decision_modes : null;
         $request->submitted_at = null;
         $managerRequest = $plan['manager_request'];
         $steps = [
@@ -132,6 +134,7 @@ class Approvals
             $skip = $skipAcknowledgment || $skipCrosscheck || ($role === 'supervised' && (int) $userId === (int) $requester->id);
             $request->approvals()->create([
                 'round' => $request->approval_round, 'position' => $position, 'role' => $role, 'user_id' => $userId,
+                'decision_mode' => $modes[$role] ?? 'return',
                 'is_required' => $required, 'status' => $position === 0 ? 'signed' : ($skip ? 'skipped' : 'pending'),
                 'signature_id' => $position === 0 ? $request->prepared_signature_id : null,
                 'signed_name' => $position === 0 ? $request->prepared_signed_name : null,
@@ -228,23 +231,23 @@ class Approvals
             }
             $step = $this->next($request);
             abort_unless($step && (int) $step->id === $stepId && ($actor->isSystemAdministrator() || (int) $step->user_id === (int) $actor->id), 403);
-            abort_unless(in_array($decision, ['sign', 'skip', 'return'], true), 403);
-            if ($decision === 'return') {
-                $data = Validation::make(['reason' => $reason], ['reason' => 'required|string|min:10|max:3000'],
-                    ['min.string' => ':attribute minimal :min karakter.'], ['reason' => 'Alasan pengembalian untuk revisi'])->validate();
-                $step->update(['status' => 'returned', 'acted_at' => now(), 'notes' => $data['reason']]);
+            if ($decision === 'skip' && ! $step->allowsDecision('skip')) {
+                throw ValidationException::withMessages(['scm' => 'Tahap persetujuan ini wajib ditandatangani.']);
+            }
+            abort_unless($step->allowsDecision($decision), 403);
+            $reason = trim($reason);
+            if (in_array($decision, ['return', 'reject'], true)) {
+                Validation::make(['reason' => $reason], ['reason' => 'required|string|min:10|max:3000'],
+                    ['min.string' => ':attribute minimal :min karakter.'], ['reason' => $decision === 'reject' ? 'Alasan penolakan' : 'Alasan pengembalian untuk revisi'])->validate();
+                $request->approval_outcome = $decision === 'reject' ? 'rejected' : 'returned';
+                $step->update(['status' => $request->approval_outcome, 'acted_at' => now(), 'notes' => $reason]);
                 $request->approvals()->where('round', $request->approval_round)->where('status', 'pending')->update(['status' => 'cancelled']);
                 $request->status = 'draft';
                 $request->prepared_signature_id = null;
                 $request->prepared_signed_at = null;
                 $request->prepared_signed_name = null;
             } elseif ($decision === 'skip') {
-                if ($step->is_required || $step->role !== 'crosschecked') {
-                    throw ValidationException::withMessages(['scm' => 'Tahap persetujuan ini wajib ditandatangani.']);
-                }
-                $step->update(['status' => 'skipped', 'acted_at' => now(), 'notes' => $request->need_type === 'PROJECT'
-                    ? 'Crosschecked by opsional dilewati sesuai master approval Project.'
-                    : 'CBO melewati pemeriksaan opsional; pengajuan tidak memerlukan COO 3.']);
+                $step->update(['status' => 'skipped', 'acted_at' => now(), 'notes' => 'Crosschecked by opsional dilewati sesuai master approval.']);
             } else {
                 $signature = app(Signatures::class)->current($actor);
                 if (! $signature || ! Storage::disk('scm')->exists($signature->path)) {
@@ -265,7 +268,7 @@ class Approvals
                 'decision' => $decision, 'round' => $request->approval_round, 'role' => $step->role,
                 'status' => $step->status, 'signature_id' => $step->signature_id, 'acted_at' => $step->acted_at?->toIso8601String(),
                 'assigned_user_id' => $step->user_id, 'superuser_override' => (int) $step->user_id !== (int) $actor->id,
-            ], $request->id, $decision === 'return' ? $reason : null);
+            ], $request->id, $request->approval_outcome ? $reason : null);
 
             return $request->fresh();
         }, 3);

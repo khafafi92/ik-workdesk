@@ -1,12 +1,43 @@
 # Master Approval PR/SR dan CBE
 
-Semua pengaturan berada di **SCM > Pengaturan > Master Approval**. Pemilih **Dokumen persetujuan** menyediakan **PR/SR** sebagai pilihan awal dan **CBE** untuk aturan CBE. Form dan daftar mengikuti dokumen yang dipilih, sehingga satu panel mengelola keduanya. Pengelola harus memiliki izin `scm.configure`; level Management sendiri tidak memberikan izin mengubah master.
+Di **SCM > Pengaturan > Master Approval**, pilih **Dokumen persetujuan** satu kali di bagian atas. Pilih **PR dan SR** jika kedua dokumen mengikuti aturan yang sama, atau **PR** maupun **SR** untuk satu jenis dokumen. Pilihan **SPD dan LPJ**, **SPD**, dan **LPJ** bekerja dengan cara yang sama. PV dan ER KPMOG tetap memakai satu master.
+
+Saat memilih **Edit**, periksa jenis dokumen yang muncul otomatis di atas. Untuk memakai pejabat yang sama pada jenis dokumen lain dalam kelompok itu, pilih **Salin**, ganti pilihan dokumen, lalu simpan. Daftar tetap menampilkan aturan gabungan dan aturan per jenis agar mudah dibandingkan.
+
+Pilihan yang terlihat mengikuti hak akses. Pengaturan SCM dan Finance memerlukan izin `scm.configure`. Pengaturan SPD dan LPJ memerlukan izin `travel.configure`.
+
+## Penerimaan PR dan SR setelah persetujuan
+
+Buka **Pengadaan → SCM → Pengaturan → Master Penerima Pengadaan**. Pengelola dengan izin `scm.configure` dapat mengatur satu baris untuk setiap kombinasi perusahaan dan jenis kebutuhan. Pilih penerima dan atasan yang berbeda, centang **Aktif**, lalu simpan baris tersebut. Aturan ini berlaku untuk PR dan SR dari semua departemen.
+
+| Jenis kebutuhan | Izin yang diperlukan kedua akun | Menu penerima |
+| --- | --- | --- |
+| HO APCA atau KPMOG | Purchasing Officer (HO KPMOG/APCA) | Purchasing Officer / Head Office Procurement |
+| Project KPMOG | Pengadaan Project KPMOG | SCM / Project Procurement |
+| Project APCA | Pengadaan Project APCA | SCM / Project Procurement |
+
+Berikan izin yang sesuai di User Management sebelum memilih nama. Izin lama `scm.process` juga memenuhi syarat. Tidak perlu menambahkan departemen pengaju. Hanya penerima yang dapat menekan **Terima**. Atasan dapat membuka dan memantau PR/SR. Penetapan atasan di sini tidak menambahkan tahap persetujuan.
+
+- Perubahan langsung berlaku pada PR/SR yang menunggu penerimaan. Pemohon tidak perlu mengulang tanda tangan atau mengajukan kembali.
+- Baris yang disimpan nonaktif menahan penerimaan sampai diaktifkan. Jika cakupan belum pernah disimpan, aturan departemen lama tetap berlaku.
+- Saat diterima, sistem mencatat PIC dan atasannya. Perubahan master berikutnya tidak memindahkan pengadaan tersebut. Dokumen yang sudah diterima sebelum fitur ini dipasang tetap menggunakan akses sebelumnya.
+- Status menunggu penerimaan berarti PR/SR sudah disetujui. PO dibuat pada tahap berikutnya dalam proses pengadaan.
+
+## Nama pemohon
+
+**Semua pemohon** mempertahankan aturan lama. Gunakan satu aturan jika semua orang mengikuti jalur yang sama. Misalnya, untuk PR KPMOG departemen Project dengan kebutuhan HO, tetapkan Rahadian pada **Acknowledged by** dan Lenaldy pada **Approved by**. Jika tidak ada tahap lain dan tidak berlaku eskalasi nominal, Merista akan melalui Rahadian lalu Lenaldy. Jika Rahadian mengajukan sendiri, sistem melewati Acknowledged by dan meneruskan PR ke Lenaldy.
+
+Jika pengguna tertentu memerlukan jalur berbeda, pilih **Salin** pada baris PR/SR atau SPD/LPJ, pilih **Nama pemohon**, sesuaikan pejabat, lalu simpan. Pada Payment Request, Reimbursement, atau PV/ER, pilih departemen dan nama sebelum mengisi pejabat. Pilihan tersebut membuka aturan yang sesuai atau formulir baru. Menghapus aturan per nama membuat pengajuan berikutnya kembali memakai aturan lain yang cocok, jika tersedia.
+
+Sistem memakai pemohon yang tercantum di dokumen meskipun orang lain menyiapkan draf. Aturan per nama didahulukan dari aturan umum untuk cakupan yang cocok. Pada tingkat pemohon yang sama, aturan satu jenis dokumen mengalahkan aturan gabungan. Di Finance, aturan satu departemen mengalahkan Semua departemen pada tingkat pemohon yang sama.
+
+PV dan ER KPMOG memakai satu master. Jika pemohon juga Acknowledged by, tahap itu dilewati dan Approved by tetap wajib. SPD/LPJ tetap memerlukan tiga pejabat berbeda. Penambahan aturan tidak mengalihkan persetujuan yang sedang berjalan.
 
 ## Pemetaan aturan
 
 Bagian berikut membahas pilihan PR/SR. Untuk CBE, lihat [Aturan dokumen CBE](#aturan-dokumen-cbe).
 
-Setiap master mempunyai perusahaan, divisi/departemen, jenis kebutuhan **HO atau Project**, serta pilihan berlaku untuk **PR dan SR**, **PR**, atau **SR**. Aturan khusus PR/SR didahulukan dari aturan bersama pada perusahaan, divisi, dan jenis kebutuhan yang sama. Project tidak menggunakan aturan HO sebagai cadangan jika master Project belum ada.
+Setelah memilih dokumen, isi perusahaan, divisi/departemen, jenis kebutuhan **HO atau Project**, dan nama pemohon. Untuk pemohon yang sama, aturan khusus PR atau SR didahulukan dari aturan bersama pada perusahaan, divisi, dan jenis kebutuhan yang sama. Project tidak menggunakan aturan HO sebagai cadangan jika master Project belum ada.
 
 Penandatangan dipilih dari akun aktif:
 
@@ -25,7 +56,11 @@ Contoh sesuai arahan pengguna:
 
 Penetapan contoh Project perlu akun Manager dan COO II yang benar-benar aktif. Nama pada contoh tidak membuat akun atau tanda tangan percobaan di server produksi.
 
-CBO hanya terlibat untuk kebutuhan HO. CBO tidak ditawarkan sebagai penandatangan Project dan ditolak oleh validasi server jika dikirim melalui perubahan data klien. Pada HO, CBO harus hadir pada Crosschecked by atau Approved by. Jika Approved by diisi pejabat selain CBO, Crosschecked by CBO wajib meskipun pilihan umumnya opsional.
+Untuk HO, admin mengatur **Wajibkan persetujuan CBO** pada setiap master. Aturan lama dan formulir baru mengaktifkan pilihan ini secara bawaan. Jika aktif, pilih CBO pada **Approved by** atau **Crosschecked by**. Jika pejabat lain menjadi pemberi persetujuan akhir, CBO wajib memeriksa pengajuan meskipun ketentuan pemeriksaan umumnya opsional.
+
+Untuk alur langsung dari atasan ke COO, buka **Edit** pada baris yang sesuai, hapus centang **Wajibkan persetujuan CBO**, pilih atasan pada **Acknowledged by**, kosongkan **Crosschecked by**, lalu pilih COO pada **Approved by**. Periksa pengaturan di atas Rp5 juta sebelum menyimpan. Menghapus centang tetap mempertahankan penandatangan yang terisi. Jika **Crosschecked by** terisi, ketentuan pemeriksaan yang dipilih tetap berlaku.
+
+Jenis kebutuhan Project tetap tidak mengizinkan CBO sebagai penandatangan. Departemen Project dapat memiliki aturan HO tersendiri.
 
 Master menjadi acuan nama penandatangan. Struktur Employee tetap menjelaskan jabatan dan hubungan atasan; pemetaan tersebut tidak mengganti penandatangan yang telah dipilih dalam master baru. Jabatan/level akses juga tidak memberikan hak melihat semua pengajuan. Pejabat hanya mendapat akses ke permintaan yang ditugaskan kepadanya.
 
@@ -44,7 +79,29 @@ Pembuat memilih **Jenis kebutuhan: HO atau Project** pada panel alur persetujuan
 
 Form PR/SR tetap menggunakan susunan Excel dan empat kolom tanda tangan: Requested by, Acknowledged by, Crosschecked by, Approved by. Tidak ditambahkan kolom Project, SPV, atau persetujuan lainnya ke kertas. SPV tercatat pada riwayat sistem. Crosschecked by yang tidak dipakai tidak memiliki penugasan dan tampil kosong pada kertas.
 
-Pengajuan yang sudah diajukan menyimpan penugasan dan tanda tangan sendiri. Mengubah master hanya memengaruhi pengajuan berikutnya; pengajuan berjalan tidak dialihkan atau ditandatangani ulang otomatis. Revisi yang dikembalikan kepada pembuat mengikuti master terbaru ketika diajukan kembali, dengan putaran dan tanda tangan baru.
+### Keputusan dan pengajuan ulang PR/SR
+
+Di **Procurement → Settings → Master Approval**, pilih **PR/SR** dan edit aturan sesuai perusahaan, departemen, jenis kebutuhan, dan dokumen. Setiap tahap memiliki satu baris. Pilih nama pejabat lalu pilih kewenangan di sebelahnya. Saat nama dikosongkan, pilihan kewenangan pada baris itu nonaktif. Hanya tahap yang memiliki pejabat yang digunakan.
+
+Contoh alur dua tahap memakai nama manager di baris **Acknowledged by** dan nama COO di baris **Approved by**. Pilih **Minta revisi atau tolak** pada kedua baris jika keduanya berwenang. Kosongkan SPV dan Crosschecked by bila tidak diperlukan. Jika ada pejabat berbeda untuk nilai di atas Rp5 juta, kewenangannya mengikuti baris Approved by.
+
+| Pilihan | Tindakan saat giliran pejabat |
+| --- | --- |
+| Minta revisi | Meminta pembuat melengkapi atau memperbaiki pengajuan. Status menjadi **Perlu revisi**. |
+| Tolak | Menyatakan pengajuan saat ini tidak disetujui. Status menjadi **Ditolak**. |
+| Minta revisi atau tolak | Pejabat dapat memilih salah satu keputusan di atas. |
+
+Tanda tangan tetap tersedia. Pemeriksaan opsional tetap dapat dilewati sesuai aturan. Pengaturan awal setiap tahap adalah **Minta revisi**. Sistem menyimpan nama pejabat dan hak keputusannya saat submit. Mengubah master tidak mengubah putaran yang sedang berjalan. Superuser tetap terikat pada urutan dan pilihan keputusan tahap aktif. Sistem mencatat akun pelaksana dan penugasan asli.
+
+Untuk revisi atau penolakan, isi alasan 10–3.000 karakter. Penolakan memerlukan konfirmasi di layar. Keduanya mengakhiri putaran, membatalkan tahap yang masih menunggu, dan mengembalikan dokumen ke pembuat. Pengadaan belum dapat memprosesnya. Pembuat dapat memeriksa alasan, mengedit, menandatangani, dan mengajukan ulang dengan nomor yang sama. Putaran baru memakai master terbaru. Riwayat keputusan dan tanda tangan sebelumnya tetap tersimpan.
+
+#### Uji dengan dokumen percobaan
+
+1. Pilih **Minta revisi atau tolak** pada Acknowledged by dan Approved by, lalu simpan. Ajukan PR percobaan dengan dua pejabat berbeda.
+2. Periksa bahwa pejabat kedua belum bisa mengambil keputusan. Pada akun pejabat pertama, coba alasan pendek. Sistem harus meminta setidaknya 10 karakter.
+3. Minta revisi dengan alasan lengkap. Pada akun pembuat, filter **Perlu revisi** dan periksa alasan. Perbaiki, tanda tangani, lalu ajukan ulang.
+4. Pejabat pertama menandatangani. Pejabat kedua memilih **Tolak pengajuan** dan mengonfirmasi. Periksa filter **Ditolak**, nomor yang sama, dan riwayat kedua putaran.
+5. Ubah hak penolakan di master, ajukan ulang, lalu periksa tombol sesuai pilihan baru. Setelah seluruh tanda tangan lengkap, pastikan permintaan masuk antrean tim pengadaan.
 
 Mengubah jenis kebutuhan melalui Edit draft menghapus tanda tangan pembuat yang aktif, seperti perubahan isi draft lainnya. Setelah memilih jenis yang benar, pembuat perlu menandatangani kembali. Jenis kebutuhan dan penandatangan tidak dapat diubah melalui manipulasi state tampilan setelah pengajuan.
 

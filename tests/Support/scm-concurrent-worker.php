@@ -1,6 +1,9 @@
 <?php
 
 use App\Models\User;
+use App\Services\Finance\PoPayments;
+use App\Services\Finance\Requests;
+use App\Services\Finance\TransferReconciliation;
 use App\Services\Inventory\InventoryStock;
 use App\Services\Inventory\ProcurementReceipt;
 use App\Services\Scm\Approvals;
@@ -8,8 +11,10 @@ use App\Services\Scm\CbeApprovals;
 use App\Services\Scm\ServiceReceipts;
 use App\Services\Scm\VendorPublicPortal;
 use App\Services\Scm\Workflow;
+use App\Services\Travel\TravelWorkflow;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
@@ -21,7 +26,14 @@ if (! $app->environment('testing') || ! preg_match('/^ik_scm_test_[a-f0-9]{16}$/
     throw new RuntimeException('Database uji SCM diperlukan.');
 }
 $job = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
-touch($job['ready']);
+$decision = in_array($job['mode'], ['finance_decision', 'travel_decision', 'scm_decision'], true);
+if ($decision || in_array($job['mode'], ['cancel_order', 'inventory_receipt', 'review_transfer'], true)) {
+    DB::statement("SET lock_timeout = '15s'");
+    file_put_contents($job['ready'].'.tmp', DB::selectOne('select pg_backend_pid() as pid')->pid);
+    rename($job['ready'].'.tmp', $job['ready']);
+} else {
+    touch($job['ready']);
+}
 $started = microtime(true);
 while (! is_file($job['gate'])) {
     if (microtime(true) - $started > 15) {
@@ -31,7 +43,23 @@ while (! is_file($job['gate'])) {
 }
 $actor = User::findOrFail($job['actor_id']);
 try {
-    if ($job['mode'] === 'inventory_receipt') {
+    if ($decision) {
+        $id = $job['request_id'];
+        $version = $job['version'];
+        $record = match ($job['mode']) {
+            'finance_decision' => app(Requests::class)->decide($actor, $id, $version, $job['approve'], 'QA'),
+            'travel_decision' => app(TravelWorkflow::class)->decide($actor, $id, $version, true),
+            'scm_decision' => app(Approvals::class)->decide($actor, $id, $version, $job['step_id'], 'sign'),
+        };
+        echo json_encode(['result' => 'decided', 'version' => $record->version]), PHP_EOL;
+    } elseif ($job['mode'] === 'review_transfer') {
+        Storage::set('scm', Storage::persistentFake('scm-'.$database));
+        app(TransferReconciliation::class)->save($actor, $job['order_id'], $job['payment_id'], $job['version'], '750', 'QA');
+        echo json_encode(['result' => 'reviewed']), PHP_EOL;
+    } elseif ($job['mode'] === 'cancel_order') {
+        app(PoPayments::class)->cancelOrder($actor, $job['order_id'], 'Pembatalan pesanan QA');
+        echo json_encode(['result' => 'cancelled']), PHP_EOL;
+    } elseif ($job['mode'] === 'inventory_receipt') {
         $receipt = app(ProcurementReceipt::class)->receive($actor, $job['request_id'], $job['data']);
         echo json_encode(['result' => 'received', 'id' => $receipt->id]), PHP_EOL;
     } elseif ($job['mode'] === 'service_receipt') {
@@ -76,5 +104,9 @@ try {
         echo json_encode(['result' => 'created', 'number' => $r->number]), PHP_EOL;
     }
 } catch (ValidationException $e) {
+    if ($decision) {
+        echo json_encode(['result' => 'conflict', 'fields' => array_keys($e->errors())]), PHP_EOL;
+        exit;
+    }
     echo json_encode(['result' => 'conflict']), PHP_EOL;
 }

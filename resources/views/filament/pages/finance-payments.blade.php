@@ -54,6 +54,11 @@
     .finance-detail .finance-plan-grid{border:0;gap:1rem}.finance-detail .finance-plan-grid>.scm-field{padding:0;border:0}
     .finance-detail .finance-sheet .scm-field :is(input,select,textarea){border:1px solid var(--scm-line);border-radius:.375rem;background:var(--scm-bg);color:var(--scm-text);font:inherit}
     .finance-detail .finance-sheet .scm-help{color:var(--scm-muted)}.finance-detail .finance-sheet-form{border-color:var(--scm-line)}
+    .finance-transfer{display:grid;gap:.65rem;overflow-wrap:anywhere}
+    .finance-transfer h3{font-weight:700}
+    .finance-transfer summary{cursor:pointer;padding:.7rem 0;color:var(--scm-accent)}
+    .finance-transfer summary:focus-visible{outline:3px solid var(--scm-accent);outline-offset:2px}
+    .finance-transfer details>div{padding:.75rem 0;border-top:1px solid var(--scm-line)}
     @media(max-width:900px){.finance-detail-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.finance-detail-columns{grid-template-columns:1fr}}
     @media(max-width:700px){.finance-detail-header,.finance-detail-block,.finance-detail .finance-sheet{padding:1rem}.finance-bank-facts{grid-template-columns:1fr;gap:.75rem}.finance-detail .finance-table tr{border:1px solid var(--scm-line);border-radius:.5rem}.finance-detail .finance-table :is(th,td){border:0;padding:.5rem}.finance-detail .finance-table td:nth-child(3){text-align:left}}
 </style>
@@ -99,6 +104,10 @@
             $paidTotal = $payments->where('status', 'paid')->sum('amount_minor');
             $plannedTotal = $payments->where('status', 'planned')->sum('amount_minor');
             $selected = $payments->firstWhere('id', $selectedPayment);
+            $service = $order->request->kind === 'SR';
+            $planKind = $plan['kind'] ?? '';
+            $legacyTerm = $service && $selected?->timing === 'after_receipt';
+            $requiredProgress = $service ? $selected?->serviceProgressRequirement() : null;
             $vendorMaster = $order->cbe?->selectedVendor;
             $progress = $total > 0 ? min(100, max(0, (int) round($paidTotal / $total * 100))) : 0;
             $canCancelOrder = $order->status !== 'cancelled' && $paidTotal === 0 && $receipts->isEmpty() && ! $hasServiceReceipts;
@@ -151,30 +160,91 @@
         </div>
         <section class="finance-sheet"><h2>{{ __('Payment installment') }}</h2>
             <div class="finance-table-wrap" role="region" aria-label="{{ __('Payment installments') }}" tabindex="0"><table class="finance-table"><thead><tr><th scope="col">{{ __('Installment') }}</th><th scope="col">{{ __('Time / due') }}</th><th scope="col">{{ __('Amount') }}</th><th scope="col">{{ __('Status') }}</th><th scope="col">{{ __('Documents') }}</th><th scope="col">{{ __('Action') }}</th></tr></thead><tbody>
-                @forelse($payments as $payment)<tr wire:key="finance-payment-{{ $payment->id }}"><td data-label="Installment">{{ \App\Services\Finance\PoPayments::KINDS[$payment->kind] ?? $payment->kind }}<br>{{ $payment->description }}@if($payment->invoice_number)<br>Invoice: {{ $payment->invoice_number }}@endif</td>
-                    <td data-label="Timing / due date">{{ \App\Services\Finance\PoPayments::TIMINGS[$payment->timing] ?? $payment->timing }}<br>{{ $payment->due_on?->format('d/m/Y') ?? __('Unassigned') }}</td>
+                @forelse($payments as $payment)<tr wire:key="finance-payment-{{ $payment->id }}"><td data-label="Installment">{{ __(\App\Services\Finance\PoPayments::KINDS[$payment->kind] ?? $payment->kind) }}<br>{{ $payment->description }}@if($payment->invoice_number)<br>Invoice: {{ $payment->invoice_number }}@endif</td>
+                    <td data-label="Timing / due date">
+                        @if($payment->required_progress_bps)
+                            {{ __('Work progress of at least :progress%', ['progress' => \App\Services\Scm\Decimal::percentInput($payment->required_progress_bps)]) }}
+                        @elseif($service && $payment->status === 'planned' && $payment->kind !== 'dp' && $payment->timing !== 'after_receipt')
+                            {{ __('No progress threshold was set. A completion report is required.') }}
+                        @elseif($service && $payment->kind === 'dp' && $payment->timing === 'before_delivery')
+                            {{ __('Before work starts') }}
+                        @else
+                            {{ __(\App\Services\Finance\PoPayments::TIMINGS[$payment->timing] ?? $payment->timing) }}
+                        @endif
+                        <br>{{ $payment->due_on?->format('d/m/Y') ?? __('Unassigned') }}
+                        @if($payment->serviceReceipt)
+                            <br><a href="{{ route('scm.service-receipt-download', $payment->serviceReceipt) }}">{{ $payment->serviceReceipt->reference }} · {{ \App\Services\Scm\Decimal::percentInput($payment->serviceReceipt->progress_bps) }}%</a>
+                        @endif
+                    </td>
                     <td data-label="Amount">{{ \App\Services\Scm\Decimal::money($payment->amount_minor, $payment->currency) }}</td>
                     <td data-label="Status">{{ ['planned' => 'Unpaid', 'paid' => 'Paid', 'cancelled' => 'Cancelled'][$payment->status] ?? $payment->status }}@if($payment->paid_on)<br>{{ $payment->paid_on->format('d/m/Y') }}<br>{{ $payment->payment_reference }}
                         <br>{{ __('Account on record:') }} {{ $payment->vendor_bank_snapshot['bank_name'] ?? __('Unrecorded') }} · {{ $payment->vendor_bank_snapshot['bank_account_number'] ?? __('Unrecorded') }} · {{ $payment->vendor_bank_snapshot['bank_account_name'] ?? __('Unrecorded') }}@endif</td>
-                    <td data-label="Documents">@forelse($payment->files as $file)<a href="{{ route('finance.payment-file', $file) }}">{{ $file->type === 'invoice' ? 'Invoice' : __('Proof of payment') }}: {{ $file->original_name }}</a><br>@empty Belum ada dokumen @endforelse</td>
+                    <td data-label="Documents">@forelse($payment->files as $file)<a href="{{ route('finance.payment-file', $file) }}">{{ $file->type === 'invoice' ? 'Invoice' : __('Proof of payment') }}: {{ $file->original_name }}</a><br>@empty Belum ada dokumen @endforelse
+                        @if(isset($invoiceChecks[$payment->id]))
+                            @php($check = $invoiceChecks[$payment->id])
+                            @if(! $payment->files->contains('type', 'invoice'))
+                                <p>{{ __('Awaiting invoice') }}</p>
+                            @elseif(! $check['lines'])
+                                <p>{{ __('PO lines unavailable. Check manually.') }}</p>
+                            @elseif(! $payment->invoice_check)
+                                <p>{{ __('Invoice not checked') }}</p>
+                            @elseif($check['review'] || $payment->invoice_check['invoice_number'] !== $payment->invoice_number)
+                                <strong>{{ __('Review invoice differences') }}</strong>
+                            @else
+                                <p>{{ __('Entered lines match') }}</p>
+                            @endif
+                        @endif
+                    </td>
                     <td data-label="Actions"><div class="finance-table-actions">@if($order->status !== 'cancelled' && $order->isSigned() && $payment->status === 'planned')<button type="button" wire:click="preparePaid({{ $payment->id }})">{{ __('Process installment') }} {{ $loop->iteration }}</button>@endif
-                        @if($order->status !== 'cancelled' && $payment->status !== 'cancelled' && ! $payment->files->contains('type', 'invoice'))<button type="button" wire:click="prepareInvoice({{ $payment->id }})">{{ __('Add invoice') }}</button>@endif</div></td></tr>
+                        @if($order->status !== 'cancelled' && $payment->status !== 'cancelled' && ! $payment->files->contains('type', 'invoice'))<button type="button" wire:click="prepareInvoice({{ $payment->id }})">{{ __('Add invoice') }}</button>@endif
+                        @if(!empty($invoiceChecks[$payment->id]['lines']) && $payment->files->contains('type', 'invoice'))
+                            <button type="button" wire:click="prepareCheck({{ $payment->id }})">{{ __('Check invoice lines') }}</button>
+                        @endif
+                    </div></td></tr>
                 @empty<tr><td class="finance-empty" colspan="6">{{ __('No payments yet. Add them to the PO\'s condition.') }}</td></tr>@endforelse
             </tbody></table></div>
+            @if($paymentAction === 'check' && $selected && $checkingPayment === $selected->id && isset($invoiceChecks[$selected->id]))
+                @include('filament.pages.partials.finance-invoice-check', ['comparison' => $invoiceChecks[$selected->id]])
+            @endif
+            @foreach($sharedReferences as $group)
+                @include('filament.pages.partials.finance-transfer-check')
+            @endforeach
             @if($order->status !== 'cancelled' && $selected && $selected->status === 'planned' && $paymentAction === 'pay')
-                <form class="finance-sheet-form" wire:submit="savePaid"><fieldset wire:loading.attr="disabled"><legend>{{ __('Note payment:') }} {{ $selected->description }}</legend>
+                @if($legacyTerm)
+                    <p role="status">{{ $selected->description }} · {{ __('Cancel this old installment and create a new one with the agreed service progress requirement.') }}</p>
+                @else
+                <form class="finance-sheet-form" wire:submit="savePaid"><fieldset wire:loading.attr="disabled" wire:target="savePaid,proofFile,paidInvoiceFile"><legend>{{ __('Note payment:') }} {{ $selected->description }}</legend>
                     <p>{{ __('Write down the payment and upload the evidence.') }}</p>
+                    @if($requiredProgress)
+                        <p>{{ __('A report showing at least :progress% completion is required on or before the payment date.', ['progress' => \App\Services\Scm\Decimal::percentInput($requiredProgress)]) }}</p>
+                    @endif
                     <div><strong>{{ __('Vendor account when form is opened') }}</strong>
                         <p>{{ $vendorMaster?->name ?? ($order->snapshot['vendor']['name'] ?? 'Vendor') }} · {{ ($confirmedVendorBank['bank_name'] ?? null) ?: __('Bank is not set') }} · {{ ($confirmedVendorBank['bank_account_number'] ?? null) ?: __('Account number not charged') }} · {{ ($confirmedVendorBank['bank_account_name'] ?? null) ?: __('Account owner is not charged') }}</p>
                         <p>{{ __('Make sure the account matches payment evidence. This data will be saved in the current history.') }}</p>
                     </div><div class="scm-grid">
-                        <x-scm.field model="paid.paid_on" label="{{ __('Payment date') }}" type="date" required />
-                        <x-scm.field model="paid.payment_reference" label="{{ __('Payment reference') }}" required />
+                        <x-scm.field model="paid.paid_on" label="{{ __('Payment date') }}" type="date" :live="true" required />
+                        <x-scm.field model="paid.payment_reference" label="{{ __('Payment reference') }}" :live="true" maxlength="255" aria-describedby="finance-reference-check" required />
                         <x-scm.field model="paid.invoice_number" label="{{ __('Invoice number') }}" />
                         <x-scm.field model="proofFile" label="{{ __('Payment evidence (PDF/JPG/PNG)') }}" type="file" required accept=".pdf,.jpg,.jpeg,.png" />
                         @if(! $selected->files->contains('type', 'invoice'))<x-scm.field model="paidInvoiceFile" label="{{ __('Invoice (PDF/JPG/PNG, if any)') }}" type="file" accept=".pdf,.jpg,.jpeg,.png" />@endif
-                    </div><div class="scm-actions"><x-filament::button type="submit" wire:loading.attr="disabled">{{ __('Save payment') }}</x-filament::button></div>
+                    </div>
+                    <div id="finance-reference-check" role="status" aria-atomic="true">
+                        @if($matchingReference)
+                            <p>{{ __('This PO already has :paid recorded with this reference and date. Including this installment the total would be :total. Check the transfer receipt before saving.', [
+                                'paid' => \App\Services\Scm\Decimal::money($matchingReference['amount'], $selected->currency),
+                                'total' => \App\Services\Scm\Decimal::money($matchingReference['amount'] + $selected->amount_minor, $selected->currency),
+                            ]) }}</p>
+                            @if($matchingReference['history'])
+                                @php($projection = $matchingReference['difference'] - $selected->amount_minor)
+                                <p>{{ __('Last recorded transfer amount') }} {{ \App\Services\Scm\Decimal::money($matchingReference['history'][0]['transfer_minor'], $selected->currency) }} ·
+                                    {{ __('Projected remainder after this installment') }} {{ \App\Services\Scm\Decimal::money($projection, $selected->currency) }}</p>
+                                @if($projection < 0)<strong>{{ __('The projected allocation exceeds the recorded transfer. Check the receipt.') }}</strong>@endif
+                            @endif
+                        @endif
+                    </div>
+                    <div class="scm-actions"><x-filament::button type="submit" wire:loading.attr="disabled">{{ __('Save payment') }}</x-filament::button></div>
                 </fieldset></form>
+                @endif
                 <div><x-scm.field model="cancelReason" label="{{ __('Reason for cancelling the installment') }}" multiline help="{{ __('Enter at least 10 characters. Only unpaid installments can be cancelled.') }}" />
                     <button type="button" wire:click="cancelPlan" wire:confirm="Cancel this installment? Its history will be retained." wire:loading.attr="disabled">{{ __('Cancel installment') }}</button></div>
             @endif
@@ -190,12 +260,29 @@
         @elseif($order->status !== 'cancelled')
         <section class="finance-sheet"><h2>{{ __('Add installment') }}</h2>
             <p class="finance-sheet-intro">{{ __('Enter the agreed amount. Installments cannot exceed the PO total.') }}</p>
-            <form wire:submit="savePlan"><fieldset wire:loading.attr="disabled"><legend>{{ __('Payment plans') }}</legend><div class="finance-plan-grid">
-                <x-scm.select model="plan.kind" label="{{ __('Installment type') }}" :options="\App\Services\Finance\PoPayments::KINDS" :live="true" required />
+            <form wire:submit="savePlan"><fieldset wire:loading.attr="disabled" wire:target="savePlan,invoiceFile"><legend>{{ __('Payment plans') }}</legend><div class="finance-plan-grid">
+                <x-scm.select model="plan.kind" label="{{ __('Installment type') }}" :options="array_map(fn ($label) => __($label), \App\Services\Finance\PoPayments::KINDS)" :live="true" required />
                 <x-scm.field model="plan.description" label="{{ __('Installment description') }}" required :live="true" />
-                <x-scm.select model="plan.timing" label="{{ __('Payment time') }}" :options="\App\Services\Finance\PoPayments::TIMINGS" required help="{{ __('Record at least one receipt before paying against a purchase request. Verify the received quantity before payment.') }}" />
+                @if(! $service)
+                    <x-scm.select model="plan.timing" label="{{ __('Payment time') }}" :options="array_map(fn ($label) => __($label), \App\Services\Finance\PoPayments::TIMINGS)" required help="{{ __('Record at least one receipt before paying against a purchase request. Verify the received quantity before payment.') }}" />
+                @elseif($planKind === 'progress')
+                    <x-scm.field model="plan.required_progress" :label="__('Minimum work progress (%)')" inputmode="decimal" maxlength="6" required
+                        :help="__('Use the cumulative percentage agreed for this stage. Finance checks it against the work report at payment.')" />
+                @elseif($planKind === 'settlement')
+                    <p role="status">{{ __('Final payment requires 100% documented completion.') }}</p>
+                @elseif($planKind === 'dp')
+                    <p role="status">{{ __('An advance does not require work progress.') }}</p>
+                @endif
+                @if($service && in_array($planKind, ['dp', 'progress'], true))
+                    <x-scm.field model="plan.payment_percent" :label="__('Installment share of PO (%)')" inputmode="decimal" maxlength="6" :live="true"
+                        :help="__('Enter a percentage to calculate the amount, or leave it blank to enter an amount directly.')" />
+                @endif
                 <x-scm.field model="plan.due_on" label="{{ __('Due date') }}" type="date" />
-                <x-scm.field model="plan.amount" label="Amount ({{ $currency }})" inputmode="decimal" required :help="($plan['kind'] ?? '') === 'settlement' ? 'Amount pelunasan diisi dari sisa PO yang belum dijadwalkan, setelah termin yang dibayar dan direncanakan diperhitungkan. Amount dapat diubah.' : 'Persentase pada keterangan dihitung dari Grand Total PO. Amount dapat diubah; gunakan koma untuk desimal tanpa pemisah ribuan.'" />
+                @if($service)
+                    <x-scm.field model="plan.amount" :label="__('Amount').' ('.$currency.')'" inputmode="decimal" required :readonly="filled($plan['payment_percent'] ?? null)" />
+                @else
+                    <x-scm.field model="plan.amount" label="Amount ({{ $currency }})" inputmode="decimal" required :help="$planKind === 'settlement' ? 'Amount pelunasan diisi dari sisa PO yang belum dijadwalkan, setelah termin yang dibayar dan direncanakan diperhitungkan. Amount dapat diubah.' : 'Persentase pada keterangan dihitung dari Grand Total PO. Amount dapat diubah; gunakan koma untuk desimal tanpa pemisah ribuan.'" />
+                @endif
                 <x-scm.field model="plan.invoice_number" label="{{ __('Invoice number') }}" />
                 <x-scm.field model="invoiceFile" label="{{ __('Invoice (PDF/JPG/PNG, if any)') }}" type="file" accept=".pdf,.jpg,.jpeg,.png" />
                 <div class="scm-field finance-plan-notes"><label for="scm-plan-notes">{{ __('Notes') }}</label><textarea id="scm-plan-notes" wire:model="plan.notes" rows="3"></textarea></div>

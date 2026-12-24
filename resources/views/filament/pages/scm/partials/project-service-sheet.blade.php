@@ -32,11 +32,11 @@
             @else<dl><dt>Required Arrival Date:</dt><dd>{{ $record->needed_at?->format('d-M-y') }}</dd></dl>@endif
         </div>
     </div>
-    <div class="scm-sheet-table-wrap" role="region" aria-label="Rincian SR Project" tabindex="0">
+    <div class="scm-sheet-table-wrap" role="region" aria-label="{{ __('Rincian SR Project') }}" tabindex="0">
         <table class="scm-sheet-table scm-project-sr-table">
-            <caption class="scm-sheet-sr">Description dan Materials Needed SR Project</caption>
+            <caption class="scm-sheet-sr">{{ __('Deskripsi dan material yang diperlukan untuk SR Project') }}</caption>
             <colgroup><col class="scm-project-col-no"><col class="scm-project-col-service"><col class="scm-project-col-materials"><col class="scm-project-col-qty"><col class="scm-project-col-unit">@if($sheetEditing)<col class="scm-col-action">@endif</colgroup>
-            <thead><tr><th scope="col">No.</th><th scope="col">Description</th><th scope="col">Materials Needed</th><th scope="col">Qty</th><th scope="col">Unit</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">Tindakan baris</span></th>@endif</tr></thead>
+            <thead><tr><th scope="col">No.</th><th scope="col">Description</th><th scope="col">Materials Needed</th><th scope="col">Qty</th><th scope="col">Unit</th>@if($sheetEditing)<th scope="col"><span class="scm-sheet-sr">{{ __('Tindakan baris') }}</span></th>@endif</tr></thead>
             <tbody>
                 @foreach($projectItems as $index => $projectItem)
                 <tr @if($sheetEditing) wire:key="project-sr-item-{{ $index }}" @endif>
@@ -46,7 +46,7 @@
                         <td class="scm-project-materials"><x-scm.field model="draft.items.{{ $index }}.materials_needed" label="Materials Needed" multiline /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.quantity" label="Qty" inputmode="decimal" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.unit" label="Unit" required /></td>
-                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="Hapus item {{ $index + 1 }}" wire:loading.attr="disabled">×</button></td>
+                        <td class="scm-sheet-row-action"><button type="button" wire:click="removeItem({{ $index }})" aria-label="{{ __('Hapus item :number', ['number' => $index + 1]) }}" wire:loading.attr="disabled">×</button></td>
                     @else
                         <td class="scm-sheet-description"><span class="scm-sheet-mobile-label">Description</span>{{ $projectItem['specification'] }}</td>
                         <td class="scm-project-materials"><span class="scm-sheet-mobile-label">Materials Needed</span>{{ $projectItem['materials_needed'] ?? $projectItem['name'] }}</td>
@@ -59,7 +59,7 @@
             </tbody>
         </table>
     </div>
-    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">Tambah item</button><p class="scm-help">Qty tanpa pemisah ribuan; maksimal 3 desimal.</p></div>@endif
+    @if($sheetEditing)<div class="scm-sheet-item-actions"><button type="button" wire:click="addItem" wire:loading.attr="disabled">{{ __('Tambah item') }}</button><p class="scm-help">{{ __('Qty tanpa pemisah ribuan; maksimal 3 desimal.') }}</p></div>@endif
     <div class="scm-project-sr-instructions">
         @if($sheetEditing)
             <x-scm.field model="draft.instruction_to_vendor" label="Instruction to vendor" multiline />

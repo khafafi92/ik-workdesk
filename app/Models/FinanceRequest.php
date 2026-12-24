@@ -67,7 +67,12 @@ class FinanceRequest extends Model
 
     public function files(): HasMany
     {
-        return $this->hasMany(FinanceRequestFile::class);
+        return $this->hasMany(FinanceRequestFile::class)->whereNull('detached_at');
+    }
+
+    public function erSubmissions(): HasMany
+    {
+        return $this->hasMany(FinanceErSubmission::class);
     }
 
     public function reference(): string

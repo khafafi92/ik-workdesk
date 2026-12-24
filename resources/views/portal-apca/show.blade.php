@@ -3,7 +3,10 @@
 @section('title', $post->title)
 
 @section('content')
-    @php($video = $post->externalVideo())
+    @php
+        $content = $post->externalVideo()['content'];
+        $videos = $post->externalVideos();
+    @endphp
     <article class="pa-article">
         <div class="pa-card-meta">
             <a class="pa-badge" href="{{ route('portal-apca.section', $post->section) }}">{{ $post->sectionLabel() }}</a>
@@ -34,14 +37,15 @@
 
         @include('portal-apca.event-details', ['event' => $post])
 
-        @if($video['embed'])
-            <div class="pa-video-player" id="video">
-                <a class="pa-video-poster" href="{{ $video['url'] }}" data-pa-video-embed="{{ $video['embed'] }}" aria-label="Putar video {{ $post->title }}">
+        @foreach($videos as $anchor => $video)
+            @continue(! $video['embed'])
+            <div class="pa-video-player" id="{{ $anchor }}">
+                <a class="pa-video-poster" href="{{ $video['url'] }}" data-pa-video-embed="{{ $video['embed'] }}" aria-label="Putar video {{ count($videos) > 1 ? $loop->iteration.' ' : '' }}{{ $post->title }}">
                     <img src="{{ $video['thumbnail'] }}" data-pa-cover="{{ $post->coverUrl() }}" alt="" decoding="async">
-                    <span>Putar video</span>
+                    <span>Putar video{{ count($videos) > 1 ? ' '.$loop->iteration : '' }}</span>
                 </a>
             </div>
-        @endif
+        @endforeach
 
         @if($post->photos)
             <ul class="pa-article-photos" aria-label="Foto {{ $post->title }}">
@@ -65,8 +69,8 @@
             </figure>
         @endif
 
-        @if($video['content'] !== '')
-            <div class="pa-article-body">{{ $video['content'] }}</div>
+        @if($content !== '')
+            <div class="pa-article-body">{{ $content }}</div>
         @endif
 
         @if($post->isPdfAttachment())
@@ -76,9 +80,9 @@
         @endif
 
         <div class="pa-article-actions">
-            @if($video['url'])
-                <a class="pa-btn" href="{{ $video['url'] }}">{{ $video['provider'] ? 'Buka di '.$video['provider'] : 'Tonton video' }}</a>
-            @endif
+            @foreach($videos as $video)
+                <a class="pa-btn" href="{{ $video['url'] }}">{{ count($videos) > 1 ? 'Video '.$loop->iteration.' · ' : '' }}{{ $video['provider'] ? 'Buka di '.$video['provider'] : 'Tonton video' }}</a>
+            @endforeach
             @if($post->attachment_path)
                 <a class="pa-btn" href="{{ route('portal-apca.attachment', $post) }}">
                     Unduh Lampiran{{ $post->attachment_name ? ' ('.$post->attachment_name.')' : '' }}

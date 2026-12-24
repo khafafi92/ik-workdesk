@@ -19,3 +19,12 @@ Before UI work, establish whether anti-slop applies during implementation or as 
 
 Run the applicable delivery checks when implementing or auditing UI. Installation details and the pinned upstream revision are in `.agents/ANTISLOP.md`.
 <!-- antislop:end -->
+
+## WorkDesk skills
+
+Select the relevant skill for the requested work. The UI skills supplement the anti-slop workflow above. Keep the existing Filament components, visual identity, authorization checks and approval rules unless the user requests a specific change.
+
+- For local UX references on forms, tables, charts or navigation, use `.agents/skills/ui-ux-pro-max/SKILL.md`.
+- For shared CSS variables and component states, use `.agents/skills/design-system/SKILL.md`.
+- For a requested UI or accessibility audit, use `.agents/skills/web-design-guidelines/SKILL.md` and include its findings in the same audit.
+- For explicit threat modeling requests, use `.agents/skills/security-threat-model/SKILL.md`.

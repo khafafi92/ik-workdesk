@@ -1,5 +1,6 @@
 @php
     $showPreparedSignature = !$sheetEditing && $record?->hasPreparedSignature();
+    $materialSelectors = $sheetEditing && $requestKind === 'PR' ? $this->materialSelectors->getComponents() : [];
 @endphp
 @if(($sheetEditing ? ($draft['need_type'] ?? 'HO') : ($record->need_type ?? 'HO')) === 'PROJECT')
     @include('filament.pages.scm.partials.project-request-sheet')
@@ -64,7 +65,10 @@
                     @if($sheetEditing)
                         <td><x-scm.field model="draft.items.{{ $index }}.brand" label="Brand" /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.item_reference" label="Item" /></td>
-                        <td>@if($sheetKind === 'PR')<x-scm.select model="draft.items.{{ $index }}.inventory_item_id" :label="__('Master Barang')" :options="$inventoryItemOptions ?? []" :live="true" :placeholder="__('Pilih barang atau isi usulan baru')" />@endif<x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
+                        <td>
+                            {{ $materialSelectors[$index] ?? '' }}
+                            <x-scm.field model="draft.items.{{ $index }}.name" label="Material" required />
+                        </td>
                         <td class="scm-sheet-description"><x-scm.field model="draft.items.{{ $index }}.specification" label="Description General" multiline required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.quantity" label="Qty" inputmode="decimal" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.unit" label="Unit" required /></td>
@@ -111,7 +115,7 @@
         <table class="scm-sheet-receipt"><caption>Date of request received:</caption><tbody>@for($revision = 0; $revision < 4; $revision++)<tr><th scope="row">Rev. {{ $revision }}</th><td>{{ $revision === 0 ? $record?->received_at?->format('d/m/Y H:i') : '' }}</td></tr>@endfor</tbody></table>
     </div>
 </section>
-@if($canRequest && ($sheetEditing || $record?->status === 'draft'))
+@if($canRequest && !$showPreparedSignature && ($sheetEditing || $record?->status === 'draft'))
     @if($canSignPrepared ?? true)
     <p class="scm-help">{{ __('Tanda tangani Requested by sebelum mengajukan persetujuan.') }} <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">{{ __('Atur TTD di profil (tab baru)') }}</a>. {{ __('Setelah isi draft diedit, tanda tangani kembali.') }}</p>
     @elseif($waitingForRequestedSignature ?? false)

@@ -7,14 +7,17 @@ use App\Filament\Pages\PurchaseRequests;
 use App\Filament\Pages\PurchasingOfficer;
 use App\Filament\Pages\ScmProcurement;
 use App\Filament\Pages\ServiceRequests;
+use App\Livewire\ScmReceiptSettings;
 use App\Models\AtkItem;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\Scm\Procurement;
+use App\Models\Scm\ReceiptRoute;
 use App\Models\User;
 use App\Services\Scm\Access;
+use App\Services\Scm\ReceiptRoutes;
 use App\Services\UserAdditionalAccessService;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
@@ -58,6 +61,116 @@ class ProcurementTeamsTest extends TestCase
             'title' => 'Permintaan pengujian', 'reason' => 'Pengujian akses tim', 'status' => $status]);
     }
 
+    public function test_pending_ho_requests_follow_the_receiver_across_departments_and_supervisor_is_read_only(): void
+    {
+        $pr = $this->request('KPMOG', 'HO');
+        $sr = $this->request('APCA', 'HO', 'SR');
+        $draft = $this->request('KPMOG', 'HO', status: 'draft');
+        $approval = $this->request('APCA', 'HO', status: 'approval');
+        $legacy = $this->actor(['scm.process']);
+        $this->department = Department::create(['code' => 'OTHER', 'name' => 'Purchasing']);
+        $receiver = $this->actor(['ga.process']);
+        $supervisor = $this->actor(['ga.process']);
+        $admin = $this->actor(['scm.configure']);
+        $this->assertFalse(Access::manages($receiver, $pr));
+        $settings = Livewire::actingAs($admin)->test(ScmReceiptSettings::class);
+        foreach (['APCA-HO', 'KPMOG-HO'] as $key) {
+            $settings->set("rows.$key.receiver_id", (string) $receiver->id)
+                ->set("rows.$key.supervisor_id", (string) $supervisor->id)
+                ->set("rows.$key.is_active", true)->call('save', $key)->assertHasNoErrors()
+                ->assertSet("versions.$key", 1);
+        }
+        $this->assertFalse($receiver->canAccessDepartment($pr->department_id));
+        $this->assertTrue(Access::manages($receiver, $sr));
+        $this->assertFalse(Access::manages($legacy, $pr));
+        $this->assertFalse(Access::manages($supervisor, $pr));
+        Livewire::actingAs($legacy)->test(PurchasingOfficer::class)->assertDontSee($pr->number)
+            ->call('open', $pr->id)->assertForbidden();
+        Livewire::actingAs($supervisor)->test(PurchasingOfficer::class)->assertSee($sr->number)
+            ->call('open', $pr->id)->assertDontSee('Receive Request')
+            ->call('receiveRequest')->assertForbidden();
+        $this->assertSame('submitted', $pr->fresh()->status);
+        Livewire::actingAs($receiver)->test(PurchasingOfficer::class)->assertSee($pr->number)->assertSee($sr->number)
+            ->assertDontSee($draft->number)->assertDontSee($approval->number)->call('open', $pr->id)
+            ->assertSee('Receive Request')->call('receiveRequest')->assertHasNoErrors();
+        $this->assertSame($receiver->id, $pr->fresh()->scm_pic_id);
+        $this->assertSame($supervisor->id, $pr->fresh()->receipt_supervisor_id);
+        $this->assertTrue(Access::manages($receiver, $pr->fresh()));
+        $this->assertFalse(Access::manages($legacy, $pr->fresh()));
+        $this->assertTrue(Access::viewsRequest($supervisor, $pr->fresh()));
+        $this->assertFalse(Access::manages($supervisor, $pr->fresh()));
+        $version = $pr->fresh()->version;
+        foreach (['prepareQuotation', 'requestQuotation', 'followUpQuotation'] as $action) {
+            Livewire::actingAs($supervisor)->test(PurchasingOfficer::class)
+                ->call('open', $pr->id)->call($action, 1)->assertForbidden();
+        }
+        $this->assertSame($version, $pr->fresh()->version);
+        Livewire::actingAs($receiver)->test(ScmReceiptSettings::class)->assertForbidden();
+    }
+
+    public function test_project_routing_separates_companies_and_holds_inactive_routes_until_configured(): void
+    {
+        $admin = $this->actor(['scm.configure']);
+        $officer = $this->actor(['scm.process']);
+        $replacement = $this->actor(['scm.process-kpmog']);
+        $boss = $this->actor(['scm.process']);
+        $apca = $this->actor(['scm.process-apca']);
+        $apcaRequest = $this->request('APCA', 'PROJECT');
+        $project = $this->request('KPMOG', 'PROJECT', 'SR');
+        $other = $this->request('KPMOG', 'PROJECT');
+        $rules = app(ReceiptRoutes::class);
+        $rules->save($admin, 'APCA', 'PROJECT', ['is_active' => false], 0);
+        $input = ['receiver_id' => $officer->id, 'supervisor_id' => $boss->id, 'is_active' => true];
+        $rules->save($admin, 'KPMOG', 'PROJECT', $input, 0);
+        $this->assertFalse(Access::manages($officer, $apcaRequest));
+        $this->assertFalse(Access::manages($apca, $apcaRequest));
+        Livewire::actingAs($officer)->test(ScmProcurement::class)->assertSee($project->number)
+            ->assertDontSee($apcaRequest->number)->call('open', $project->id)->call('receiveRequest')->assertHasNoErrors();
+        $rules->save($admin, 'KPMOG', 'PROJECT', [...$input, 'receiver_id' => $replacement->id], 1);
+        $this->assertTrue(Access::manages($officer, $project->fresh()));
+        $this->assertFalse(Access::manages($replacement, $project->fresh()));
+        $this->assertFalse(Access::manages($officer, $other));
+        $this->assertTrue(Access::manages($replacement, $other));
+        $rules->save($admin, 'APCA', 'PROJECT', [...$input, 'receiver_id' => $apca->id], 1);
+        $this->assertTrue(Access::manages($apca, $apcaRequest));
+        $this->assertFalse(Access::manages($officer, $apcaRequest));
+    }
+
+    public function test_receipt_settings_validate_permissions_distinct_accounts_and_version(): void
+    {
+        $admin = $this->actor(['scm.configure']);
+        $receiver = $this->actor(['ga.process']);
+        $boss = $this->actor(['ga.process']);
+        $settings = Livewire::actingAs($admin)->test(ScmReceiptSettings::class);
+        $settings->set('rows.APCA-HO.is_active', true)->call('save', 'APCA-HO')->assertHasErrors('rows.APCA-HO')
+            ->set('rows.APCA-HO.receiver_id', $receiver->id)->set('rows.APCA-HO.supervisor_id', $receiver->id)
+            ->call('save', 'APCA-HO')->assertHasErrors('rows.APCA-HO')
+            ->set('rows.APCA-HO.supervisor_id', $this->requester->id)
+            ->call('save', 'APCA-HO')->assertHasErrors('rows.APCA-HO');
+        $this->assertSame(0, ReceiptRoute::count());
+        app(ReceiptRoutes::class)->save($admin, 'APCA', 'HO', ['is_active' => false], 0);
+        $settings->set('rows.APCA-HO.supervisor_id', $boss->id)->call('save', 'APCA-HO')->assertHasErrors('rows.APCA-HO');
+        $this->assertFalse(ReceiptRoute::sole()->is_active);
+    }
+
+    public function test_receipt_queue_and_detail_follow_the_user_language_without_changing_request_data(): void
+    {
+        $officer = $this->actor(['ga.process']);
+        $request = $this->request('KPMOG', 'HO');
+        $this->actingAs($officer);
+        $url = PurchasingOfficer::getUrl();
+        $this->get($url)->assertOk()->assertSee('Head Office Procurement')->assertSee('Missing required documents')
+            ->assertDontSee('Antrean HO')->assertDontSee('Dokumen wajib yang belum lengkap');
+        $this->get($url.'?permintaan='.$request->id)->assertOk()->assertSee('Receive Request')
+            ->assertSee('Review the request and its approvals')->assertDontSee('Terima oleh')->assertDontSee('Terima permintaan')
+            ->assertSee($request->title);
+        $officer->forceFill(['preferred_locale' => 'id'])->save();
+        $this->get($url)->assertOk()->assertSee('Antrean HO')->assertDontSee('Missing required documents');
+        $this->get($url.'?permintaan='.$request->id)->assertOk()->assertSee('Terima permintaan')
+            ->assertDontSee('Receive Request')->assertSee($request->title);
+        $this->assertSame('submitted', $request->fresh()->status);
+    }
+
     public function test_ga_can_process_both_ho_companies_but_cannot_read_or_mutate_projects(): void
     {
         $ga = $this->actor(['ga.process']);
@@ -76,7 +189,7 @@ class ProcurementTeamsTest extends TestCase
         $this->assertTrue(PurchasingOfficer::canAccess());
         $this->assertTrue(ScmProcurement::shouldRegisterNavigation());
         Livewire::test(PurchasingOfficer::class)->assertSee($ho->number)->assertSee($otherHo->number)->assertDontSee($project->number)
-            ->call('open', $ho->id)->assertSee('Terima oleh Purchasing Officer')->call('receiveRequest')->assertHasNoErrors();
+            ->call('open', $ho->id)->assertSee('Receive Request')->call('receiveRequest')->assertHasNoErrors();
         $this->assertSame('sourcing', $ho->fresh()->status);
         $this->assertSame($ga->id, $ho->fresh()->scm_pic_id);
         Livewire::test(PurchasingOfficer::class)->call('open', $project->id)->assertForbidden();
@@ -102,7 +215,7 @@ class ProcurementTeamsTest extends TestCase
         $this->assertSame([$kpmogProject->id], Access::scope(Procurement::query(), $kpmog)->pluck('id')->all());
         Livewire::actingAs($apca)->test(ScmProcurement::class)->assertSee($apcaProject->number)
             ->assertDontSee($kpmogProject->number)->assertDontSee($ho->number)->call('open', $kpmogProject->id)->assertForbidden();
-        Livewire::test(ScmProcurement::class)->call('open', $apcaProject->id)->assertSee('Terima oleh SCM')->call('receiveRequest')->assertHasNoErrors();
+        Livewire::test(ScmProcurement::class)->call('open', $apcaProject->id)->assertSee('Receive Request')->call('receiveRequest')->assertHasNoErrors();
         $this->assertSame('sourcing', $apcaProject->fresh()->status);
         $otherDepartment = Department::create(['code' => 'OTHER-QA', 'name' => 'Departemen lain']);
         $apcaProject->update(['department_id' => $otherDepartment->id]);
@@ -116,7 +229,7 @@ class ProcurementTeamsTest extends TestCase
         $sr = $this->request('APCA', 'HO', 'SR');
         Livewire::actingAs($ga)->test(PurchaseRequests::class)->set('selected', $sr->id)
             ->set('version', $sr->version)->call('receiveRequest')->assertNotFound();
-        Livewire::test(ServiceRequests::class)->call('open', $sr->id)->assertDontSee('Terima oleh Purchasing Officer')
+        Livewire::test(ServiceRequests::class)->call('open', $sr->id)->assertDontSee('Receive Request')
             ->call('receiveRequest')->assertForbidden();
         $this->assertSame('submitted', $sr->fresh()->status);
         $draft = $this->request('KPMOG', 'HO', status: 'draft');
@@ -132,7 +245,7 @@ class ProcurementTeamsTest extends TestCase
         $project = $this->request('APCA', 'PROJECT');
         $project->update(['requester_id' => $other->requester_id]);
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->assertSee($mine->number)->assertDontSee($other->number)
-            ->call('open', $mine->id)->assertDontSee('Terima oleh Purchasing Officer')->call('showTab', 'quotes')->assertForbidden();
+            ->call('open', $mine->id)->assertDontSee('Receive Request')->call('showTab', 'quotes')->assertForbidden();
         $ga = $this->actor(['ga.process']);
         Livewire::actingAs($ga)->test(PurchasingOfficer::class)->assertSee($mine->number)->assertSee($other->number)->assertDontSee($project->number)
             ->set('companyFilter', 'APCA')->assertSee($other->number)->assertDontSee($mine->number)
@@ -183,7 +296,7 @@ class ProcurementTeamsTest extends TestCase
         Livewire::actingAs($ga)->test(PurchasingOfficer::class)->assertSee($pr->number)->assertDontSee($project->number)
             ->call('open', $pr->id)->call('receiveRequest')->assertHasNoErrors()->assertSee('Received by Head Office Procurement');
         Livewire::test(PurchasingOfficer::class)->assertSee($sr->number)->call('open', $sr->id)
-            ->assertSee('Terima oleh Purchasing Officer')->call('receiveRequest')->assertHasNoErrors();
+            ->assertSee('Receive Request')->call('receiveRequest')->assertHasNoErrors();
         $this->assertSame('submitted', $project->fresh()->status);
         $this->assertSame('sourcing', $pr->fresh()->status);
         $this->assertSame('sourcing', $sr->fresh()->status);
@@ -193,7 +306,8 @@ class ProcurementTeamsTest extends TestCase
     public function test_configuration_stays_in_processing_menus_and_requires_configuration_permission(): void
     {
         $configurer = $this->actor(['scm.configure']);
-        Livewire::actingAs($configurer)->test(ScmProcurement::class)->assertSet('section', 'settings')->assertSee('Master Approval');
+        Livewire::actingAs($configurer)->test(ScmProcurement::class)->assertSet('section', 'settings')
+            ->assertSee('Master Approval')->assertDontSee('scm-approvalDocument');
         Livewire::test(PurchaseRequests::class)->assertForbidden();
         $ga = $this->actor(['ga.process']);
         Livewire::actingAs($ga)->test(PurchasingOfficer::class)->call('switchSection', 'settings')->assertForbidden();
@@ -212,7 +326,7 @@ class ProcurementTeamsTest extends TestCase
             ->assertDontSee($draft->number)->assertDontSee($approval->number)->call('open', $ho->id)->assertForbidden();
         Livewire::test(ScmProcurement::class)->set('selected', $ho->id)->call('receiveRequest')->assertNotFound();
         $this->assertSame('submitted', $ho->fresh()->status);
-        Livewire::test(PurchaseRequests::class)->call('open', $ho->id)->assertDontSee('Terima oleh Purchasing Officer')
+        Livewire::test(PurchaseRequests::class)->call('open', $ho->id)->assertDontSee('Receive Request')
             ->call('receiveRequest')->assertForbidden();
         $this->assertSame('submitted', $ho->fresh()->status);
     }

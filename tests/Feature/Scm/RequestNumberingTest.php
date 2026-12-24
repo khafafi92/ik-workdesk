@@ -119,6 +119,19 @@ class RequestNumberingTest extends TestCase
         $this->assertSame('001/COMP-19E001/PR/XI/2026', app(Workflow::class)->saveDraft($this->staff, $this->data())->number);
     }
 
+    public function test_number_register_uses_the_queue_status_and_the_requesters_language(): void
+    {
+        $request = app(Workflow::class)->saveDraft($this->staff, $this->data());
+        $request->update(['status' => 'submitted', 'submitted_at' => now()]);
+
+        $this->actingAs($this->staff)->get(ScmRequestNumbers::getUrl())->assertOk()
+            ->assertSee($request->number)->assertSee('Awaiting Receipt')->assertDontSee('Menunggu penerimaan');
+        $this->staff->forceFill(['preferred_locale' => 'id'])->save();
+        $this->get(ScmRequestNumbers::getUrl())->assertOk()
+            ->assertSee($request->number)->assertSee('Menunggu penerimaan')->assertDontSee('Awaiting Receipt');
+        $this->assertSame('submitted', $request->fresh()->status);
+    }
+
     public function test_history_shows_authorized_descriptions_and_filters_reserved_numbers(): void
     {
         $request = app(Workflow::class)->saveDraft($this->staff, $this->data());
@@ -126,7 +139,7 @@ class RequestNumberingTest extends TestCase
         app(Workflow::class)->saveDraft($other, $this->data(['title' => 'Permintaan rahasia pengguna lain']));
         app(RequestNumbering::class)->reserve($this->staff, 'SR', 'KPMOG');
         Livewire::test(ScmRequestNumbers::class)->assertSee($request->number)->assertSee('Valve bocor')->assertDontSee('Permintaan rahasia pengguna lain')
-            ->assertDontSee('Master kode Project')->set('usage', 'reserved')->assertSee('001/KPMOG-OFC/SR/XI/2026')->assertDontSee('Valve bocor')
+            ->assertDontSee('Project Code')->set('usage', 'reserved')->assertSee('001/KPMOG-OFC/SR/XI/2026')->assertDontSee('Valve bocor')
             ->call('clearFilters')->set('search', 'Valve bocor')->assertSee($request->number)->set('needType', 'HO')->assertDontSee($request->number);
         $processor = $this->user('scm.process');
         Livewire::actingAs($processor)->test(ScmRequestNumbers::class)->assertDontSee('Valve bocor');
@@ -142,7 +155,7 @@ class RequestNumberingTest extends TestCase
         Livewire::test(ScmRequestNumbers::class)->call('editMaster', $this->master->id)->assertForbidden();
         Livewire::test(ScmRequestNumbers::class)->set('master.code', 'UNAUTHORIZED')->set('master.name', 'Uji')->call('saveMaster')->assertForbidden();
         $configurator = $this->user('scm.configure');
-        $page = Livewire::actingAs($configurator)->test(ScmRequestNumbers::class)->assertSee('Master kode Project')
+        $page = Livewire::actingAs($configurator)->test(ScmRequestNumbers::class)->assertSee('Project Code')
             ->set('master.format', 'legacy')->set('master.code', 'new-1')->set('master.name', 'Project baru')->call('saveMaster')->assertHasNoErrors()->assertSee('NEW-1');
         app(RequestNumbering::class)->reserve($this->staff, 'PR', 'KPMOG', 'PROJECT', $this->master->id);
         $page->call('editMaster', $this->master->id)->set('master.code', 'REPLACED')->call('saveMaster')->assertHasErrors('code')

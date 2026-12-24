@@ -22,6 +22,13 @@ class PurchaseOrder extends Record
         return filled($this->signed_path) && $this->signed_at !== null;
     }
 
+    public function canUploadSignedScan(bool $hasReceipts): bool
+    {
+        return $this->status !== 'cancelled'
+            && (! $hasReceipts || (blank($this->signed_path) && $this->signed_at === null))
+            && ! $this->payments()->exists();
+    }
+
     public function signedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'signed_by');

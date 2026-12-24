@@ -258,7 +258,7 @@ class Inventory extends Page
     {
         $request = Procurement::with(['items', 'cbe', 'purchaseOrder'])->findOrFail($requestId);
         abort_unless(InventoryAccess::administer(auth()->user()), 403);
-        abort_unless($request->kind === 'PR' && in_array($request->status, ['selected', 'legal', 'completed'], true) && $request->cbe?->status === 'final' && $request->purchaseOrder, 422);
+        abort_unless($request->canReceiveGoods(), 422);
         $warehouse = app(Warehouses::class)->forContext($request->company, $request->need_type, $request->project_numbering_id);
         $this->receiptRequestId = $requestId;
         $this->receiptNewItemSource = 0;
@@ -384,7 +384,8 @@ class Inventory extends Page
                     $query = Procurement::where(fn ($q) => $q->whereIn('id', $query->select('id'))->orWhereNotIn('status', ['draft', 'approval']));
                 }
                 if ($this->dataset === 'receipts') {
-                    $query->where('kind', 'PR')->whereHas('purchaseOrder')->whereHas('cbe', fn ($q) => $q->where('status', 'final'));
+                    $query->where('kind', 'PR')->whereHas('purchaseOrder', fn ($q) => $q->where('status', '!=', 'cancelled'))
+                        ->whereHas('cbe', fn ($q) => $q->where('status', 'final'));
                 }
                 $rows = $query->with(['requester', 'department', 'items', 'projectNumbering', 'sourceAtkRequest', 'cbe', 'purchaseOrder'])
                     ->when($this->search !== '', fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$this->search.'%')->orWhere('title', 'like', '%'.$this->search.'%')->orWhereHas('items', fn ($i) => $i->where('name', 'like', '%'.$this->search.'%'))))

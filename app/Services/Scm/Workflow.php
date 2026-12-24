@@ -31,10 +31,14 @@ use Illuminate\Validation\ValidationException;
 
 class Workflow
 {
+    public const MIN_QUOTED_VENDORS = 3;
+
     public const STATUSES = ['draft' => 'Draft', 'approval' => 'Menunggu persetujuan', 'submitted' => 'Draft', 'sourcing' => 'Diterima SCM', 'quotations' => 'Pengumpulan penawaran', 'evaluation' => 'Penyusunan CBE', 'selected' => 'Vendor terpilih', 'legal' => 'Pengumpulan legalitas', 'completed' => 'Selesai'];
 
     public const REQUEST_STATUS_LABELS = [
         ...self::STATUSES,
+        'returned' => 'Perlu revisi',
+        'rejected' => 'Ditolak',
         'submitted' => 'Menunggu penerimaan',
         'sourcing' => 'Diterima tim pengadaan',
     ];
@@ -59,11 +63,12 @@ class Workflow
             abort_unless($scm ? Access::manages($actor, $request) : Access::views($actor, $request), 403);
             $this->reject($request->version !== $version, 'Data sudah berubah. Muat ulang sebelum melanjutkan.');
             $this->reject($request->status === 'completed', 'Pengadaan selesai terkunci.');
-            $before = $request->only(['status', 'version', 'scm_pic_id', 'category_id']);
+            $fields = ['status', 'version', 'scm_pic_id', 'receipt_supervisor_id', 'category_id'];
+            $before = $request->only($fields);
             $change($request);
             $request->version++;
             $request->save();
-            $this->audit($actor, $request, 'perubahan_proses', ['before' => $before, 'after' => $request->only(['status', 'version', 'scm_pic_id', 'category_id'])], $request->id);
+            $this->audit($actor, $request, 'perubahan_proses', ['before' => $before, 'after' => $request->only($fields)], $request->id);
 
             return $request->fresh();
         }, 3);
@@ -214,6 +219,11 @@ class Workflow
     {
         return $this->mutate($actor, $id, $version, function ($request) use ($actor, $categoryId): void {
             $this->reject($request->status !== 'submitted', 'Hanya permintaan yang dikirim ke SCM yang dapat diterima.');
+            $route = ReceiptRoutes::forRequest($request, lock: true);
+            if ($route) {
+                abort_unless($route->is_active && $route->receiver_id === $actor->id && $route->supervisor_id, 403);
+                $request->receipt_supervisor_id = $route->supervisor_id;
+            }
             if ($categoryId !== null) {
                 $data = Validator::make(['category_id' => $categoryId], [
                     'category_id' => ['required', Rule::exists('scm_categories', 'id')->where('is_active', true)],
@@ -258,11 +268,10 @@ class Workflow
 
     public function addCandidate(User $actor, int $id, int $version, array $data): Procurement
     {
-        $data = Validator::make($data, ['vendor_id' => 'required|integer|exists:scm_vendors,id', 'requested_at' => 'nullable|date',
-            'followup_status' => ['required', Rule::in(['belum_diminta', 'diminta', 'diterima', 'ditindaklanjuti'])]])->validate();
+        $data = Validator::make($data, ['vendor_id' => 'required|integer|exists:scm_vendors,id'])->validate();
 
         return $this->mutate($actor, $id, $version, function ($request) use ($actor, $data): void {
-            $this->reject(! in_array($request->status, ['sourcing', 'quotations', 'evaluation']), 'Kandidat hanya dapat ditambah sebelum CBE final.');
+            $this->reject(! in_array($request->status, ['sourcing', 'quotations', 'evaluation'], true) || $request->cbe?->status === 'final', 'Kandidat hanya dapat ditambah sebelum CBE final.');
             $vendor = Vendor::findOrFail($data['vendor_id']);
             $this->reject(! $vendor->is_active, 'Vendor ini sudah tidak aktif. Pilih vendor aktif dari Master Vendor.');
             $this->reject(! $vendor->supportsRequestKind($request->kind), $request->kind === 'SR'
@@ -272,12 +281,46 @@ class Workflow
             $company = VendorIdentity::companyKey($vendor->name);
             $this->reject($request->candidates()->with('vendor')->get()->contains(fn ($candidate) => VendorIdentity::companyKey($candidate->vendor->name) === $company),
                 'Perusahaan yang sama sudah menjadi kandidat, meskipun kode vendornya berbeda.');
-            $candidate = $request->candidates()->create($data);
-            if ($request->status === 'sourcing' && $request->candidates()->count() >= 3) {
+            $candidate = $request->candidates()->create([...$data, 'followup_status' => 'belum_diminta']);
+            if ($request->status === 'sourcing') {
                 $request->status = 'quotations';
             }
             $this->audit($actor, $candidate, 'tambah_kandidat', $data, $request->id);
         });
+    }
+
+    public function recordQuotationContact(User $actor, int $id, int $version, int $candidateId, bool $followUp = false): Procurement
+    {
+        return $this->mutate($actor, $id, $version, function (Procurement $request) use ($actor, $candidateId, $followUp): void {
+            $this->reject(! in_array($request->status, ['sourcing', 'quotations', 'evaluation'], true) || $request->cbe?->status === 'final', 'Penawaran terkunci setelah CBE final.');
+            $candidate = $request->candidates()->with('vendor')->findOrFail($candidateId);
+            $this->reject(! $candidate->vendor->is_active, 'Vendor ini sudah tidak aktif. Pilih vendor aktif dari Master Vendor.');
+            $this->reject($candidate->quotations()->exists() || $candidate->followup_status === 'diterima', 'Penawaran vendor ini sudah diterima.');
+            $this->reject(! $followUp && $candidate->followup_status !== 'belum_diminta', 'Permintaan penawaran sudah tercatat.');
+
+            $before = $candidate->followup_status;
+            if (! $followUp) {
+                $candidate->requested_at = today()->toDateString();
+            }
+            $candidate->followup_status = $followUp ? 'ditindaklanjuti' : 'diminta';
+            $candidate->save();
+            if ($request->status === 'sourcing') {
+                $request->status = 'quotations';
+            }
+            $this->audit($actor, $candidate, $followUp ? 'tindak_lanjut_penawaran' : 'minta_penawaran', [
+                'vendor_id' => $candidate->vendor_id, 'vendor' => $candidate->vendor->name,
+                'before' => $before, 'after' => $candidate->followup_status, 'requested_at' => $candidate->requested_at,
+            ], $request->id);
+        });
+    }
+
+    public static function quotedVendorCount(Procurement $request): int
+    {
+        $candidates = $request->relationLoaded('candidates')
+            ? $request->candidates->filter(fn ($candidate) => $candidate->quotations->isNotEmpty())
+            : $request->candidates()->has('quotations')->with('vendor:id,name')->get();
+
+        return $candidates->unique(fn ($candidate) => VendorIdentity::companyKey($candidate->vendor->name))->count();
     }
 
     public function saveQuotation(User $actor, int $id, int $version, array $data, ?UploadedFile $file = null): Procurement
@@ -287,40 +330,33 @@ class Workflow
             'lead_time' => 'required|string|max:255', 'payment_terms' => 'required|string|max:3000', 'notes' => 'nullable|string|max:3000',
             'extra' => 'required', 'lines' => 'required|array|min:1|max:100', 'lines.*.request_item_id' => 'required|integer|distinct',
             'lines.*.description' => 'required|string|max:10000', 'lines.*.quantity' => 'required', 'lines.*.unit' => 'required|string|max:50',
-            'lines.*.price' => 'required', 'lines.*.discount' => 'required', 'lines.*.tax' => 'required'])->validate();
+            'lines.*.price' => 'required', 'lines.*.discount' => 'required', 'lines.*.tax' => 'nullable',
+            'non_pkp' => 'sometimes|boolean', 'vat_percent' => 'nullable'])->validate();
 
         $storedFile = null;
         $save = function ($request) use ($actor, $data, $file, &$storedFile): void {
-            $this->reject(! in_array($request->status, ['sourcing', 'quotations', 'evaluation']), 'Penawaran terkunci setelah CBE final.');
+            $this->reject(! in_array($request->status, ['sourcing', 'quotations', 'evaluation'], true) || $request->cbe?->status === 'final', 'Penawaran terkunci setelah CBE final.');
             $candidate = $request->candidates()->findOrFail($data['candidate_id']);
-            $extra = Decimal::parse($data['extra']);
-            $total = $extra;
-            $lines = [];
+            $itemIds = $request->items()->pluck('id');
             foreach ($data['lines'] as $line) {
-                $this->reject(! $request->items()->whereKey($line['request_item_id'])->exists(), 'Baris penawaran harus merujuk item permintaan ini.');
-                $qty = Decimal::parse($line['quantity'], 3);
-                $price = Decimal::parse($line['price']);
-                $gross = Decimal::gross($qty, $price);
-                $discount = Decimal::parse($line['discount']);
-                $tax = Decimal::parse($line['tax']);
-                $this->reject($discount > $gross, 'Diskon nominal tidak boleh melebihi nilai bruto baris.');
-                $lineTotal = $gross - $discount + $tax;
-                $this->reject($lineTotal > PHP_INT_MAX - $total, 'Total penawaran melebihi batas penyimpanan.');
-                $total += $lineTotal;
-                $lines[] = ['request_item_id' => $line['request_item_id'], 'description' => $line['description'], 'quantity_milli' => $qty,
-                    'unit' => trim($line['unit']), 'price_minor' => $price, 'discount_minor' => $discount, 'tax_minor' => $tax, 'total_minor' => $lineTotal];
+                $this->reject(! $itemIds->contains($line['request_item_id']), 'Baris penawaran harus merujuk item permintaan ini.');
             }
-            $header = collect($data)->except(['lines', 'extra'])->all();
-            $quote = Quotation::create([...$header, 'version' => ($candidate->quotations()->max('version') ?? 0) + 1,
-                'extra_minor' => $extra, 'total_minor' => $total, 'created_by' => $actor->id]);
-            $quote->lines()->createMany($lines);
+            $automatic = $request->kind === 'PR';
+            $registered = $automatic ? VendorIdentity::registeredNonPkp([$candidate->vendor_id]) : [];
+            $defaultRate = $automatic ? ($request->cbe?->vat_percent ?? (int) config('scm.cbe_vat_percent')) : null;
+            $pricing = QuotationPricing::calculate($data, $defaultRate, $registered[$candidate->vendor_id] ?? null);
+            $header = collect($data)->except(['lines', 'extra', 'vat_percent', 'non_pkp'])->all();
+            $quote = Quotation::create([...$header, ...$pricing['header'], 'version' => ($candidate->quotations()->max('version') ?? 0) + 1,
+                'created_by' => $actor->id]);
+            $quote->lines()->createMany($pricing['lines']);
             if ($file) {
                 $storedFile ??= $this->storeFileData($actor, $file);
                 $attachment = $quote->attachments()->create($storedFile);
                 $this->audit($actor, $attachment, 'unggah_lampiran', ['mime' => $attachment->mime, 'size' => $attachment->size], $request->id);
             }
             $candidate->update(['followup_status' => 'diterima']);
-            $this->audit($actor, $quote, 'versi_penawaran', ['version' => $quote->version, 'total_minor' => $total, 'currency' => $quote->currency], $request->id);
+            $request->status = self::quotedVendorCount($request) >= self::MIN_QUOTED_VENDORS ? 'evaluation' : 'quotations';
+            $this->audit($actor, $quote, 'versi_penawaran', ['version' => $quote->version, 'total_minor' => $quote->total_minor, 'currency' => $quote->currency], $request->id);
         };
 
         try {
@@ -354,17 +390,17 @@ class Workflow
             $this->reject($vatPercent < 0 || $vatPercent > 100, 'Master PPN CBE harus antara 0 dan 100 persen.');
             $terms = [];
             $evaluations = [];
-            $defaults = VendorIdentity::nonPkpDefaults($quotes->pluck('candidate.vendor_id')->all());
+            $registeredNonPkp = VendorIdentity::registeredNonPkp($quotes->pluck('candidate.vendor_id')->all());
             foreach ($quotes as $quote) {
                 $input = $data['commercial_terms'][$quote->id] ?? $cbe?->commercial_terms[$quote->id] ?? [];
-                $input = ['non_pkp' => (bool) ($input['non_pkp'] ?? $defaults[$quote->candidate->vendor_id] ?? false), 'discount' => filled($input['discount'] ?? null) ? $input['discount'] : '0'];
+                $input = ['non_pkp' => $registeredNonPkp[$quote->candidate->vendor_id] ?? (bool) ($input['non_pkp'] ?? $quote->non_pkp ?? false), 'discount' => filled($input['discount'] ?? null) ? $input['discount'] : '0'];
                 $evaluations[$quote->id] = CbePricing::evaluate($quote->toArray(), $input, $vatPercent);
                 $terms[$quote->id] = ['non_pkp' => $input['non_pkp'], 'discount' => Decimal::input($evaluations[$quote->id]['additional_discount_minor'])];
             }
             $snapshot = null;
             $winner = null;
             if ($finalize) {
-                $this->reject($quotes->count() < 3 || $quotes->pluck('candidate.vendor_id')->unique()->count() !== $quotes->count(), 'Finalisasi membutuhkan minimal tiga vendor berbeda, masing-masing satu versi penawaran.');
+                $this->reject($quotes->count() < self::MIN_QUOTED_VENDORS || $quotes->pluck('candidate.vendor_id')->unique()->count() !== $quotes->count(), 'Finalisasi membutuhkan minimal tiga vendor berbeda, masing-masing satu versi penawaran.');
                 $this->reject($quotes->pluck('currency')->unique()->count() !== 1, 'Mata uang semua penawaran harus sama.');
                 foreach ($quotes as $quote) {
                     $this->reject(! $quote->candidate->vendor->is_active, 'Vendor kandidat harus aktif saat finalisasi.');
@@ -383,6 +419,7 @@ class Workflow
                     'quotes' => $quotes->map(fn ($q) => ['id' => $q->id, 'version' => $q->version, 'number' => $q->number, 'currency' => $q->currency,
                         'date' => $q->date?->toDateString(), 'valid_until' => $q->valid_until?->toDateString(), 'notes' => $q->notes,
                         'lead_time' => $q->lead_time, 'payment_terms' => $q->payment_terms, 'total_minor' => $q->total_minor, 'extra_minor' => $q->extra_minor,
+                        'vat_basis_points' => $q->vat_basis_points, 'non_pkp' => $q->non_pkp, 'extra_tax_minor' => $q->extra_tax_minor,
                         'evaluation' => $evaluations[$q->id], 'vendor' => $q->candidate->vendor->toArray(), 'lines' => $q->lines->toArray()])->all()];
                 $snapshot['price_recommendation'] = CbeRecommendation::assess($snapshot['quotes'], $snapshot['items']);
             }
@@ -395,7 +432,7 @@ class Workflow
             } else {
                 $cbe = Cbe::create([...$values, 'request_id' => $request->id]);
             }
-            $request->status = $finalize ? 'selected' : ($request->status === 'sourcing' ? 'sourcing' : 'evaluation');
+            $request->status = $finalize ? 'selected' : (self::quotedVendorCount($request) >= self::MIN_QUOTED_VENDORS ? 'evaluation' : $request->status);
             if ($finalize) {
                 app(CbeApprovals::class)->start($actor, $cbe);
             }

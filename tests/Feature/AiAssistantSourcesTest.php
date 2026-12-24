@@ -234,6 +234,24 @@ class AiAssistantSourcesTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_disabling_personal_sources_applies_to_a_chat_that_is_already_open(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake();
+        $this->configureProvider();
+        $this->assertTrue(AiAssistantSettings::current()->allows_personal_sources);
+        $user = User::factory()->create();
+        app(AiAssistantSourceService::class)->saveText($user, 'Cuti tahunan', 'Cuti tahunan berlaku selama dua belas hari.');
+        $page = Livewire::actingAs($user)->test(AiAssistantChat::class)
+            ->set('answerSource', 'personal')
+            ->set('question', 'Berapa lama cuti tahunan?');
+
+        AiAssistantSettings::current()->update(['allows_personal_sources' => false]);
+        $page->call('send')->assertHasErrors('question')->assertSee('menonaktifkan sumber pribadi');
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('ai_assistant_messages', 0);
+    }
+
     public function test_regeneration_rechecks_owned_sources_and_keeps_previous_reply_when_source_is_removed(): void
     {
         $user = User::factory()->create();

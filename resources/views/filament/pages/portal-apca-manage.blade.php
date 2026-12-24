@@ -10,7 +10,7 @@
         @endif
 
         @if($missing)
-            <section class="scm-panel"><p role="alert">Tabel Portal APCA belum tersedia. Jalankan migrasi terlebih dahulu.</p></section>
+            <section class="scm-panel"><p role="alert">Tabel Portal Apca Group belum tersedia. Jalankan migrasi terlebih dahulu.</p></section>
         @else
             @include('filament.pages.partials.portal-apca-editor')
 
@@ -20,7 +20,7 @@
                         <h2>Daftar Konten</h2>
                     </div>
                     <div class="scm-actions">
-                        <a href="{{ route('portal-apca.index') }}" target="_blank" rel="noopener">Buka Portal APCA</a>
+                        <a href="{{ route('portal-apca.index') }}" target="_blank" rel="noopener">Buka Portal Apca Group</a>
                         <x-filament::button type="button" wire:click="newPost">Tambah Konten</x-filament::button>
                     </div>
                 </header>
@@ -33,7 +33,7 @@
                     <x-scm.field model="search" type="search" label="Cari judul atau ringkasan" :live="true" />
                 </div>
 
-                <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar konten Portal APCA" tabindex="0">
+                <div class="scm-scroll ik-list-table" role="region" aria-label="Daftar konten Portal Apca Group" tabindex="0">
                     <table>
                         <thead>
                             <tr>
@@ -70,7 +70,7 @@
                                             <a href="{{ route('portal-apca.show', $row) }}" target="_blank" rel="noopener">Lihat</a>
                                             <button type="button" wire:click="togglePublish({{ $row->id }})">{{ $row->is_published ? 'Jadikan Draft' : 'Terbitkan' }}</button>
                                             <button type="button" wire:click="editPost({{ $row->id }})">Ubah</button>
-                                            <button type="button" wire:click="deletePost({{ $row->id }})" wire:confirm="Hapus konten ini dari Portal APCA?">Hapus</button>
+                                            <button type="button" wire:click="deletePost({{ $row->id }})" wire:confirm="Hapus konten ini dari Portal Apca Group?">Hapus</button>
                                         </div>
                                     </td>
                                 </tr>

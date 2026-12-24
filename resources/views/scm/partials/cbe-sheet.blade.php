@@ -5,7 +5,9 @@
     $budget = $sheetRequest['estimated_total_minor'] ?? null;
     $money = fn ($value, $currency) => ($value < 0 ? '-' : '').str_replace('IDR ', 'Rp ', \App\Services\Scm\Decimal::money(abs($value), $currency));
     $usesCbePricing = $sheetEditing || $sheetQuotes->contains(fn ($quote) => isset($quote['evaluation']));
-    $sheetVatPercent = $sheetQuotes->first()['evaluation']['vat_percent'] ?? $sheetVatPercent ?? (int) config('scm.cbe_vat_percent');
+    $vatRates = $sheetQuotes->reject(fn ($quote) => $quote['evaluation']['non_pkp'] ?? false)->pluck('evaluation.vat_percent')->filter(fn ($rate) => $rate !== null)->unique();
+    $multipleRates = $vatRates->count() > 1;
+    $sheetVatPercent = $vatRates->first() ?? $sheetVatPercent ?? (int) config('scm.cbe_vat_percent');
     $selectedQuote = $sheetQuotes->first(fn ($quote) => (int) $quote['vendor']['id'] === (int) $sheetSelectedVendor);
 @endphp
 <p class="scm-cbe-scroll-help">Form mengikuti susunan Excel. Geser lembar ke samping untuk melihat seluruh kolom pada layar kecil.</p>
@@ -55,7 +57,7 @@
                 </tr>
                 @endforeach
                 @for($blank = count($sheetItems); $blank < 16; $blank++)<tr class="scm-cbe-blank" aria-hidden="true">@for($cell = 0; $cell < 5 + 2 * $vendorColumns; $cell++)<td></td>@endfor</tr>@endfor
-                @foreach(['subtotal' => 'Sub Total', 'discount' => 'Discount', 'others' => 'Others- Loading Unloading', 'net' => 'Total', 'tax' => $usesCbePricing ? 'PPN '.$sheetVatPercent.'%' : 'PPN', 'freight' => 'Transportation (Freight) Cost', 'grand' => 'Grand Total', 'rate' => 'USD rate', 'idr' => 'Grand Total', 'budget' => 'Total Budget', 'difference' => 'Differences', 'incoterms' => 'Incoterms', 'payment' => 'Terms of Payment', 'delivery' => 'Promised Delivery Date', 'required' => 'Required Delivery Date', 'expiry' => "Expiration Date of Bidder's Quotation"] as $row => $label)
+                @foreach(['subtotal' => 'Sub Total', 'discount' => 'Discount', 'others' => 'Others- Loading Unloading', 'net' => 'Total', 'tax' => $usesCbePricing && ! $multipleRates && ($vatRates->isNotEmpty() || $sheetQuotes->isEmpty()) ? 'PPN '.$sheetVatPercent.'%' : 'PPN', 'freight' => 'Transportation (Freight) Cost', 'grand' => 'Grand Total', 'rate' => 'USD rate', 'idr' => 'Grand Total', 'budget' => 'Total Budget', 'difference' => 'Differences', 'incoterms' => 'Incoterms', 'payment' => 'Terms of Payment', 'delivery' => 'Promised Delivery Date', 'required' => 'Required Delivery Date', 'expiry' => "Expiration Date of Bidder's Quotation"] as $row => $label)
                 <tr data-cbe-row="{{ $row }}" @class(['scm-cbe-summary-row', 'scm-cbe-grand' => in_array($row, ['grand', 'idr']), 'scm-cbe-idr' => $row === 'idr', 'scm-cbe-difference' => $row === 'difference'])><td></td><th scope="row" @if($row === 'idr') aria-label="Grand Total (IDR)" @endif>{{ $label }}</th><td></td><td></td>
                     @for($v = 0; $v < $vendorColumns; $v++)
                     @php
@@ -67,6 +69,7 @@
                         $evaluation = $quote['evaluation'] ?? null;
                         $pricingError = $quote['evaluation_error'] ?? null;
                         $nonPkp = $evaluation['non_pkp'] ?? (bool) ($cbeForm['commercial_terms'][$quote['id'] ?? 0]['non_pkp'] ?? false);
+                        $vendorRate = $evaluation['vat_percent'] ?? $sheetVatPercent;
                         $discount = $evaluation['discount_minor'] ?? $discount;
                         $tax = $evaluation['tax_minor'] ?? $tax;
                         $total = $evaluation['total_minor'] ?? $quote['total_minor'] ?? 0;
@@ -74,8 +77,12 @@
                     <td class="scm-cbe-summary-control" wire:key="cbe-control-{{ $row }}-{{ $quote['id'] ?? 'empty-'.$v }}">
                         @if($quote && $sheetEditing && $row === 'discount')<span class="scm-cbe-control-label">Tambahan</span><x-scm.field model="cbeForm.commercial_terms.{{ $quote['id'] }}.discount" label="Diskon tambahan {{ $quote['vendor']['name'] }} (nominal)" inputmode="decimal" :live="true" />
                         @elseif($quote && $row === 'tax')
-                            @if($sheetEditing)<label class="scm-check scm-cbe-non-pkp"><input type="checkbox" wire:model.live="cbeForm.commercial_terms.{{ $quote['id'] }}.non_pkp"><span>Non PKP<span class="scm-cbe-sr"> {{ $quote['vendor']['name'] }}</span></span></label>
+                            @if($sheetEditing && isset($registeredNonPkp[$quote['vendor']['id']]))
+                                {{ $nonPkp ? 'Non PKP' : 'PKP' }}
+                                <span class="scm-cbe-control-label">{{ __('Sesuai registrasi vendor') }}</span>
+                            @elseif($sheetEditing)<label class="scm-check scm-cbe-non-pkp"><input type="checkbox" wire:model.live="cbeForm.commercial_terms.{{ $quote['id'] }}.non_pkp"><span>Non PKP<span class="scm-cbe-sr"> {{ $quote['vendor']['name'] }}</span></span></label>
                             @elseif($evaluation){{ $nonPkp ? 'Non PKP' : 'PKP' }}@endif
+                            @if($multipleRates && ! $nonPkp)<span class="scm-cbe-control-label">PPN {{ $vendorRate }}%</span>@endif
                         @endif
                     </td>
                     <td wire:key="cbe-summary-{{ $row }}-{{ $quote['id'] ?? 'empty-'.$v }}" @class(['scm-cbe-money' => in_array($row, ['subtotal', 'discount', 'others', 'net', 'tax', 'grand', 'idr', 'budget', 'difference'])])>
@@ -89,9 +96,9 @@
                                 @case('others') {{ $money($quote['extra_minor'], $quote['currency']) }} @break
                                 @case('net') {{ $pricingError ? 'Periksa diskon' : $money($evaluation['net_minor'] ?? $subtotal - $discount + $quote['extra_minor'], $quote['currency']) }} @break
                                 @case('tax')
-                                    @if($sheetEditing)<div class="scm-field"><label class="scm-cbe-sr" for="cbe-vat-{{ $quote['id'] }}">PPN {{ $sheetVatPercent }}% {{ $quote['vendor']['name'] }}</label><input id="cbe-vat-{{ $quote['id'] }}" class="scm-cbe-vat" value="{{ $pricingError ? 'Periksa diskon' : $money($tax, $quote['currency']) }}" readonly @disabled($nonPkp)></div>
+                                    @if($sheetEditing)<div class="scm-field"><label class="scm-cbe-sr" for="cbe-vat-{{ $quote['id'] }}">PPN {{ $nonPkp ? 0 : $vendorRate }}% {{ $quote['vendor']['name'] }}</label><input id="cbe-vat-{{ $quote['id'] }}" class="scm-cbe-vat" value="{{ $pricingError ? 'Periksa diskon' : $money($tax, $quote['currency']) }}" readonly @disabled($nonPkp)></div>
                                     @else{{ $money($tax, $quote['currency']) }}@endif
-                                    @if($nonPkp)<span class="scm-cbe-sr">Non PKP: PPN tidak aktif</span>@endif @break
+                                    @if($nonPkp)<span class="scm-cbe-sr">{{ __('Non PKP: PPN tidak aktif') }}</span>@endif @break
                                 @case('freight') <span class="scm-cbe-sr">Belum dirinci terpisah</span> @break
                                 @case('grand') <strong>{{ $pricingError ? 'Periksa diskon' : $money($total, $quote['currency']) }}</strong> @break
                                 @case('rate') <span class="scm-cbe-sr">{{ $quote['currency'] === 'USD' ? 'Belum dicatat' : 'Tidak digunakan' }}</span> @break
@@ -142,4 +149,4 @@
 </div>
 <p class="scm-cbe-source">{{ $sheetRequest['kind'] ?? 'PR/SR' }}: {{ $sheetRequest['number'] }} · {{ $sheetRequest['title'] }}</p>
 @if($budget === null && $sheetQuotes->isNotEmpty())<p class="scm-cbe-note" role="status">Total Budget pada PR/SR belum diisi. Differences dibiarkan kosong sampai anggaran tersedia.</p>@endif
-<p class="scm-cbe-note">{{ $usesCbePricing ? 'Discount menampilkan diskon quotation ditambah diskon tambahan CBE (opsional, kosong berarti nol). PPN master '.$sheetVatPercent.'% dihitung setelah diskon dan biaya tambahan. Non PKP menonaktifkan PPN; pajak nominal quotation tidak ditambahkan lagi.' : 'Total baris sudah termasuk diskon dan pajak nominal quotation.' }} Others mengikuti biaya tambahan quotation; freight belum dirinci terpisah. Kurs dan Incoterms yang kosong belum dicatat. Total Budget memakai estimasi PR/SR (IDR); Differences adalah total CBE dikurangi estimasi. Tanda tangan mengikuti aturan dokumen CBE pada Master Approval. Keputusan PR/SR dan CBE tersedia melalui menu Persetujuan.</p>
+<p class="scm-cbe-note">{{ $usesCbePricing ? 'Discount menampilkan diskon quotation ditambah diskon tambahan CBE (opsional, kosong berarti nol). PPN dihitung sesuai tarif tiap penawaran setelah diskon dan biaya tambahan. Untuk vendor Non PKP, PPN nol. Pajak penawaran tidak ditambahkan lagi.' : 'Total baris sudah termasuk diskon dan pajak nominal quotation.' }} Others mengikuti biaya tambahan quotation; freight belum dirinci terpisah. Kurs dan Incoterms yang kosong belum dicatat. Total Budget memakai estimasi PR/SR (IDR); Differences adalah total CBE dikurangi estimasi. Tanda tangan mengikuti aturan dokumen CBE pada Master Approval. Keputusan PR/SR dan CBE tersedia melalui menu Persetujuan.</p>

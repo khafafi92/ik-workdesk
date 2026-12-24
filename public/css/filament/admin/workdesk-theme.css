@@ -1740,8 +1740,8 @@ nav[role="navigation"] span {
 
 .mr-calendar-nav button {
     display: grid;
-    min-width: 2.25rem;
-    height: 2.25rem;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 0.65rem;
     place-items: center;
     border: 1px solid var(--mr-border);

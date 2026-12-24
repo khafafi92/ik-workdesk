@@ -333,6 +333,9 @@ class FinanceRequests extends Page
         $canCreate = Requests::canCreate($actor, $kind, static::$company);
         $visible = $this->documents($requests);
         $record = $this->selected ? (clone $visible)->with(['approvals', 'files', 'travelDocument', 'paymentVoucher', 'expenseReport', 'procurement', 'creator:id,name'])->findOrFail($this->selected) : null;
+        if ($record?->kind === 'expense_report' && $record->round) {
+            $record->load('erSubmissions.files');
+        }
         $editable = $record ? $requests->canEdit($actor, $record) : $this->creating && $canCreate;
         $term = trim($this->search);
         $records = ! $record && ! $editable ? $visible

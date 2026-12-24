@@ -90,7 +90,7 @@ class ScmRequestNumbers extends Page
     {
         app(ProjectNumberingMaster::class)->save(auth()->user(), $this->master, $this->masterId ?: null);
         $this->newMaster();
-        Notification::make()->title('Master nomor Project tersimpan.')->success()->send();
+        Notification::make()->title(__('Master nomor Project tersimpan.'))->success()->send();
     }
 
     protected function getViewData(): array
@@ -126,6 +126,6 @@ class ScmRequestNumbers extends Page
             'configure' => Access::has($user, 'scm.configure'),
             'masters' => Access::has($user, 'scm.configure') ? ProjectNumbering::orderBy('name')->paginate(10, ['*'], 'masterPage') : null,
             'projectCodePreview' => Access::has($user, 'scm.configure') ? ProjectCode::preview($this->master) : null,
-            'statuses' => Workflow::STATUSES];
+            'statuses' => Workflow::REQUEST_STATUS_LABELS];
     }
 }

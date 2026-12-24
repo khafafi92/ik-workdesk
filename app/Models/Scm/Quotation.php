@@ -8,7 +8,7 @@ class Quotation extends Record
 
     protected function casts(): array
     {
-        return ['date' => 'date', 'valid_until' => 'date'];
+        return ['date' => 'date', 'valid_until' => 'date', 'non_pkp' => 'boolean', 'vat_basis_points' => 'integer'];
     }
 
     public function candidate()

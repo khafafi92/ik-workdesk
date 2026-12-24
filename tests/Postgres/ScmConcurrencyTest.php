@@ -3,8 +3,11 @@
 namespace Tests\Postgres;
 
 use App\Models\Department;
+use App\Models\Employee;
+use App\Models\FinanceRequest;
 use App\Models\InventoryBalance;
 use App\Models\InventoryItem;
+use App\Models\InventoryMovement;
 use App\Models\InventoryReceipt;
 use App\Models\Permission;
 use App\Models\Scm\ApprovalRoute;
@@ -18,7 +21,13 @@ use App\Models\Scm\PurchaseOrder;
 use App\Models\Scm\Quotation;
 use App\Models\Scm\ServiceReceiptLine;
 use App\Models\Scm\Vendor;
+use App\Models\TravelDocument;
 use App\Models\User;
+use App\Services\Finance\ApcaPurchaseRequests;
+use App\Services\Finance\PoPayments;
+use App\Services\Finance\RequestApprovals;
+use App\Services\Finance\Requests;
+use App\Services\Finance\TransferReconciliation;
 use App\Services\Inventory\InventoryStock;
 use App\Services\Inventory\Warehouses;
 use App\Services\Scm\Approvals;
@@ -26,10 +35,14 @@ use App\Services\Scm\CbeApprovals;
 use App\Services\Scm\Signatures;
 use App\Services\Scm\VendorPublicPortal;
 use App\Services\Scm\Workflow;
+use App\Services\Travel\TravelApprovalPolicies;
+use App\Services\Travel\TravelWorkflow;
 use Database\Seeders\ScmSeeder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -54,7 +67,7 @@ class ScmConcurrencyTest extends TestCase
         $this->artisan('migrate:fresh', ['--force' => true]);
     }
 
-    private function workers(array $job): array
+    private function workers(array $job, ?Model $lockedRecord = null): array
     {
         $directory = sys_get_temp_dir().'/ik-scm-'.bin2hex(random_bytes(8));
         mkdir($directory);
@@ -64,6 +77,12 @@ class ScmConcurrencyTest extends TestCase
         try {
             for ($i = 0; $i < 2; $i++) {
                 $payload = [...$job, 'ready' => $directory.'/ready-'.$i, 'gate' => $directory.'/gate'];
+                if ($job['mode'] === 'cancel_or_receive') {
+                    $payload['mode'] = $i === 0 ? 'cancel_order' : 'inventory_receipt';
+                }
+                if ($job['mode'] === 'finance_decision') {
+                    $payload['approve'] = $i === 0;
+                }
                 if ($job['different_tokens'] ?? false) {
                     $payload['data']['token'] = (string) Str::uuid();
                 }
@@ -76,6 +95,7 @@ class ScmConcurrencyTest extends TestCase
                 file_put_contents($path, json_encode($payload));
                 $files[] = $path;
                 $files[] = $payload['ready'];
+                $files[] = $payload['ready'].'.tmp';
                 $worker = new Process([PHP_BINARY, base_path('tests/Support/scm-concurrent-worker.php'), $path], base_path(), [
                     'APP_CONFIG_CACHE' => base_path('bootstrap/cache/scm-testing-config-not-used.php'), 'APP_ROUTES_CACHE' => base_path('bootstrap/cache/scm-testing-routes-not-used.php'),
                 ]);
@@ -90,8 +110,32 @@ class ScmConcurrencyTest extends TestCase
                 }
                 usleep(10000);
             }
-            touch($directory.'/gate');
             $files[] = $directory.'/gate';
+            if ($lockedRecord) {
+                DB::transaction(function () use ($lockedRecord, $directory) {
+                    $lockedRecord->newQuery()->lockForUpdate()->findOrFail($lockedRecord->getKey());
+                    $pids = array_map(fn ($i) => (int) file_get_contents($directory.'/ready-'.$i), [0, 1]);
+                    $this->assertCount(2, array_unique(array_filter($pids)));
+                    touch($directory.'/gate');
+                    $deadline = microtime(true) + 12;
+                    do {
+                        $blocked = DB::selectOne(
+                            'SELECT count(*) AS total FROM unnest(ARRAY[?::int, ?::int]) AS w(pid)
+                             WHERE pg_backend_pid() = ANY(pg_blocking_pids(w.pid))
+                                OR EXISTS (SELECT 1 FROM unnest(pg_blocking_pids(w.pid)) AS peer(pid)
+                                           WHERE pg_backend_pid() = ANY(pg_blocking_pids(peer.pid)))',
+                            $pids
+                        );
+                        if ((int) $blocked->total === 2) {
+                            return;
+                        }
+                        usleep(20000);
+                    } while (microtime(true) < $deadline);
+                    $this->fail('Both PostgreSQL sessions must wait for the document lock.');
+                });
+            } else {
+                touch($directory.'/gate');
+            }
             foreach ($workers as $worker) {
                 $worker->wait();
                 $this->assertTrue($worker->isSuccessful(), $worker->getErrorOutput());
@@ -114,6 +158,191 @@ class ScmConcurrencyTest extends TestCase
         return $results;
     }
 
+    private function raceDecisions(Model $record, User $user, string $mode, string $field, array $extra = []): int
+    {
+        $version = $record->version;
+        $results = $this->workers([
+            'mode' => $mode, 'actor_id' => $user->id, 'request_id' => $record->id, 'version' => $version, ...$extra,
+        ], $record);
+        $this->assertEqualsCanonicalizing(['decided', 'conflict'], array_column($results, 'result'));
+        $winner = array_search('decided', array_column($results, 'result'), true);
+        $this->assertSame([$field], $results[1 - $winner]['fields']);
+        $this->assertSame($version + 1, $results[$winner]['version']);
+        $this->assertSame($version + 1, $record->refresh()->version);
+
+        return $winner;
+    }
+
+    private function financeApplicant(array $permissions): User
+    {
+        $applicant = User::factory()->create(['is_admin' => false]);
+        $department = Department::create(['code' => 'FIN-QA', 'name' => 'Finance QA', 'is_active' => true]);
+        Employee::create(['user_id' => $applicant->id, 'department_id' => $department->id, 'name' => $applicant->name, 'is_active' => true]);
+        $applicant->directPermissions()->attach(Permission::whereIn('code', $permissions)->pluck('id'));
+
+        return $applicant;
+    }
+
+    private function financeInput(User $applicant, string $company, string $kind): array
+    {
+        return [
+            'kind' => $kind, 'company' => $company, 'department_id' => $applicant->employee->department_id,
+            'issued_on' => '2026-11-26', 'description' => 'Kunjungan QA', 'exchange_rate' => '15500',
+            'method' => 'cash', 'travel_document_id' => '',
+            'lines' => [['date' => '2026-11-25', 'description' => 'Parkir', 'amount' => '15500,50',
+                'invoice_number' => 'INV-QA', 'due_on' => '2026-11-30']],
+        ];
+    }
+
+    private function raceFinanceStep(FinanceRequest $record, User $applicant, User $reviewer, ?User $next): void
+    {
+        $pending = $record->approvals()->where('round', $record->round)->where('status', 'pending');
+        $step = $pending->firstOrFail();
+        $count = $pending->count();
+        $this->assertSame($reviewer->id, $step->user_id);
+        $before = DB::table('notifications')->pluck('id');
+        $approved = $this->raceDecisions($record, $reviewer, 'finance_decision', 'request') === 0;
+        $this->assertSame($approved ? ($next ? 'submitted' : 'approved') : 'returned', $record->status);
+        $this->assertSame($approved ? 'approved' : 'returned', $step->refresh()->status);
+        $this->assertSame($count - 1, $pending->count());
+        $notification = DB::table('notifications')->whereNotIn('id', $before)->sole();
+        $recipient = $approved && $next ? $next : $applicant;
+        $this->assertSame($recipient->id, (int) $notification->notifiable_id);
+    }
+
+    public function test_concurrent_reimbursement_approval_and_return_commit_one_decision(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $applicant = $this->financeApplicant(['finance.reimbursement.create']);
+        $reviewers = User::factory()->count(3)->create(['is_admin' => false]);
+        app(RequestApprovals::class)->save($admin, 'APCA', 'reimbursement', $reviewers->modelKeys(), 0);
+        $requests = app(Requests::class);
+        $draft = $requests->save($applicant, $this->financeInput($applicant, 'APCA', 'reimbursement'), null, 0);
+        $record = $requests->submit($applicant, $draft->id, $draft->version);
+        $this->assertSame(['Approved', 'Checked', 'Received'], $record->approvals()->pluck('label')->all());
+        $this->raceFinanceStep($record, $applicant, $reviewers[0], $reviewers[1]);
+    }
+
+    public function test_concurrent_apca_payment_request_decisions_use_its_single_approver(): void
+    {
+        $applicant = $this->financeApplicant(['finance.payreq.create', 'scm.request']);
+        $department = $applicant->employee->department_id;
+        $admin = User::factory()->create(['is_admin' => true]);
+        $reviewer = User::factory()->create(['is_admin' => false]);
+        app(RequestApprovals::class)->save($admin, 'APCA', 'payment', [$reviewer->id], 0, $department);
+        $pr = Procurement::create([
+            'number' => 'PR-APCA-QA', 'company' => 'APCA', 'kind' => 'PR', 'need_type' => 'HO',
+            'date' => '2026-11-25', 'requester_id' => $applicant->id, 'department_id' => $department,
+            'title' => 'Parkir QA', 'reason' => 'Kunjungan QA', 'status' => 'submitted', 'submitted_at' => now(),
+        ]);
+        $pr->items()->create(['position' => 1, 'name' => 'Parkir', 'specification' => 'Parkir kendaraan',
+            'quantity_milli' => 1000, 'unit' => 'Unit']);
+        $input = $this->financeInput($applicant, 'APCA', 'payment');
+        $source = app(ApcaPurchaseRequests::class)->fields($pr);
+        $requests = app(Requests::class);
+        $draft = $requests->save($applicant, [
+            ...$input, ...$source, 'lines' => [[...$source['lines'][0], 'amount' => '15500,50',
+                'invoice_number' => 'INV-QA', 'due_on' => '2026-11-30']],
+        ], null, 0);
+        $payment = $requests->submit($applicant, $draft->id, $draft->version);
+        $this->assertSame($pr->id, $payment->procurement_id);
+        $this->assertSame(['Approved'], $payment->approvals()->pluck('label')->all());
+        $this->raceFinanceStep($payment, $applicant, $reviewer, null);
+    }
+
+    public function test_concurrent_kpmog_voucher_and_expense_report_decisions_share_the_voucher_master(): void
+    {
+        $applicant = $this->financeApplicant(['finance.pv.create', 'finance.er.create']);
+        $admin = User::factory()->create(['is_admin' => true]);
+        $reviewers = User::factory()->count(2)->create(['is_admin' => false]);
+        app(RequestApprovals::class)->save($admin, 'KPMOG', 'payment', $reviewers->modelKeys(), 0);
+        $requests = app(Requests::class);
+        $voucher = $requests->save($applicant, [
+            ...$this->financeInput($applicant, 'KPMOG', 'payment'),
+            'paid_to' => 'Penerima QA', 'voucher_amount' => '100000',
+        ], null, 0);
+        $voucher = $requests->attach($applicant, $voucher->id, $voucher->version,
+            UploadedFile::fake()->createWithContent('invoice.pdf', "%PDF-1.4\n%%EOF\n"), 'invoice');
+        $voucher = $requests->submit($applicant, $voucher->id, $voucher->version);
+        $this->assertSame(['Acknowledged', 'Approved'], $voucher->approvals()->pluck('label')->all());
+        $this->assertSame($reviewers->modelKeys(), $voucher->approvals()->pluck('user_id')->all());
+        $this->raceFinanceStep($voucher, $applicant, $reviewers[0], $reviewers[1]);
+        if ($voucher->status === 'returned') {
+            $voucher = $requests->submit($applicant, $voucher->id, $voucher->version);
+            $voucher = $requests->decide($reviewers[0], $voucher->id, $voucher->version, true, '');
+        }
+        $voucher = $requests->decide($reviewers[1], $voucher->id, $voucher->version, true, '');
+        $this->assertSame('approved', $voucher->status);
+        $report = $requests->save($applicant, [
+            ...$this->financeInput($applicant, 'KPMOG', 'expense_report'),
+            'report_category' => 'Transportasi', 'payment_voucher_id' => $voucher->id,
+        ], null, 0);
+        $report = $requests->attach($applicant, $report->id, $report->version,
+            UploadedFile::fake()->createWithContent('struk.pdf', "%PDF-1.4\n%%EOF\n"));
+        $report = $requests->submit($applicant, $report->id, $report->version);
+        $this->assertSame($voucher->id, $report->payment_voucher_id);
+        $this->assertSame(['Acknowledged', 'Approved'], $report->approvals()->pluck('label')->all());
+        $this->assertSame($reviewers->modelKeys(), $report->approvals()->pluck('user_id')->all());
+        $report = $requests->decide($reviewers[0], $report->id, $report->version, true, '');
+        $this->raceFinanceStep($report, $applicant, $reviewers[1], null);
+        $this->assertSame('approved', $voucher->refresh()->status);
+    }
+
+    public function test_concurrent_travel_decisions_record_one_approval_for_each_spd_and_lpj(): void
+    {
+        $department = Department::create(['code' => 'TRAVEL-QA', 'name' => 'Travel QA', 'is_active' => true]);
+        $staff = function (array $permissions, string $level = 'staff') use ($department): User {
+            $user = User::factory()->create(['is_admin' => false]);
+            Employee::create(['user_id' => $user->id, 'name' => $user->name, 'department_id' => $department->id,
+                'position' => $level, 'position_level' => $level, 'is_active' => true]);
+            $user->directPermissions()->attach(Permission::whereIn('code', $permissions)->pluck('id'));
+            app(Signatures::class)->upload($user, new UploadedFile(database_path('fixtures/scm-demo-signature.png'),
+                'DEMO-BUKAN-TTD.png', 'image/png', null, true));
+
+            return $user->fresh();
+        };
+        $hr = $staff(['travel.approve'], 'manager');
+        $finance = $staff(['travel.approve']);
+        $supervisor = $staff(['travel.approve'], 'manager');
+        $requester = $staff(['travel.spd.create', 'travel.lpj.create']);
+        $requester->employee->update(['supervisor_employee_id' => $supervisor->employee->id]);
+        $requester->refresh();
+        app(TravelApprovalPolicies::class)->save(User::factory()->create(['is_admin' => true]), [
+            ...TravelApprovalPolicies::defaults(), 'department_id' => $department->id,
+            'hr_id' => $hr->id, 'finance_id' => $finance->id,
+        ], null, 0);
+        $workflow = app(TravelWorkflow::class);
+        $spd = $workflow->save($requester, 'spd', null, 0, [
+            ...$workflow->defaults($requester, 'spd'), 'number' => '051/SPD/11-2026', 'company' => 'APCA',
+            'purpose' => 'Kunjungan QA', 'project_numbering_id' => '',
+            'depart_at' => '2026-11-16T08:00', 'return_at' => '2026-11-18T17:00',
+            'routes' => [['from' => 'Jakarta', 'to' => 'Lokasi QA', 'mode' => 'Pesawat']],
+            'lodgings' => [['name' => 'Hotel QA', 'location' => 'Lokasi QA', 'rooms' => '1',
+                'check_in' => '2026-11-16', 'check_out' => '2026-11-18']],
+            'costs' => [['description' => 'Tunjangan Perjalanan Dinas', 'quantity' => '3', 'unit_cost' => '150000', 'notes' => 'QA']],
+        ]);
+        $approve = function (TravelDocument $draft) use ($workflow, $requester, $hr, $finance, $supervisor): TravelDocument {
+            $document = $workflow->submit($requester, $draft->id, $draft->version);
+            $this->raceDecisions($document, $hr, 'travel_decision', 'travel');
+            $this->assertSame(['approved', 'pending', 'pending'], $document->currentApprovals()->pluck('status')->all());
+            $this->assertSame(1, $document->events()->where('action', 'step_approved')->count());
+            foreach ([$finance, $supervisor] as $next) {
+                $document = $workflow->decide($next, $document->id, $document->version, true);
+            }
+            $this->assertSame('approved', $document->status);
+
+            return $document;
+        };
+        $spd = $approve($spd);
+        $lpj = $workflow->save($requester, 'lpj', null, 0, [
+            ...$workflow->defaults($requester, 'lpj'), 'number' => '', 'spd_id' => $spd->id,
+            'advance_one' => '500000', 'advance_two' => '100000',
+            'expenses' => [['date' => '2026-11-16', 'description' => 'Perjalanan QA', 'hotel' => '250000',
+                'transport' => '100000', 'meals' => '50000', 'entertainment' => '0', 'other' => '0']],
+        ]);
+        $approve($lpj);
+    }
+
     public function test_simultaneous_project_numbers_use_one_counter_without_consuming_ho_numbers(): void
     {
         $actor = User::factory()->create(['is_admin' => true]);
@@ -134,7 +363,7 @@ class ScmConcurrencyTest extends TestCase
         $this->assertSame(0, DB::table('scm_number_sequences')->count());
     }
 
-    public function test_inventory_receipts_serialize_quantities_and_duplicate_tokens(): void
+    private function inventoryReceiptFixture(): array
     {
         $actor = User::factory()->create(['is_admin' => true]);
         $department = Department::create(['code' => 'INV-PG', 'name' => 'Inventori PostgreSQL QA']);
@@ -151,6 +380,54 @@ class ScmConcurrencyTest extends TestCase
         $warehouse = app(Warehouses::class)->forContext('KPMOG', 'HO', null);
         $data = ['token' => (string) Str::uuid(), 'warehouse_id' => $warehouse->id, 'received_on' => today()->toDateString(), 'reference' => 'SJ-QA',
             'lines' => [['request_item_id' => $line->id, 'inventory_item_id' => $item->id, 'quantity' => '4']]];
+
+        return [$actor, $request, $data];
+    }
+
+    public function test_concurrent_transfer_reviews_do_not_overwrite_the_same_allocation(): void
+    {
+        [$actor, $request] = $this->inventoryReceiptFixture();
+        $order = $request->purchaseOrder;
+        $order->update(['signed_path' => 'signed.pdf', 'signed_at' => now()]);
+        Storage::set('scm', Storage::fake('scm-'.getenv('SCM_TEST_DATABASE')));
+        foreach ([50000, 25000] as $amount) {
+            $term = $order->payments()->create([
+                'token' => (string) Str::uuid(), 'kind' => 'progress', 'timing' => 'other', 'description' => 'QA',
+                'amount_minor' => $amount, 'currency' => 'IDR', 'status' => 'planned', 'created_by' => $actor->id,
+            ]);
+            app(PoPayments::class)->recordPaid($actor, $term->id, [
+                'paid_on' => today()->toDateString(), 'payment_reference' => 'PG-01',
+            ], UploadedFile::fake()->createWithContent('proof.pdf', "%PDF-1.4\n%%EOF\n"), null);
+        }
+        $first = $order->payments()->min('id');
+        $review = app(TransferReconciliation::class);
+        $group = $review->open($actor, $order->id, $first);
+        $results = $this->workers(['mode' => 'review_transfer', 'actor_id' => $actor->id,
+            'order_id' => $order->id, 'payment_id' => $first, 'version' => $group['version']], $order);
+        $this->assertEqualsCanonicalizing(['reviewed', 'conflict'], array_column($results, 'result'));
+        $history = $review->open($actor, $order->id, $first)['history'];
+        $this->assertCount(1, $history);
+        $this->assertSame(0, $history[0]['difference_minor']);
+        $this->assertSame(75000, (int) $order->payments()->where('status', 'paid')->sum('amount_minor'));
+    }
+
+    public function test_concurrent_cancellation_and_goods_receipt_commit_only_one_result(): void
+    {
+        [$actor, $request, $data] = $this->inventoryReceiptFixture();
+        $order = $request->purchaseOrder;
+        $results = $this->workers(['mode' => 'cancel_or_receive', 'actor_id' => $actor->id,
+            'request_id' => $request->id, 'order_id' => $order->id, 'data' => $data], $order);
+        $cancelled = $order->refresh()->status === 'cancelled';
+        $this->assertSame($cancelled ? ['cancelled', 'conflict'] : ['conflict', 'received'], array_column($results, 'result'));
+        $this->assertSame($cancelled ? 0 : 1, InventoryReceipt::count());
+        $this->assertSame($cancelled ? 0 : 1, InventoryMovement::count());
+        $this->assertSame($cancelled ? 0 : 1, InventoryBalance::count());
+        $this->assertSame($cancelled ? 0 : 4000, (int) InventoryBalance::sum('quantity_milli'));
+    }
+
+    public function test_inventory_receipts_serialize_quantities_and_duplicate_tokens(): void
+    {
+        [$actor, $request, $data] = $this->inventoryReceiptFixture();
         $results = $this->workers(['mode' => 'inventory_receipt', 'actor_id' => $actor->id, 'request_id' => $request->id, 'data' => $data, 'different_tokens' => true]);
         $this->assertEqualsCanonicalizing(['received', 'conflict'], array_column($results, 'result'));
         $this->assertSame(4000, (int) InventoryBalance::sum('quantity_milli'));
@@ -216,7 +493,7 @@ class ScmConcurrencyTest extends TestCase
         $actor = User::factory()->create();
         $actor->directPermissions()->attach(Permission::where('code', 'scm.configure')->sole()->id);
         $users = User::factory()->count(3)->create();
-        $data = ['company' => 'KPMOG', 'acknowledger_id' => $users[0]->id, 'crosschecker_id' => $users[1]->id,
+        $data = ['company' => 'KPMOG', 'need_type' => 'HO', 'acknowledger_id' => $users[0]->id, 'crosschecker_id' => $users[1]->id,
             'approver_id' => $users[2]->id, 'version' => 0];
 
         $results = $this->workers(['mode' => 'save_cbe_policy', 'actor_id' => $actor->id, 'data' => $data]);
@@ -248,7 +525,7 @@ class ScmConcurrencyTest extends TestCase
         $actor = User::factory()->create(['is_admin' => true]);
         $actor->directPermissions()->attach(Permission::whereIn('code', ['scm.request', 'scm.process'])->pluck('id'));
         $acknowledger = User::factory()->create();
-        CbeApprovalPolicy::create(['company' => 'APCA', 'acknowledger_id' => $acknowledger->id, 'crosschecker_id' => User::factory()->create()->id, 'approver_id' => User::factory()->create()->id]);
+        CbeApprovalPolicy::create(['company' => 'APCA', 'need_type' => 'HO', 'acknowledger_id' => $acknowledger->id, 'crosschecker_id' => User::factory()->create()->id, 'approver_id' => User::factory()->create()->id]);
         $department = Department::create(['name' => 'SCM test', 'code' => 'SCM-T', 'is_active' => true]);
         $category = Category::create(['name' => 'Kategori uji bersamaan']);
         $data = ['kind' => 'PR', 'date' => today()->toDateString(), 'department_id' => $department->id, 'estimated_total' => '5000000',
@@ -283,7 +560,11 @@ class ScmConcurrencyTest extends TestCase
         $r->refresh();
         $this->assertSame($beforeRepairVersion + 1, $r->version);
         $this->assertSame(1, Audit::where('action', 'penyesuaian_crosscheck_manager')->count());
-        $this->assertSame('approved', app(Approvals::class)->next($r)->role);
+        $step = app(Approvals::class)->next($r);
+        $this->assertSame('approved', $step->role);
+        $this->raceDecisions($r, $actor, 'scm_decision', 'scm', ['step_id' => $step->id]);
+        $this->assertSame('signed', $step->refresh()->status);
+        $this->assertSame(1, Audit::where('action', 'keputusan_persetujuan_ho')->count());
         while ($step = app(Approvals::class)->next($r)) {
             $r = app(Approvals::class)->decide($actor, $r->id, $r->version, $step->id, $step->is_required ? 'sign' : 'skip');
         }
@@ -294,7 +575,7 @@ class ScmConcurrencyTest extends TestCase
         $this->assertSame($number, $r->number);
         for ($i = 0; $i < 3; $i++) {
             $vendor = $flow->saveVendor($actor, ['code' => 'V'.$i, 'name' => 'Vendor uji '.$i, 'provider_type' => 'barang', 'is_active' => true]);
-            $r = $flow->addCandidate($actor, $r->id, $r->version, ['vendor_id' => $vendor->id, 'followup_status' => 'diminta', 'requested_at' => '']);
+            $r = $flow->addCandidate($actor, $r->id, $r->version, ['vendor_id' => $vendor->id]);
         }
         foreach ($r->candidates as $candidate) {
             $r = $flow->saveQuotation($actor, $r->id, $r->version, ['candidate_id' => $candidate->id, 'number' => 'Q'.$candidate->id, 'date' => today()->toDateString(),

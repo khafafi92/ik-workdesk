@@ -57,7 +57,7 @@ class DocumentListExport extends StringValueBinder implements FromQuery, ShouldA
         [$number, , $company, $department, $requester, $purpose, $reference, , $amount, $currency] = $this->reports->row($record, $this->type);
         $date = $record instanceof Procurement ? $record->date : $record->issued_on;
         $status = $record instanceof Procurement
-            ? (Workflow::REQUEST_STATUS_LABELS[$record->status] ?? $record->status)
+            ? (Workflow::REQUEST_STATUS_LABELS[$record->displayStatus()] ?? $record->status)
             : $record->statusLabel();
 
         return [

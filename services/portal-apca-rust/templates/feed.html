@@ -41,10 +41,13 @@
         {% if lead %}<h2 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h2>{% else %}<h1 id="pa-feed-heading" class="pa-section-heading">{{ heading }}</h1>{% endif %}
         {% if search %}<span class="pa-block-meta">Hasil untuk "{{ search }}"</span>{% endif %}
     </div>
-    {% if gallery and (sub != "gallery_hse" or general) %}
-        <a class="pa-gallery-link pa-gallery-back" href="{{ home_url }}/bagian/hse?sub=gallery_hse">Kembali ke Galeri HSE</a>
+    {% if show_about %}{% include "about.html" %}{% endif %}
+    {% if show_marketing %}{% include "marketing-tools.html" %}{% endif %}
+    {% if gallery_back %}
+        <a class="pa-gallery-link pa-gallery-back" href="{{ gallery_back }}">Kembali ke {{ gallery_title }}</a>
     {% endif %}
-    {% if overview %}
+    {% if show_about or show_marketing %}
+    {% elif overview %}
     <div class="pa-gallery-sections">
         {% for group in gallery_groups %}
         <section class="pa-gallery-section" aria-labelledby="pa-{{ group.key }}">
@@ -88,6 +91,17 @@
             </ul>
         </section>
         {% endfor %}
+    {% elif tips and posts %}
+    <ul class="pa-side-list pa-tips-list">
+        {% for post in posts %}
+        <li>
+            <a href="{{ post.url }}">
+                <span>{{ post.title }}<small>{{ post.attachment_name or post.date }}</small></span>
+                <span class="pa-tips-detail">Detail</span>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
     {% elif schedule and posts %}
     <div class="pa-agenda">
         {% for post in posts %}
@@ -110,24 +124,24 @@
                 <div class="pa-card-meta">{{ category(post) }} <span>{{ post.date }}</span> <span>{{ post.views_count }} kali dibaca</span>{% if post.attachment_kind %}<span>{% if post.attachment_kind == "video" %}Video tersedia{% else %}Lampiran tersedia{% endif %}</span>{% endif %}</div>
                 {% if lead %}<h3 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h3>{% else %}<h2 class="pa-card-title"><a href="{{ post.url }}">{{ post.title }}</a></h2>{% endif %}
                 {% if post.summary or post.excerpt %}<p class="pa-card-summary">{{ post.summary or post.excerpt }}</p>{% endif %}
-                {% if post.video_link %}<a class="pa-readmore" href="{% if post.video_embed %}{{ post.url }}#video{% else %}{{ post.video_link }}{% endif %}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
+                {% if post.video_link %}<a class="pa-readmore" href="{% if post.video_embed %}{{ post.url }}#{{ post.video_anchor }}{% else %}{{ post.video_link }}{% endif %}" aria-label="Tonton video {{ post.title }}">Tonton video</a>{% endif %}
             </div>
         </article>
         {% endfor %}
     </div>
     {% endif %}
 
-    {% if not posts and not overview and not lead %}
+    {% if not posts and not overview and not lead and not show_about and not show_marketing %}
     <div class="pa-empty">
         <p>{% if search %}Tidak ada hasil untuk "{{ search }}". Coba kata kunci lain.
         {% elif qms %}Belum ada dokumen dalam kategori ini.
         {% elif docs %}Belum ada artikel dengan lampiran di halaman ini.
         {% elif section_title %}Belum ada informasi pada bagian {{ section_title }}.
-        {% else %}Belum ada informasi yang dipublikasikan di Portal APCA.{% endif %}</p>
+        {% else %}Belum ada informasi yang dipublikasikan di Portal Apca Group.{% endif %}</p>
         {% if viewer.can_manage %}<a class="pa-btn" href="{{ manage_url }}">Kelola Konten</a>{% endif %}
     </div>
     {% endif %}
-    {{ pager(pagination) }}
+    {% if not show_about and not show_marketing %}{{ pager(pagination) }}{% endif %}
 </section>
 {% endif %}
 {% endblock %}

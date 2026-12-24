@@ -26,6 +26,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
@@ -116,6 +117,32 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($viewer)
             ->get(route('attendance-imports.download', $import))
             ->assertOk();
+    }
+
+    public function test_removing_a_role_blocks_the_same_report_link_in_an_active_session(): void
+    {
+        Excel::fake();
+        $viewer = User::factory()->create(['is_admin' => false]);
+        $permission = Permission::firstOrCreate(['code' => 'attendance.view'], [
+            'name' => 'View Attendance', 'is_active' => true,
+        ]);
+        $role = Role::create(['code' => 'report-viewer', 'name' => 'Report viewer', 'is_active' => true]);
+        $role->permissions()->attach($permission);
+        $viewer->roles()->attach($role);
+        $report = AttendanceImport::create([
+            'uploaded_by_user_id' => User::factory()->create()->id,
+            'period_name' => 'August 2026',
+            'status' => 'processed',
+        ]);
+        $url = route('attendance-imports.download', $report);
+        Auth::login($viewer);
+        $this->withCookie(config('session.cookie'), session()->getId());
+        $this->get($url)->assertOk();
+
+        $viewer->roles()->detach($role);
+        Auth::forgetGuards();
+        $this->get($url)->assertForbidden();
+        $this->assertAuthenticatedAs($viewer);
     }
 
     public function test_processed_status_is_required_to_download_attendance_report(): void

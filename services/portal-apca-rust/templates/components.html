@@ -35,6 +35,7 @@
 {% else %}
 <a class="pa-gallery-media" href="{% if open %}{{ item.url }}{% else %}{{ item.album_url }}{% endif %}" aria-label="{{ item.name }}">
     {% if item.kind == "video" %}<video muted playsinline preload="metadata" src="{{ item.url }}"></video><span class="pa-video-badge">Video</span>
+    {% elif item.kind == "linked_video" %}<img src="{{ item.thumbnail }}" data-pa-cover="{{ item.cover }}" alt="" loading="lazy" decoding="async"><span class="pa-video-badge">Video</span>
     {% else %}<img src="{{ item.url }}" alt="" loading="lazy" decoding="async">
     {% endif %}
 </a>

@@ -5,6 +5,7 @@ namespace App\Services\Travel;
 use App\Models\TravelApprovalPolicy;
 use App\Models\TravelApprovalPolicyEvent;
 use App\Models\User;
+use App\Services\ApprovalRequester;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -25,7 +26,7 @@ class TravelApprovalPolicies
     public static function defaults(): array
     {
         return ['company' => 'APCA', 'department_id' => '', 'document_kind' => 'ALL', 'travel_type' => 'HO',
-            'hr_id' => '', 'finance_id' => '', 'supervisor_id' => '', 'is_active' => true];
+            'requester_id' => 0, 'hr_id' => '', 'finance_id' => '', 'supervisor_id' => '', 'is_active' => true];
     }
 
     public function installed(): bool
@@ -40,6 +41,7 @@ class TravelApprovalPolicies
         $data = Validator::make($input, ['company' => ['required', 'in:APCA,KPMOG'],
             'department_id' => ['required', 'integer', 'exists:departments,id'], 'document_kind' => ['required', 'in:ALL,SPD,LPJ'],
             'travel_type' => ['required', 'in:HO,PROJECT'],
+            'requester_id' => ['sometimes', 'required', 'integer', 'min:0'],
             'hr_id' => ['required', 'integer', 'exists:users,id'], 'finance_id' => ['required', 'integer', 'different:hr_id', 'exists:users,id'],
             'supervisor_id' => ['nullable', 'integer', 'different:hr_id', 'different:finance_id', 'exists:users,id'],
             'is_active' => ['required', 'boolean']], ['required' => 'Select :attribute.'], [
@@ -47,10 +49,12 @@ class TravelApprovalPolicies
                 'hr_id' => 'HRGA / HR Manager', 'finance_id' => 'reviewer',
             ])->validate();
         $data['department_id'] = (int) $data['department_id'];
+        $data['requester_id'] = (int) ($data['requester_id'] ?? 0);
         $data['hr_id'] = (int) $data['hr_id'];
         $data['finance_id'] = (int) $data['finance_id'];
         $data['supervisor_id'] = filled($data['supervisor_id'] ?? null) ? (int) $data['supervisor_id'] : null;
         $assignedAccess = TravelAccess::canArrangeDocument($actor);
+        ApprovalRequester::validate($data['requester_id'], [$data['hr_id'], $data['finance_id'], $data['supervisor_id']]);
         foreach (['hr', 'finance', 'supervisor'] as $role) {
             if ($data[$role.'_id']) {
                 $this->signer($data[$role.'_id'], $role, $assignedAccess);
@@ -62,7 +66,8 @@ class TravelApprovalPolicies
                 if (($policy?->version ?? 0) !== $version) {
                     throw ValidationException::withMessages(['rule' => 'The rules have changed, reopen before saving.']);
                 }
-                if ($policy && $policy->only(['company', 'department_id', 'document_kind', 'travel_type']) !== array_intersect_key($data, array_flip(['company', 'department_id', 'document_kind', 'travel_type']))) {
+                $scope = ['company', 'department_id', 'document_kind', 'travel_type', 'requester_id'];
+                if ($policy && $policy->only($scope) !== collect($data)->only($scope)->all()) {
                     throw ValidationException::withMessages(['rule' => 'The scope of rules cannot be changed when Editing. Use Copy to create new coverage.']);
                 }
                 $before = $policy?->getAttributes();
@@ -75,7 +80,7 @@ class TravelApprovalPolicies
                 return $policy;
             });
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['rule' => 'The rules for this company, department, type of document, and type of travel already exist. Use Edit or select other coverage.']);
+            throw ValidationException::withMessages(['rule' => 'A rule already exists for this requester and scope. Use Edit or choose another requester.']);
         }
     }
 
@@ -102,6 +107,7 @@ class TravelApprovalPolicies
         }
         $query = TravelApprovalPolicy::where('company', $company)->where('department_id', $departmentId)->where('is_active', true)
             ->where('travel_type', $travelType)->whereIn('document_kind', [strtoupper($kind), 'ALL'])
+            ->whereIn('requester_id', [0, $creatorId])->orderByDesc('requester_id')
             ->orderByRaw('CASE WHEN document_kind = ? THEN 0 ELSE 1 END', [strtoupper($kind)]);
         $policy = ($lock ? $query->lockForUpdate() : $query)->first();
         if (! $policy) {
@@ -114,7 +120,7 @@ class TravelApprovalPolicies
         }
         $authorizer = $this->assignmentAuthorizer($policy);
         $signers = $this->validateSigners($ids, $employee, $creatorId, ! $authorizer, (bool) $authorizer);
-        $snapshot = $policy->only(['id', 'version', 'company', 'department_id', 'document_kind', 'travel_type', 'hr_id', 'finance_id', 'supervisor_id']);
+        $snapshot = $policy->only(['id', 'version', 'company', 'department_id', 'document_kind', 'travel_type', 'requester_id', 'hr_id', 'finance_id', 'supervisor_id']);
         if ($authorizer) {
             $snapshot += ['source' => 'khafafi-master', 'arranged_by' => (int) $authorizer->id, 'assigned_access' => true];
         }
@@ -168,6 +174,9 @@ class TravelApprovalPolicies
     {
         $event = TravelApprovalPolicyEvent::with('actor')->where('policy_id', $policy->id)->where('action', 'saved')->latest('id')->first();
         if (($event?->details['assigned_access'] ?? false) !== true || ! TravelAccess::canArrangeDocument($event?->actor)) {
+            return null;
+        }
+        if ((int) ($event->details['after']['requester_id'] ?? 0) !== (int) $policy->requester_id) {
             return null;
         }
         foreach (['id', 'version', 'company', 'department_id', 'document_kind', 'travel_type', 'hr_id', 'finance_id', 'supervisor_id', 'is_active'] as $field) {

@@ -6,6 +6,7 @@ use App\Filament\Pages\PurchaseRequests;
 use App\Filament\Pages\ServiceRequests;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\InventoryItem;
 use App\Models\Permission;
 use App\Models\Scm\Procurement;
 use App\Models\Scm\ProjectNumbering;
@@ -70,6 +71,35 @@ class ProjectRequestFormsTest extends TestCase
         $request = app(Workflow::class)->saveDraft($this->staff, $this->data($kind));
         $this->assertNull($request->work_project_id);
         $this->assertSame('PROJECT', $request->need_type);
+    }
+
+    public function test_material_search_finds_active_items_beyond_the_initial_list_in_both_pr_forms(): void
+    {
+        $base = ['kind' => 'material', 'unit' => 'pcs'];
+        foreach (range(1, 55) as $i) {
+            InventoryItem::create($base + ['code' => "QA-$i", 'name' => "Adapter $i"]);
+        }
+        $target = InventoryItem::create($base + ['code' => 'MAT-999', 'name' => 'Zebra Mouse', 'brand' => 'Logitech', 'model' => 'B175']);
+        InventoryItem::create($base + ['code' => 'OLD', 'name' => 'Zebra Mouse', 'is_active' => false]);
+
+        foreach (['HO', 'PROJECT'] as $needType) {
+            $page = Livewire::test(PurchaseRequests::class)
+                ->set('newRequestNeedType', $needType)
+                ->set('newProjectNumberingId', (string) ProjectNumbering::firstOrFail()->id)
+                ->call('newDraft', 'KPMOG')->assertSee('Search materials in row 1');
+            $select = $page->instance()->getSchema('materialSelectors')->getComponentByStatePath('draft.items.0.inventory_item_id');
+            $this->assertCount(50, $select->getOptions());
+            $this->assertArrayNotHasKey($target->id, $select->getOptions());
+            foreach (['mat-999', 'mouse', 'LOGITECH', 'b175'] as $term) {
+                $this->assertSame([$target->id => 'MAT-999 / Zebra Mouse / pcs'], $select->getSearchResults($term));
+            }
+            $this->assertSame([], $select->getSearchResults('missing-material'));
+            $page->call('addItem')->assertSee('Search materials in row 2')
+                ->set('draft.items.1.inventory_item_id', $target->id)
+                ->assertSet('draft.items.1.name', $target->name)->assertSet('draft.items.0.name', '')
+                ->call('removeItem', 0)->assertSet('draft.items.0.inventory_item_id', $target->id);
+            $this->assertSame('MAT-999 / Zebra Mouse / pcs', $page->instance()->getSchema('materialSelectors')->getComponentByStatePath('draft.items.0.inventory_item_id')->getOptionLabel());
+        }
     }
 
     public function test_project_pr_uses_size_model_delivery_point_dates_and_revision_without_ho_brand_columns(): void

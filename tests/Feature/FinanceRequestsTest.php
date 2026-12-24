@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\ExpenseReports;
 use App\Filament\Pages\FinanceRequests;
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\PaymentRequests;
 use App\Filament\Pages\PurchaseRequests;
 use App\Filament\Pages\PurchasingOfficer;
@@ -77,6 +78,33 @@ class FinanceRequestsTest extends TestCase
         $this->assertFalse($isSubmitDisabled($page->html()));
     }
 
+    public function test_named_finance_rules_are_separate_and_only_voucher_acknowledgment_can_be_skipped(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        [$staff, $manager, $director, $other] = User::factory()->count(4)->create()->all();
+        $service = app(RequestApprovals::class);
+        $service->save($admin, 'KPMOG', 'payment', [$manager->id, $director->id], 0);
+        foreach (['payment', 'expense_report'] as $kind) {
+            $document = new FinanceRequest(['company' => 'KPMOG', 'kind' => $kind, 'requester_id' => $staff->id, 'created_by' => $admin->id]);
+            $this->assertSame([$manager->id, $director->id], array_column($service->plan($document), 'user_id'));
+            $document->requester_id = $manager->id;
+            $this->assertSame([['step' => 1, 'label' => 'Approved', 'user_id' => $director->id, 'reviewer_name' => $director->name]], $service->plan($document));
+        }
+        foreach (['payment' => [$director->id], 'reimbursement' => [$director->id, $manager->id, $other->id]] as $kind => $ids) {
+            $settings = Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => $kind, 'fixedCompany' => 'APCA']);
+            $settings->set('reviewers', $ids)->call('save')->assertHasNoErrors()
+                ->set('requester', (string) $staff->id)->assertSet('version', 0)
+                ->set('reviewers', $kind === 'payment' ? [$other->id] : [$other->id, $manager->id, $director->id])
+                ->call('save')->assertHasNoErrors()->call('editPolicy', 0, $staff->id)->assertSet('reviewers.0', $other->id);
+            $document = new FinanceRequest(['company' => 'APCA', 'kind' => $kind, 'requester_id' => $staff->id]);
+            $this->assertSame($other->id, $service->plan($document)[0]['user_id']);
+            $settings->call('deletePolicy', $settings->get('policyId'), 1)->assertHasNoErrors();
+            $this->assertSame($director->id, $service->plan($document)[0]['user_id']);
+        }
+        $this->expectException(ValidationException::class);
+        $service->save($admin, 'KPMOG', 'payment', [$manager->id, $director->id], 0, requesterId: $director->id);
+    }
+
     public function test_department_finance_approval_overrides_company_rule_and_keeps_other_departments_on_default(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
@@ -89,7 +117,7 @@ class FinanceRequestsTest extends TestCase
         $settings = Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => 'payment', 'fixedCompany' => 'APCA'])
             ->set('department', (string) $requester->employee->department_id)
             ->assertSet('version', 0)->set('reviewers', [$local->id])->call('save')->assertHasNoErrors()
-            ->assertSee($requester->employee->department->name)->assertSee('Semua departemen');
+            ->assertSee($requester->employee->department->name)->assertSee(__('Semua departemen'));
 
         foreach ([[$requester, $local], [$other, $default]] as [$applicant, $reviewer]) {
             $document = new FinanceRequest(['company' => 'APCA', 'kind' => 'payment',
@@ -109,9 +137,10 @@ class FinanceRequestsTest extends TestCase
         $applicant = $this->applicant();
         [$apca, $manager, $finance, $head, $alternate] = User::factory()->count(5)->create(['is_admin' => false])->all();
         $master = TravelApprovalRules::getUrl(['dokumen' => 'reimbursement']);
-        $scmMaster = ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'reimbursement']);
+        $scmMaster = MasterApproval::getUrl(['dokumen' => 'reimbursement']);
         $this->actingAs($admin)->get($master)->assertRedirect($scmMaster);
-        $this->get($scmMaster)->assertOk()->assertSee('Urutan approval APCA')->assertSee('Expense Report (ER)');
+        $this->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'reimbursement']))->assertRedirect($scmMaster);
+        $this->get($scmMaster)->assertOk()->assertSee(__('Urutan approval :company', ['company' => 'APCA']))->assertSee('Expense Report (ER)');
         Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => 'reimbursement'])
             ->set('reviewers', [$manager->id, $finance->id, $head->id])
             ->call('save')->assertHasNoErrors()->assertSet('version', 1);
@@ -142,6 +171,31 @@ class FinanceRequestsTest extends TestCase
         $this->actingAs($finance)->get('/panel/finance/payment-requests?pengajuan='.$retry->id)->assertRedirect(Reimbursements::getUrl(['pengajuan' => $retry->id]));
         $this->assertDatabaseHas('finance_request_approvals', ['finance_request_id' => $retry->id, 'round' => 1,
             'status' => 'returned', 'note' => 'Tambahkan bukti transfer.']);
+    }
+
+    public function test_a_stale_decision_cannot_overwrite_an_approved_reimbursement_step(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $applicant = $this->applicant();
+        $reviewers = User::factory()->count(3)->create(['is_admin' => false]);
+        app(RequestApprovals::class)->save($admin, 'APCA', 'reimbursement', $reviewers->modelKeys(), 0);
+        $requests = app(Requests::class);
+        $draft = $requests->save($applicant, $this->input($applicant, 'APCA', 'reimbursement'), null, 0);
+        $submitted = $requests->submit($applicant, $draft->id, $draft->version);
+        $version = $submitted->version;
+        $requests->decide($reviewers[0], $submitted->id, $version, true, '');
+
+        try {
+            $requests->decide($reviewers[0], $submitted->id, $version, false, 'Return from older view');
+            $this->fail('A stale decision was accepted.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('request', $error->errors());
+        }
+
+        $this->assertSame($version + 1, $submitted->refresh()->version);
+        $this->assertSame('submitted', $submitted->status);
+        $this->assertSame(['approved', 'pending', 'pending'], $submitted->approvals()->pluck('status')->all());
+        $this->assertCount(1, $reviewers[1]->notifications);
     }
 
     public function test_payment_form_links_to_visible_pr_and_protects_print_and_receipts(): void
@@ -194,16 +248,16 @@ class FinanceRequestsTest extends TestCase
             'name' => 'Pengaturan SCM', 'module' => 'SCM', 'is_active' => true,
         ]));
         $master = TravelApprovalRules::getUrl();
-        $scmTravelMaster = ScmProcurement::travelApprovalUrl();
+        $scmTravelMaster = MasterApproval::getUrl(['dokumen' => 'travel']);
 
         $this->assertFalse(TravelApprovalRules::shouldRegisterNavigation());
         $this->actingAs($travelManager)->get($master)->assertRedirect($scmTravelMaster);
         $this->get($scmTravelMaster)->assertOk()->assertSee('travel-rule-signer-search')
             ->assertDontSee('scm-approvalDocument')->assertDontSee('Pengaturan master SCM');
         $this->get(TravelApprovalRules::getUrl(['dokumen' => 'payment']))->assertForbidden();
-        $financeMaster = ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'payment_request']);
+        $financeMaster = MasterApproval::getUrl(['dokumen' => 'payment_request']);
         $this->actingAs($financeManager)->get($master)->assertRedirect($financeMaster);
-        $this->get($financeMaster)->assertOk()->assertSee('Urutan approval APCA')->assertDontSee('travel-rule-signer-search');
+        $this->get($financeMaster)->assertOk()->assertSee(__('Urutan approval :company', ['company' => 'APCA']))->assertDontSee('travel-rule-signer-search');
         $this->get($scmTravelMaster)->assertOk()->assertDontSee('travel-rule-signer-search');
         Livewire::actingAs($financeManager)->test(TravelApprovalRules::class, ['embedded' => true])->assertForbidden();
 
@@ -215,8 +269,8 @@ class FinanceRequestsTest extends TestCase
         $travelManager->directPermissions()->attach(Permission::firstOrCreate(['code' => 'scm.process'], [
             'name' => 'Proses Pengadaan SCM', 'module' => 'SCM', 'is_active' => true,
         ]));
-        Livewire::actingAs($travelManager->fresh())->test(ScmProcurement::class)
-            ->call('switchSection', 'settings')->assertSee('travel-rule-signer-search')
+        Livewire::actingAs($travelManager->fresh())->test(MasterApproval::class)
+            ->assertSee('travel-rule-signer-search')
             ->assertDontSee('scm-approvalDocument')->call('newApprovalPolicy')->assertForbidden();
     }
 
@@ -295,10 +349,10 @@ class FinanceRequestsTest extends TestCase
 
         FinanceRequestPolicy::create(['company' => 'KPMOG', 'kind' => 'payment', 'approval_department_id' => 0,
             'reviewers' => $reviewers->modelKeys(), 'version' => 1]);
-        $this->actingAs($admin)->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'payment']))
-            ->assertOk()->assertSee('PV / ER KPMOG')->assertSee('Acknowledged by')->assertDontSee('Crosschecked by');
-        $this->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'expense_report']))
-            ->assertOk()->assertSee('PV dan Expense Report memakai penandatangan yang sama.');
+        $this->actingAs($admin)->get(MasterApproval::getUrl(['dokumen' => 'payment']))
+            ->assertOk()->assertSee('Payment Voucher (PV) KPMOG')->assertSee('Expense Report (ER) KPMOG')->assertSee('Acknowledged by')->assertDontSee('Crosschecked by');
+        $this->get(MasterApproval::getUrl(['dokumen' => 'expense_report']))
+            ->assertOk()->assertSee(__('PV dan Expense Report memakai penandatangan yang sama. Jika pemohon juga Acknowledged by, pengajuan langsung ke Approved by.'));
         Livewire::actingAs($admin)->test(FinanceRequestApprovalSettings::class, ['kind' => 'payment', 'fixedCompany' => 'KPMOG'])
             ->assertSet('reviewers', [$reviewers[0]->id, $reviewers[2]->id])->call('save')->assertHasNoErrors();
         $this->actingAs($applicant);
@@ -381,6 +435,55 @@ class FinanceRequestsTest extends TestCase
         $this->actingAs($applicant)->get(Reimbursements::getUrl())->assertOk()
             ->assertSee(TravelLpj::getUrl(['reimbursement' => 1]))->assertSee(ExpenseReports::getUrl());
         $this->assertSame(0, FinanceRequest::where('kind', 'reimbursement')->count());
+    }
+
+    public function test_er_submission_preserves_prior_amounts_and_private_files_without_counting_them_as_new_evidence(): void
+    {
+        Storage::fake('scm');
+        $actor = $this->applicant();
+        $reviewers = User::factory()->count(3)->create(['is_admin' => false]);
+        FinanceRequestPolicy::create(['company' => 'KPMOG', 'kind' => 'payment', 'approval_department_id' => 0,
+            'reviewers' => $reviewers->modelKeys(), 'version' => 1]);
+        $service = app(Requests::class);
+        $data = [...$this->input($actor, 'KPMOG', 'expense_report'), 'report_category' => 'Transportasi'];
+        $report = $service->save($actor, $data, null, 0);
+        $upload = fn ($record, $name) => $service->attach($actor, $record->id, $record->version,
+            UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n%$name\n%%EOF\n"));
+        $report = $upload($report, 'draft.pdf');
+        $draft = $report->files()->sole();
+        $report = $service->removeFile($actor, $report->id, $report->version, $draft->id);
+        $this->assertDatabaseMissing('finance_request_files', ['id' => $draft->id]);
+        $report = $upload($report, 'awal.pdf');
+        $old = $report->files()->sole();
+        $report = $service->submit($actor, $report->id, $report->version);
+        $reviewer = User::findOrFail($report->approvals()->first()->user_id);
+        $report = $service->decide($reviewer, $report->id, $report->version, false, 'Perbaiki biaya');
+        Livewire::actingAs($actor)->test(ExpenseReports::class)->call('openRequest', $report->id)
+            ->assertSee('Lepas awal.pdf')->assertSee('Rincian dan bukti');
+        $report = $service->removeFile($actor, $report->id, $report->version, $old->id);
+        $this->assertFalse($report->files()->exists());
+        Storage::disk('scm')->assertExists($old->path);
+        try {
+            $service->submit($actor, $report->id, $report->version);
+            $this->fail('Bukti arsip tidak boleh dipakai sebagai bukti aktif.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('request', $error->errors());
+        }
+        $data['lines'][0]['amount'] = '30000';
+        $report = $service->save($actor, $data, $report->id, $report->version);
+        $report = $upload($report, 'revisi.pdf');
+        $report = $service->submit($actor, $report->id, $report->version);
+        [$first, $second] = $report->erSubmissions()->orderBy('round')->get();
+        $this->assertSame(1550050, $first->snapshot['total_minor']);
+        $this->assertSame(3000000, $second->snapshot['total_minor']);
+        $this->assertSame($old->id, $first->files()->sole()->id);
+        $this->assertSame('revisi.pdf', $second->files()->sole()->original_name);
+        $this->assertSame('revisi.pdf', $report->files()->sole()->original_name);
+        $url = route('finance.requests.file', $old);
+        $this->actingAs($reviewer)->get($url)->assertOk()->assertDownload('awal.pdf');
+        $this->actingAs($this->applicant())->get($url)->assertNotFound();
+        Livewire::actingAs($actor)->test(ExpenseReports::class)->call('openRequest', $report->id)
+            ->assertSee('awal.pdf')->assertSee('revisi.pdf')->assertSee('IDR 15.500,50')->assertSee('Perbaiki biaya');
     }
 
     public function test_voucher_numbers_continue_existing_references_and_are_scoped_to_the_department(): void

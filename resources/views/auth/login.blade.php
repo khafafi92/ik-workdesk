@@ -1,10 +1,10 @@
 <x-guest-layout>
     <section class="wd-login-card" aria-labelledby="login-title">
-        <div class="wd-login-card-heading">
-            <span class="wd-login-card-kicker">{{ __('Welcome back') }}</span>
-            <h2 id="login-title">{{ __('Sign In to Internal 9') }}</h2>
-            <p>{{ __('Use your company account.') }}</p>
-        </div>
+        <h1 id="login-title" class="wd-login-company" aria-label="{{ __('Sign In to Internal 9') }} · APCA Group">
+            <img src="{{ asset('img/brands/apca.png') }}" width="350" height="259" alt="APCA Tirta Engineering">
+            <img class="wd-login-company-name" src="{{ asset('img/brands/apca.png') }}" width="350" height="259" alt="" aria-hidden="true">
+            <span>GROUP</span>
+        </h1>
 
         <x-auth-session-status
             class="wd-login-status"

@@ -67,6 +67,7 @@ class ManagementAccessTest extends TestCase
         $actor->roles()->attach(Role::where('code', 'administrator')->value('id'));
         $user = User::factory()->create(['is_admin' => false]);
         app(UserAccessHierarchyService::class)->syncPrimaryRole($user, 'requester');
+        Livewire::actingAs($actor)->test(CreateUser::class)->assertOk();
         Livewire::actingAs($actor)->test(EditUser::class, ['record' => $user->id])
             ->fillForm(['access_level' => 'management', 'menu_access' => ['approvals' => ['legal-approval']]])
             ->call('save')->assertHasNoFormErrors();

@@ -1,0 +1,71 @@
+@import 'tailwindcss/theme.css' layer(theme) theme(inline);
+
+@source '../views/filament/pages/live-attendance.blade.php';
+@source '../views/filament/pages/live-attendance-report.blade.php';
+@source '../views/filament/pages/leave-requests.blade.php';
+
+.ik-hr {
+    @tailwind utilities source(none);
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.875rem;
+
+    :is(.grid, .flex) > * {
+        min-width: 0;
+    }
+
+    .hr-date-range, .hr-report-filters {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+    }
+
+    :is(input, select, textarea) {
+        max-width: 100%;
+        background-color: white;
+        color: #172b42;
+    }
+
+    :is(input, select, button) {
+        min-height: 44px;
+    }
+
+    button {
+        cursor: pointer;
+    }
+
+    button:disabled {
+        cursor: not-allowed;
+    }
+
+    :is(button, input, select, textarea, [tabindex]):focus-visible {
+        outline: 2px solid #005fcc;
+        outline-offset: 2px;
+    }
+
+    [role="region"] {
+        max-width: 100%;
+        overflow-x: auto;
+    }
+
+    th {
+        white-space: nowrap;
+    }
+
+    td {
+        overflow-wrap: normal;
+    }
+
+    td:last-child {
+        min-width: 12rem;
+        overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 40rem) {
+        .flex {
+            flex-wrap: wrap;
+        }
+    }
+}

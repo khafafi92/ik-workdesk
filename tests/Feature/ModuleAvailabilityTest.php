@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\ModuleAccessService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -51,6 +52,20 @@ class ModuleAvailabilityTest extends TestCase
         $this->assertContains('Collaboration', $visibleGroups);
         $this->assertContains('Pengadaan', $visibleGroups);
         $this->assertContains('Pengaturan Sistem', $visibleGroups);
+    }
+
+    public function test_module_settings_recheck_admin_access_on_the_next_request_in_the_same_session(): void
+    {
+        $user = User::factory()->create(['is_admin' => true]);
+        $url = ModuleAccessSettingsPage::getUrl();
+        Auth::login($user);
+        $this->withCookie(config('session.cookie'), session()->getId());
+        $this->get($url)->assertOk();
+
+        User::whereKey($user->id)->update(['is_admin' => false]);
+        Auth::forgetGuards();
+        $this->get($url)->assertForbidden();
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_administrator_can_disable_a_module_for_everyone_and_keep_settings_access(): void

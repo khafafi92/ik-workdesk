@@ -308,7 +308,7 @@ class HoApprovalsTest extends TestCase
         $this->assertFalse(Access::has($this->cbo, 'scm.request'));
         Livewire::actingAs($this->cbo)->test(SignatureProfile::class)->assertOk();
         Livewire::actingAs($this->cbo)->test(ScmApprovals::class)->call('open', $r->id)->assertHasNoErrors()
-            ->assertSee('Requested by')->assertSee('Menunggu Acknowledged by')->assertDontSee('Giliran Anda:');
+            ->assertSee('Requested by')->assertSee('Awaiting Acknowledged by')->assertDontSee('Your Turn:');
         $this->actingAs($this->cbo)->get(route('scm.signature-prepared', $r))->assertOk();
         $this->get(PurchaseRequests::getUrl(['permintaan' => $r->id]))->assertForbidden();
         $unassigned = $this->actor('DEMO Tidak ditugaskan');
@@ -317,12 +317,12 @@ class HoApprovalsTest extends TestCase
         $r = $this->decide($r);
         $step = $this->approvals->next($r);
         Livewire::actingAs($this->cbo)->test(ScmApprovals::class)->call('open', $r->id)
-            ->assertSee('Giliran Anda: Crosschecked by')->assertSee('Lewati Crosschecked by')
-            ->call('decide', $step->id, 'skip')->assertHasNoErrors()->assertSee('Giliran Anda: Approved by');
+            ->assertSee('Your Turn: Crosschecked by')->assertSee('Skip Crosschecked by')
+            ->call('decide', $step->id, 'skip')->assertHasNoErrors()->assertSee('Your Turn: Approved by');
         $r->refresh();
         $step = $this->approvals->next($r);
         Livewire::actingAs($this->cbo)->test(ScmApprovals::class)->call('open', $r->id)
-            ->call('decide', $step->id, 'sign')->assertHasNoErrors()->assertDontSee('Giliran Anda:')->assertSee('Menunggu penerimaan Purchasing Officer');
+            ->call('decide', $step->id, 'sign')->assertHasNoErrors()->assertDontSee('Your Turn:')->assertSee('Awaiting receipt by Head Office Procurement');
         $this->assertSame('submitted', $r->fresh()->status);
     }
 
@@ -333,11 +333,11 @@ class HoApprovalsTest extends TestCase
         $admin->roles()->attach(Role::firstOrCreate(['code' => 'system-admin'], ['name' => 'System Admin', 'is_active' => true]));
 
         $this->actingAs($admin)->get(ScmApprovals::getUrl())->assertOk()
-            ->assertSee('Persetujuan PR/SR')
+            ->assertSee('PR/SR Approvals')
             ->assertSee($request->number);
         $this->assertTrue(ScmApprovals::canAccess());
         $this->assertTrue(Access::approves($admin));
-        Livewire::actingAs($admin)->test(ScmApprovals::class)->call('open', $request->id)->assertSee('Tindakan Superuser');
+        Livewire::actingAs($admin)->test(ScmApprovals::class)->call('open', $request->id)->assertSee('Superuser Action');
         $step = $this->approvals->next($request);
         $this->upload($admin);
         $later = $request->approvals()->where('status', 'pending')->where('id', '!=', $step->id)->firstOrFail();
@@ -421,6 +421,23 @@ class HoApprovalsTest extends TestCase
         $this->rejects(fn () => $this->flow->saveDraft($this->requester, [...$data, 'requires_cbo3' => ! $high], $r->id, $r->version));
     }
 
+    public function test_signed_pr_explains_missing_ho_route_at_submit_and_stays_in_draft(): void
+    {
+        $this->approvals->route('KPMOG', $this->department->id)->delete();
+        $page = Livewire::actingAs($this->requester)->test(PurchaseRequests::class)
+            ->call('newDraft', 'KPMOG')->set('draft', $this->data(company: 'KPMOG'))
+            ->call('signPrepared')->assertHasNoErrors()->assertSee('signed on')
+            ->assertDontSee('Sign the Requested by field before submitting')
+            ->assertSee('You cannot submit this HO request yet.')
+            ->assertSee('Master Approval for PR, KPMOG, department '.$this->department->name)
+            ->assertSeeHtml('aria-describedby="scm-submission-issue"');
+        $page->call('submitRequest')->assertHasErrors('scm');
+        $request = Procurement::sole();
+        $this->assertTrue($request->hasPreparedSignature());
+        $this->assertSame('draft', $request->status);
+        $this->assertFalse($request->approvals()->exists());
+    }
+
     public function test_request_ui_defaults_to_cbo_and_choice_changes_require_signing_again(): void
     {
         $data = $this->data();
@@ -468,7 +485,7 @@ class HoApprovalsTest extends TestCase
         $route = $this->approvals->route('APCA', $this->department->id);
         Livewire::actingAs($this->scm)->test(ScmProcurement::class)->call('switchSection', 'settings')
             ->call('editApprovalRoute', $route->id)->set('approvalRoute.cbo3_id', '')
-            ->call('saveApprovalRoute')->assertHasNoErrors()->assertSee('belum ditetapkan');
+            ->call('saveApprovalRoute')->assertHasNoErrors()->assertSee('unassigned');
         $this->assertNull($route->fresh()->cbo3_id);
         $low = $this->pending();
         $low = $this->decide($low);
@@ -500,7 +517,7 @@ class HoApprovalsTest extends TestCase
         $this->rejects(fn () => $this->decide($request, 'skip'));
         $this->rejects(fn () => $this->approvals->decide($this->manager, $request->id, $request->version, $this->approvals->next($request)->id, 'sign'));
         $this->upload($spv);
-        Livewire::actingAs($spv)->test(ScmApprovals::class)->call('open', $request->id)->assertSee('Giliran Anda: Persetujuan SPV');
+        Livewire::actingAs($spv)->test(ScmApprovals::class)->call('open', $request->id)->assertSee('Your Turn: Supervisor Approval');
         $request = $this->decide($request);
         $this->assertSame('acknowledged', $this->approvals->next($request)->role);
         $this->assertSame($this->manager->id, $this->approvals->next($request)->user_id);
@@ -552,7 +569,7 @@ class HoApprovalsTest extends TestCase
         $this->assertFalse(Access::has($jerry, 'scm.request'));
         $this->assertTrue(Access::approves($jerry));
         Livewire::actingAs($jerry)->test(ScmApprovals::class)->call('open', $request->id)
-            ->assertSee('Giliran Anda: Acknowledged by');
+            ->assertSee('Your Turn: Acknowledged by');
         $this->assertSame('1', ScmApprovals::getNavigationBadge());
         $this->actingAs($this->cbo);
         $this->assertNull(ScmApprovals::getNavigationBadge());

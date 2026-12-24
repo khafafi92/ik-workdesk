@@ -316,6 +316,39 @@ class PublicVendorPortalTest extends TestCase
         $this->portal->resume($code);
     }
 
+    public static function portalCompanies(): array
+    {
+        return ['KPMOG' => ['KPMOG', 'NPWP'], 'APCA' => ['APCA', 'APCA_NPWP']];
+    }
+
+    #[DataProvider('portalCompanies')]
+    public function test_expiry_and_revocation_apply_to_existing_vendor_downloads(string $company, string $document): void
+    {
+        [$record, $token, $code] = $this->portal->register([
+            'name' => 'Vendor QA '.$company, 'company' => $company, 'provider_type' => 'keduanya',
+        ]);
+        if ($company === 'APCA') {
+            $this->enrollment->saveStep($record, $record->version, 1, [
+                ...$this->answers(1), 'apca_kind' => 'barang', 'apca_scale' => 'kecil',
+                'has_amendments' => 'no', 'is_producer' => 'no', 'imports_goods' => 'no',
+            ]);
+            $record->refresh();
+        }
+        $this->enrollment->upload($record, $record->version, $document, ['number' => 'QA-001'],
+            UploadedFile::fake()->createWithContent('qa.pdf', "%PDF-1.4\n%%EOF\n"));
+        $url = route('vendor.portal.download', ['token' => $token, 'file' => $record->files()->sole()->id]);
+        $this->get($url)->assertOk();
+
+        $record->update(['expires_at' => now()->subMinute()]);
+        $this->get($url)->assertGone();
+        [$resumed] = $this->portal->resume($code);
+        $this->get($url)->assertOk();
+
+        $this->enrollment->review($this->scm, $resumed->id, $resumed->version, 'revoke', null);
+        $this->get($url)->assertGone();
+        $this->post(route('vendor.resume'), ['access_code' => $code])->assertSessionHasErrors('access_code');
+    }
+
     public function test_expired_public_form_can_be_resumed_and_submitted_form_stays_locked(): void
     {
         [$record, $token, $code] = $this->register();

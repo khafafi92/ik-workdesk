@@ -125,8 +125,8 @@
 
                 <div class="availability-controls">
                     <div class="field">
-                        <label>{{ __('Period') }}</label>
-                        <select wire:model.live="selectedPeriodStart">
+                        <label for="availability-period">{{ __('Period') }}</label>
+                        <select id="availability-period" wire:model.live="selectedPeriodStart">
                             <option value="">{{ __('No period yet') }}</option>
                             @foreach($periods as $period)
                                 <option value="{{ $period['value'] }}">{{ $period['label'] }}</option>
@@ -136,8 +136,8 @@
 
                     <form wire:submit.prevent="createPeriod" class="availability-controls">
                         <div class="field">
-                            <label>{{ __('Make period until the 20th') }}</label>
-                            <input type="month" wire:model="newPeriodEndMonth">
+                            <label for="availability-month">{{ __('Make period until the 20th') }}</label>
+                            <input id="availability-month" type="month" wire:model="newPeriodEndMonth">
                         </div>
                         <button type="submit" class="btn btn-blue">
                             <i class="ti ti-calendar-plus" aria-hidden="true"></i> {{ __('Create Period') }}

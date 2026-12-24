@@ -32,13 +32,13 @@ class DashboardScmTrackingTest extends TestCase
         $this->request($requester, 'PR-UNSUBMITTED', 'draft');
 
         $this->actingAs($requester)->get('/panel')->assertOk()
-            ->assertSeeInOrder(['PR-APPROVAL', 'Posisi saat ini', 'Finance', 'Tahap proses', 'Menunggu tanda tangan (Acknowledged by)'])
+            ->assertSeeInOrder(['PR-APPROVAL', 'Current Assignment', 'Finance', 'Current Stage', 'Awaiting Signature (Acknowledged by)'])
             ->assertDontSeeText('PR-OTHER')
             ->assertDontSeeText('PR-UNSUBMITTED');
         $this->get('/panel/permintaan/pr?permintaan='.$request->id)->assertOk()->assertSeeText('PR-APPROVAL');
 
         $request->update(['status' => 'draft']);
-        $this->get('/panel')->assertOk()->assertSeeInOrder(['PR-APPROVAL', 'Engineering', 'Dikembalikan untuk revisi']);
+        $this->get('/panel')->assertOk()->assertSeeInOrder(['PR-APPROVAL', 'Engineering', 'Returned for Revision']);
     }
 
     public function test_processor_can_page_through_only_their_project_scope(): void
@@ -57,24 +57,24 @@ class DashboardScmTrackingTest extends TestCase
 
         $this->actingAs($processor)->get('/panel')->assertOk()
             ->assertSee('<h2 id="dashboard-pr-sr-heading">PR/SR</h2>', false)
-            ->assertSeeText('Halaman 1 dari 2')
-            ->assertSeeText('Pengumpulan penawaran')
+            ->assertSeeText('Page 1 of 2')
+            ->assertSeeText('Collecting Quotations')
             ->assertSeeText('PR-PROJECT-6')
             ->assertDontSeeText('PR-PROJECT-1')
             ->assertDontSeeText('PR-PENDING')
             ->assertDontSeeText('PR-APCA')
             ->assertDontSeeText('PR-HO')
             ->assertDontSeeText('PR-FINANCE')
-            ->assertDontSeeText('Purchasing Officer');
+            ->assertDontSeeText('Head Office Procurement');
 
         $lastPage = $this->get('/panel?pr-sr-page=2')->assertOk()
-            ->assertSeeText('Halaman 2 dari 2')
+            ->assertSeeText('Page 2 of 2')
             ->assertSeeText('PR-PROJECT-1')
             ->assertDontSeeText('PR-PROJECT-6');
         $this->assertMatchesRegularExpression('/<button\b(?=[^>]*\brel="next")(?=[^>]*\bdisabled="disabled")/', $lastPage->getContent());
 
         $this->get('/panel?pr-sr-page=99')->assertOk()
-            ->assertSeeText('Halaman 2 dari 2')
+            ->assertSeeText('Page 2 of 2')
             ->assertSeeText('PR-PROJECT-1');
 
         $dashboard = Livewire::test(Dashboard::class)
@@ -85,7 +85,7 @@ class DashboardScmTrackingTest extends TestCase
         $this->assertSame(['quotations' => 6], $dashboard->instance()->getDashboardData()['scmTracking']['statusCounts']->all());
 
         $dashboard->set('scmCompany', 'APCA')
-            ->assertSee('Tidak ada pengajuan PR/SR yang cocok dengan filter ini.')
+            ->assertSee('No PRs or SRs match these filters.')
             ->assertDontSee('PR-APCA');
         $this->assertTrue($dashboard->instance()->getDashboardData()['scmTracking']['statusCounts']->isEmpty());
     }
@@ -102,9 +102,9 @@ class DashboardScmTrackingTest extends TestCase
 
         $this->actingAs($requester);
         $dashboard = Livewire::test(Dashboard::class)
-            ->assertSee('Progres pengadaan')
-            ->assertSee('Diterima tim pengadaan')
-            ->assertSee('Penyusunan CBE')
+            ->assertSee('Procurement Progress')
+            ->assertSee('Received by Procurement')
+            ->assertSee('Preparing CBE')
             ->assertSee('SR-MY-PROJECT')
             ->assertDontSee('PR-MY-DRAFT')
             ->assertDontSee('PR-OTHER-COMPLETE');
@@ -167,7 +167,7 @@ class DashboardScmTrackingTest extends TestCase
         $this->request($officer, 'SR-PROJECT', 'submitted', ['kind' => 'SR', 'need_type' => 'PROJECT']);
 
         $this->actingAs($officer)->get('/panel')->assertOk()
-            ->assertSeeInOrder(['SR-HO', 'Posisi saat ini', 'Purchasing Officer', 'Tahap proses', 'Menunggu penerimaan'])
+            ->assertSeeInOrder(['SR-HO', 'Current Assignment', 'Head Office Procurement', 'Current Stage', 'Awaiting Receipt'])
             ->assertDontSeeText('SR-PROJECT');
         $this->get('/panel/purchasing-officer/pengadaan?permintaan='.$request->id)->assertOk()->assertSeeText('SR-HO');
 
@@ -189,11 +189,11 @@ class DashboardScmTrackingTest extends TestCase
         ]);
 
         $this->actingAs($processor)->get('/panel')->assertOk()
-            ->assertSeeInOrder(['PR-CBE', 'Finance', 'Menunggu persetujuan CBE (Acknowledged By)']);
+            ->assertSeeInOrder(['PR-CBE', 'Finance', 'Awaiting CBE Approval (Acknowledged By)']);
 
         $cbe->approvals()->where('status', 'pending')->update(['status' => 'signed']);
         $request->update(['status' => 'legal']);
-        $this->get('/panel')->assertOk()->assertSeeInOrder(['PR-CBE', 'SCM', 'Pengumpulan legalitas']);
+        $this->get('/panel')->assertOk()->assertSeeInOrder(['PR-CBE', 'SCM', 'Collecting Compliance Documents']);
     }
 
     private function actor(string $department, ?string $permission = null): User

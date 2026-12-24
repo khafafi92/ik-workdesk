@@ -51,8 +51,8 @@ class VendorDirectoryTest extends TestCase
         $record->forceFill(['answers' => [1 => ['name' => 'PT Cakrawala PENGUJIAN', 'email' => 'qa@example.test', 'phone' => '000-PENGUJIAN'], 2 => ['quality_system' => 'no']]])->save();
         $before = $record->fresh()->getAttributes();
         $this->actingAs($this->scm)->get(ScmVendorRegistrations::getUrl())->assertOk()
-            ->assertSee('PT Cakrawala PENGUJIAN')->assertSee('qa@example.test')->assertSee('Draft / belum dikirim')
-            ->assertSee('2 dari 5 bagian')->assertSee(route('scm.vendor-review', ['registration' => $record, 'dari' => 'data-vendor']))
+            ->assertSee('PT Cakrawala PENGUJIAN')->assertSee('qa@example.test')->assertSee('Draft / Not Submitted')
+            ->assertSee('2 of 5 sections')->assertSee(route('scm.vendor-review', ['registration' => $record, 'dari' => 'data-vendor']))
             ->assertDontSee($record->token_hash)->assertDontSee($record->portalAccess->code_hash);
         $this->assertSame($before, $record->fresh()->getAttributes());
         $this->assertSame(0, Vendor::count());
@@ -75,7 +75,7 @@ class VendorDirectoryTest extends TestCase
             ->call('clearFilters')->set('statusFilter', 'draft')->assertSee('Vendor Alpha PENGUJIAN')->assertDontSee('Vendor Beta PENGUJIAN')
             ->set('statusFilter', 'submitted')->assertSee('Vendor Beta PENGUJIAN')->assertDontSee('Vendor Gamma PENGUJIAN')
             ->call('clearFilters')->assertSee('Vendor Gamma PENGUJIAN')
-            ->set('search', 'tidak-ditemukan')->assertSee('Belum ada pendaftaran vendor sesuai pencarian');
+            ->set('search', 'tidak-ditemukan')->assertSee('No registrations match your search');
     }
 
     public function test_search_can_find_a_saved_email_and_a_linked_master_code(): void
@@ -100,7 +100,7 @@ class VendorDirectoryTest extends TestCase
         $older->portalAccess->update(['revoked_at' => now()]);
         $this->actingAs($this->scm);
         Livewire::test(ScmVendorRegistrations::class)->assertSee('Nama terbaru PENGUJIAN')->assertDontSee('Nama lama PENGUJIAN')
-            ->assertSee('Akses dicabut')->set('statusFilter', 'draft')->assertDontSee('Nama terbaru PENGUJIAN')
+            ->assertSee('Access Revoked')->set('statusFilter', 'draft')->assertDontSee('Nama terbaru PENGUJIAN')
             ->set('statusFilter', 'revoked')->assertSee('Nama terbaru PENGUJIAN');
     }
 
@@ -125,9 +125,9 @@ class VendorDirectoryTest extends TestCase
         $revoked->portalAccess->update(['revoked_at' => now()]);
 
         Livewire::actingAs($this->scm)->test(ScmVendorRegistrations::class)
-            ->assertSee('Periksa kiriman Kiriman aktif QA')
-            ->assertSee('Lihat data Kiriman kedaluwarsa QA')
-            ->assertDontSee('Periksa kiriman Kiriman kedaluwarsa QA')
+            ->assertSee('Review Submission Kiriman aktif QA')
+            ->assertSee('View Details Kiriman kedaluwarsa QA')
+            ->assertDontSee('Review Submission Kiriman kedaluwarsa QA')
             ->set('statusFilter', 'ready')
             ->assertSee('Kiriman aktif QA')->assertDontSee('Kiriman kedaluwarsa QA')->assertDontSee('Kiriman dicabut QA');
     }
@@ -141,13 +141,13 @@ class VendorDirectoryTest extends TestCase
         $parameters = ['bagian' => 'vendors', 'vendor' => $vendor->id];
         $scmUrl = ScmProcurement::getUrl($parameters);
         $this->actingAs($this->scm)->get(ScmVendorRegistrations::getUrl())->assertOk()->assertSee($scmUrl);
-        $this->get($scmUrl)->assertOk()->assertSee('Simpan profil vendor')->assertSee('Profil Master QA');
+        $this->get($scmUrl)->assertOk()->assertSee('Save Vendor Profile')->assertSee('Profil Master QA');
 
         $buyer = User::factory()->create(['is_admin' => false]);
         $buyer->directPermissions()->attach(Permission::where('code', 'ga.process')->sole()->id);
         $buyerUrl = PurchasingOfficer::getUrl($parameters);
         $this->actingAs($buyer)->get(ScmVendorRegistrations::getUrl())->assertOk()->assertSee($buyerUrl)->assertDontSee($scmUrl);
-        $this->get($buyerUrl)->assertOk()->assertSee('Simpan profil vendor')->assertSee('Profil Master QA');
+        $this->get($buyerUrl)->assertOk()->assertSee('Save Vendor Profile')->assertSee('Profil Master QA');
         $this->get($scmUrl)->assertForbidden();
     }
 
@@ -176,10 +176,10 @@ class VendorDirectoryTest extends TestCase
         $this->assertStringNotContainsString($code, $stored);
         $this->assertArrayNotHasKey('access_code', $record->portalAccess->toArray());
         $response = $this->actingAs($owner)->get(ScmVendorRegistrations::getUrl())->assertOk()->assertSee('Vendor ID Portal')->assertSee($code)
-            ->assertSee('Form #'.$record->id)->assertSee('Belum terbit; menunggu penerimaan SCM.');
+            ->assertSee('Form #'.$record->id)->assertSee('Pending SCM acceptance.');
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         $this->post(route('vendor.resume'), ['access_code' => $code])->assertRedirect(route('vendor.portal', ['token' => $token, 'step' => 1]));
-        $this->actingAs($this->scm)->get(ScmVendorRegistrations::getUrl())->assertOk()->assertDontSee($code)->assertDontSee('Terbitkan Vendor ID pengganti');
+        $this->actingAs($this->scm)->get(ScmVendorRegistrations::getUrl())->assertOk()->assertDontSee($code)->assertDontSee('Issue Replacement Vendor ID');
         Livewire::actingAs($owner)->test(ScmVendorRegistrations::class)->set('search', 'Form #'.$record->id)->assertSee('Vendor ID PENGUJIAN');
     }
 
@@ -208,7 +208,7 @@ class VendorDirectoryTest extends TestCase
         $file = $record->files()->create(['code' => 'NPWP', 'number' => 'DEMO', 'path' => 'vendor-registration/test.pdf', 'original_name' => 'test.pdf', 'mime' => 'application/pdf', 'size' => 8]);
         $before = $record->fresh()->only(['answers', 'context', 'status', 'vendor_id', 'company', 'expires_at']);
         $owner = User::factory()->create(['is_admin' => true]);
-        $this->actingAs($owner)->get(ScmVendorRegistrations::getUrl())->assertSee('Terbitkan Vendor ID pengganti')->assertDontSee($oldCode);
+        $this->actingAs($owner)->get(ScmVendorRegistrations::getUrl())->assertSee('Issue Replacement Vendor ID')->assertDontSee($oldCode);
         $this->assertSame($record->id, app(VendorPublicPortal::class)->resume($oldCode)[0]->id);
         Livewire::actingAs($owner)->test(ScmVendorRegistrations::class)->call('reissueVendorId', $record->id, $record->version)->assertHasNoErrors()->assertSee('Vendor ID Portal');
         $this->assertSame($before['answers'], $record->fresh()->answers);

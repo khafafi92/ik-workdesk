@@ -44,7 +44,7 @@ class Validation
             'items.*.name' => 'Material', 'items.*.specification' => 'Description General', 'items.*.quantity' => 'Qty',
             'items.*.unit' => 'Unit', 'lines.*.description' => 'Spesifikasi ditawarkan',
             'lines.*.quantity' => 'Jumlah ditawarkan', 'lines.*.unit' => 'Satuan ditawarkan', 'lines.*.price' => 'Harga satuan',
-            'lines.*.discount' => 'Diskon nominal', 'lines.*.tax' => 'Pajak nominal',
+            'lines.*.discount' => 'Diskon nominal', 'lines.*.tax' => 'Pajak nominal', 'vat_percent' => 'PPN efektif (%)',
             'expires_at' => 'Tanggal kedaluwarsa', 'issued_at' => 'Tanggal terbit', 'valid_until' => 'Masa berlaku penawaran',
             'candidate_id' => 'Kandidat vendor', 'followup_status' => 'Status tindak lanjut', 'requested_at' => 'Tanggal diminta',
             'selected_vendor_id' => 'Vendor terpilih', 'quotation_ids' => 'Versi penawaran', 'quotation_ids.*' => 'Versi penawaran',

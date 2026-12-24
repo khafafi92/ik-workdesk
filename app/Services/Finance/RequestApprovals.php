@@ -7,6 +7,7 @@ use App\Models\FinanceRequestPolicy;
 use App\Models\Scm\ApprovalPolicy;
 use App\Models\Scm\ApprovalRoute;
 use App\Models\User;
+use App\Services\ApprovalRequester;
 use App\Services\Scm\Access;
 use App\Services\Scm\ApprovalPolicies;
 use App\Services\Scm\Approvals;
@@ -48,19 +49,20 @@ class RequestApprovals
         };
     }
 
-    public function save(User $actor, string $company, string $kind, array $reviewers, int $version, int $departmentId = 0, ?int $expectedPolicyId = null): void
+    public function save(User $actor, string $company, string $kind, array $reviewers, int $version, int $departmentId = 0, ?int $expectedPolicyId = null, int $requesterId = 0): void
     {
         abort_unless(self::canConfigure($actor), 403);
         abort_unless(isset(self::STEPS[$kind]) && in_array($company, self::companies($kind), true), 422);
         Validator::make(['department' => $departmentId], [
             'department' => ['integer', Rule::when($departmentId !== 0, Rule::exists('departments', 'id'))],
         ])->validate();
-        $scope = ['company' => $company, 'kind' => $kind, 'approval_department_id' => $departmentId];
+        $scope = ['company' => $company, 'kind' => $kind, 'approval_department_id' => $departmentId, 'requester_id' => $requesterId];
         $reviewers = Validator::make(['reviewers' => $reviewers], [
             'reviewers' => 'required|array|list|size:'.count(self::steps($kind, $company)),
             'reviewers.*' => 'required|integer|distinct|exists:users,id',
         ], ['reviewers.*.distinct' => 'Pilih akun yang berbeda untuk setiap tahap.'])->validate()['reviewers'];
         $reviewers = array_values(array_map('intval', $reviewers));
+        ApprovalRequester::validate($requesterId, self::usesVoucherMaster($kind, $company) ? array_slice($reviewers, 1) : $reviewers);
         $users = User::with('employee')->findMany($reviewers)->keyBy('id');
         foreach ($reviewers as $step => $id) {
             if (! $users->get($id)?->isActiveForAccess()) {
@@ -98,7 +100,7 @@ class RequestApprovals
             }
             app(Workflow::class)->audit($actor, $policy, 'delete_finance_request_approval_policy', [
                 'company' => $company, 'kind' => $kind, 'approval_department_id' => $policy->approval_department_id,
-                'before' => $policy->reviewers, 'version' => $policy->version,
+                'requester_id' => $policy->requester_id, 'before' => $policy->reviewers, 'version' => $policy->version,
             ]);
             $policy->delete();
 
@@ -112,6 +114,7 @@ class RequestApprovals
         $masterKind = $usesVoucherMaster ? 'payment' : $request->kind;
         $policy = FinanceRequestPolicy::where(['company' => $request->company, 'kind' => $masterKind])
             ->whereIn('approval_department_id', [0, (int) $request->department_id])
+            ->whereIn('requester_id', [0, $request->requesterId()])->orderByDesc('requester_id')
             ->orderByDesc('approval_department_id')->first();
         $steps = self::steps($request->kind, $request->company);
         $reviewers = $policy?->reviewersForSteps() ?? [];
@@ -125,8 +128,12 @@ class RequestApprovals
             }
 
             throw ValidationException::withMessages(['request' => $policy
-                ? 'Lengkapi semua tahap approval di Master Approval SCM sebelum pengajuan dikirim.'
-                : 'Aturan approval belum tersedia di Master Approval SCM untuk perusahaan dan departemen ini. Hubungi pengelola Master Approval.']);
+                ? 'Lengkapi semua tahap approval di Master Approval sebelum pengajuan dikirim.'
+                : 'Aturan approval belum tersedia di Master Approval untuk perusahaan dan departemen ini. Hubungi pengelola Master Approval.']);
+        }
+        if ($usesVoucherMaster && (int) $reviewers[0] === $request->requesterId()) {
+            array_shift($reviewers);
+            array_shift($steps);
         }
         $users = User::with('employee')->findMany($reviewers)->keyBy('id');
 
@@ -151,6 +158,7 @@ class RequestApprovals
         $policy = app(ApprovalPolicies::class)->find($request->company, (int) $request->department_id, $source?->need_type ?? 'HO', $source ? 'PR' : 'ALL');
         if (! $source) {
             $policy ??= ApprovalPolicy::where('company', $request->company)
+                ->where('requester_id', 0)
                 ->where('department_id', (int) $request->department_id)
                 ->first();
         }
@@ -204,7 +212,7 @@ class RequestApprovals
             $user = $users->get($step['user_id']);
             if (! $user?->isActiveForAccess() || (int) $user->id === $request->requesterId()) {
                 throw ValidationException::withMessages([
-                    'request' => "Tahap {$step['label']} di Master Approval SCM memerlukan approver aktif yang berbeda dari pemohon.",
+                    'request' => "Tahap {$step['label']} di Master Approval memerlukan approver aktif yang berbeda dari pemohon.",
                 ]);
             }
 

@@ -11,7 +11,7 @@ class ApprovalPolicy extends Record
 
     protected function casts(): array
     {
-        return ['use_amount_escalation' => 'boolean', 'uses_legacy_routing' => 'boolean'];
+        return ['use_amount_escalation' => 'boolean', 'uses_legacy_routing' => 'boolean', 'require_ho_cbo' => 'boolean', 'decision_modes' => 'array'];
     }
 
     public function department()

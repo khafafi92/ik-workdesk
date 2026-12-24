@@ -23,6 +23,13 @@ class PortalApcaPost extends Model
 
     public const HSE_SCHEDULE = 'info_hse_jadwal_pemeriksaan';
 
+    public const PHOTO_GALLERY = 'photo_gallery';
+
+    public const PHOTO_GALLERY_CATEGORIES = [
+        'gallery_other_event' => 'Other Event',
+        'gallery_project' => 'Project',
+    ];
+
     public const GALLERY_CATEGORIES = [
         'gallery_hse_fire_drill' => 'Fire Drill',
         'gallery_hse_safety_induction' => 'Safety Induction',
@@ -67,7 +74,12 @@ class PortalApcaPost extends Model
             'form_apca' => 'Formulir · Form APCA',
             'form_kpmog' => 'Formulir · Form KPMOG',
         ],
-        'marketing_tools' => [],
+        'marketing_tools' => [
+            'company_kpmog' => 'KPMOG General Company',
+            'company_apca' => 'APCA General Company',
+            'steel_guide' => 'Manual Guide Penggunaan Marketing Tools Steel Solution',
+            'steel_solution' => 'MT Steel Solution',
+        ],
         'about_portal' => [],
         'pojok_serba_serbi' => [
             'informasi_tips' => 'Informasi & Tips Menarik',
@@ -114,10 +126,7 @@ class PortalApcaPost extends Model
         ],
         'pojok_serba_serbi' => [
             ['label' => 'Informasi & Tips Menarik', 'sub' => 'informasi_tips'],
-            ['label' => 'Photo Gallery', 'items' => [
-                ['label' => 'Other Event', 'sub' => 'gallery_other_event'],
-                ['label' => 'Project', 'sub' => 'gallery_project'],
-            ]],
+            ['label' => 'Photo Gallery', 'sub' => self::PHOTO_GALLERY],
         ],
     ];
 
@@ -196,22 +205,54 @@ class PortalApcaPost extends Model
         return in_array($ext, ['mp4', 'webm', 'mov', 'm4v'], true);
     }
 
+    public static function supportsDocuments(string $section, ?string $subSection): bool
+    {
+        return $section === 'qms' || ($section === 'pojok_serba_serbi' && $subSection === 'informasi_tips');
+    }
+
     public static function supportsVideoLink(string $section, ?string $subSection): bool
     {
-        return $section === 'pojok_serba_serbi' && in_array($subSection, ['gallery_other_event', 'gallery_project'], true);
+        return $section === 'pojok_serba_serbi' && isset(self::PHOTO_GALLERY_CATEGORIES[$subSection]);
+    }
+
+    public static function galleryCategories(?string $section): array
+    {
+        return match ($section) {
+            'hse' => self::GALLERY_CATEGORIES,
+            'pojok_serba_serbi' => self::PHOTO_GALLERY_CATEGORIES,
+            default => [],
+        };
     }
 
     public function externalVideo(): array
     {
         $content = (string) $this->content;
-        $video = ['url' => null, 'embed' => null, 'provider' => null, 'thumbnail' => null, 'content' => $content];
         if (! self::supportsVideoLink($this->section, $this->sub_section)) {
-            return $video;
+            return [...self::videoDetails(null), 'content' => $content];
         }
 
-        $url = Str::isUrl($this->video_url, ['http', 'https'])
-            ? $this->video_url
-            : null;
+        return self::videoDetails($this->video_url, $content);
+    }
+
+    public function externalVideos(): array
+    {
+        if (! self::supportsVideoLink($this->section, $this->sub_section)) {
+            return [];
+        }
+
+        $first = $this->externalVideo();
+        $second = self::videoDetails($this->video_url_2);
+
+        return array_filter([
+            'video' => $first['url'] ? $first : null,
+            'video-2' => $second['url'] && $second['url'] !== $first['url'] ? $second : null,
+        ]);
+    }
+
+    private static function videoDetails(?string $url, string $content = ''): array
+    {
+        $video = ['url' => null, 'embed' => null, 'provider' => null, 'thumbnail' => null, 'content' => $content];
+        $url = Str::isUrl($url, ['http', 'https']) ? $url : null;
         $candidate = $url ?? trim($content);
         if ($id = self::youtubeId($candidate)) {
             return ['url' => 'https://www.youtube.com/watch?v='.$id, 'embed' => "https://www.youtube-nocookie.com/embed/{$id}?autoplay=1&playsinline=1",
@@ -284,7 +325,9 @@ class PortalApcaPost extends Model
 
     public function thumbnailUrl(): string
     {
-        return $this->externalVideo()['thumbnail'] ?? $this->coverUrl();
+        $videos = $this->externalVideos();
+
+        return reset($videos)['thumbnail'] ?? $this->coverUrl();
     }
 
     public function coverUrl(): string
@@ -320,6 +363,9 @@ class PortalApcaPost extends Model
         $media = $this->photos ?? [];
         if ($this->isImageAttachment() || $this->isVideoAttachment()) {
             $media[] = null;
+        }
+        foreach ($this->externalVideos() as $anchor => $video) {
+            $media[] = ['video' => $video, 'anchor' => $anchor];
         }
 
         return $media;

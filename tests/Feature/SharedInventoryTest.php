@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\ItDeviceType;
+use App\Filament\Pages\FinancePayments;
 use App\Filament\Pages\Inventory;
 use App\Filament\Pages\PurchaseRequests;
 use App\Models\AtkDepartmentBalance;
@@ -17,6 +18,7 @@ use App\Models\InventoryReceipt;
 use App\Models\ItDevice;
 use App\Models\Permission;
 use App\Models\PermitCompany;
+use App\Models\Scm\Audit;
 use App\Models\Scm\Cbe;
 use App\Models\Scm\Procurement;
 use App\Models\Scm\ProjectNumbering;
@@ -26,6 +28,7 @@ use App\Models\User;
 use App\Services\AtkDepartmentStockService;
 use App\Services\AtkProcurementService;
 use App\Services\AtkWarehouseStockService;
+use App\Services\Finance\PoPayments;
 use App\Services\Inventory\AssetRegistration;
 use App\Services\Inventory\InventoryAccess;
 use App\Services\Inventory\InventoryBackfill;
@@ -33,10 +36,13 @@ use App\Services\Inventory\InventoryCatalogue;
 use App\Services\Inventory\InventoryStock;
 use App\Services\Inventory\ProcurementReceipt;
 use App\Services\Inventory\Warehouses;
+use App\Services\Scm\PurchaseOrders;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -144,6 +150,9 @@ class SharedInventoryTest extends TestCase
         app(InventoryStock::class)->allocateLegacy($this->admin, $atk, ['KPMOG' => '6', 'APCA' => '4'], $token);
         $this->assertSame('10.00', $atk->fresh()->current_stock);
         $stock = app(InventoryStock::class);
+        $this->rejects(fn () => $stock->allocateLegacy($this->admin, $atk, ['KPMOG' => '4', 'APCA' => '6'], $token));
+        $this->rejects(fn () => $stock->allocateLegacy($this->admin, $atk, ['KPMOG' => '6'], $token));
+        $this->rejects(fn () => $stock->allocateLegacy($this->admin, $this->item('atk')->atkItem, ['KPMOG' => '6', 'APCA' => '4'], $token));
         $this->assertSame(6.0, $stock->availableAtk($atk, app(Warehouses::class)->forContext('KPMOG', 'HO', null)->id));
         $this->assertSame(4.0, $stock->availableAtk($atk, app(Warehouses::class)->forContext('APCA', 'HO', null)->id));
         $this->assertSame(0.0, $stock->availableAtk($atk, app(Warehouses::class)->legacyAtk()->id));
@@ -373,6 +382,172 @@ class SharedInventoryTest extends TestCase
         $this->assertNotNull($device->fresh()->inventory_movement_id);
         $this->rejects(fn () => DB::transaction(fn () => app(AssetRegistration::class)->consume($this->admin, $device->fresh(), $balance->id)));
         $this->assertSame(1000, $balance->fresh()->quantity_milli);
+    }
+
+    public function test_cancelled_po_disappears_from_receipts_and_an_open_form_cannot_add_stock(): void
+    {
+        $request = $this->request($this->item());
+        $page = Livewire::actingAs($this->admin)->test(Inventory::class)->call('switchDataset', 'receipts')
+            ->assertSee($request->number)->call('openReceipt', $request->id)
+            ->set('receiptForm.reference', 'SJ-QA')->set('receiptLines.0.quantity', '1');
+        app(PoPayments::class)->cancelOrder($this->admin, $request->purchaseOrder->id, 'Pesanan dibatalkan pemasok');
+        $page->call('receive')->assertHasErrors('receipt');
+        Livewire::test(Inventory::class)->call('switchDataset', 'receipts')->assertDontSee($request->number)
+            ->call('switchDataset', 'requests')->assertSee($request->number)->assertDontSee('Catat barang diterima di gudang')
+            ->call('openReceipt', $request->id)->assertStatus(422);
+        $this->assertDatabaseCount('inventory_receipts', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertDatabaseCount('inventory_balances', 0);
+    }
+
+    public function test_goods_receipt_dates_are_bounded_by_the_order_date_and_today(): void
+    {
+        $request = $this->request($this->item());
+        $page = Livewire::actingAs($this->admin)->test(Inventory::class)->call('openReceipt', $request->id)
+            ->assertSeeHtml('min="'.today()->toDateString().'"')->assertSeeHtml('max="'.today()->toDateString().'"')
+            ->set('receiptForm.reference', 'SJ-QA')->set('receiptLines.0.quantity', '1');
+        foreach ([today()->subDay(), today()->addDay()] as $invalid) {
+            $page->set('receiptForm.received_on', $invalid->toDateString())->call('receive')->assertHasErrors('received_on');
+            $this->assertDatabaseCount('inventory_movements', 0);
+        }
+        $page->set('receiptForm.received_on', today()->toDateString())->call('receive')->assertHasNoErrors();
+        $this->assertSame(1000, InventoryBalance::sole()->quantity_milli);
+        $this->rejects(fn () => app(PoPayments::class)->cancelOrder($this->admin, $request->purchaseOrder->id, 'Pembatalan setelah diterima'));
+    }
+
+    public function test_invoice_check_compares_partial_receipts_and_active_bills_without_blocking_payment_or_late_invoices(): void
+    {
+        Storage::fake('scm');
+        app()->setLocale('id');
+        $request = $this->request($this->item(), quantity: 10000);
+        $item = $request->items()->sole();
+        $order = $request->purchaseOrder;
+        $order->update(['signed_path' => 'signed.pdf', 'signed_at' => now(), 'snapshot' => [
+            'currency' => 'IDR', 'evaluation' => ['total_minor' => 1000000], 'lines' => [[
+                'request_item_id' => $item->id, 'name' => $item->name, 'unit' => 'PCS', 'quantity_milli' => 10000, 'price_minor' => 100000,
+            ]],
+        ]]);
+        $receipt = $this->receive($request, '2');
+        $make = fn () => $order->payments()->create(['token' => (string) Str::uuid(), 'kind' => 'progress', 'timing' => 'after_receipt',
+            'description' => 'Termin QA', 'amount_minor' => 100000, 'currency' => 'IDR', 'status' => 'planned', 'created_by' => $this->admin->id]);
+        $pdf = fn () => UploadedFile::fake()->createWithContent('invoice.pdf', "%PDF-1.4\n%%EOF\n");
+        $service = app(PoPayments::class);
+        $pay = fn ($payment) => $service->recordPaid($this->admin, $payment->id, [
+            'paid_on' => today()->toDateString(), 'payment_reference' => 'TRANSFER-'.$payment->id,
+        ], $pdf(), null);
+        $term = $make();
+        $this->assertSame('paid', $pay($term)->status);
+        $page = Livewire::actingAs($this->admin)->test(FinancePayments::class)->call('openOrder', $order->id)
+            ->assertSee('Menunggu invoice')->call('prepareInvoice', $term->id)->set('lateInvoiceNumber', 'INV-01')
+            ->set('lateInvoiceFile', $pdf())->call('saveInvoice')->assertHasNoErrors()
+            ->assertSee('Invoice belum diperiksa')->call('prepareCheck', $term->id)
+            ->call('saveCheck')->assertHasErrors('invoiceLines')
+            ->set('invoiceLines.0.quantity', '10')->set('invoiceLines.0.price', '1000,01')->call('saveCheck')
+            ->assertHasNoErrors()->assertSee('Total tagihan melebihi penerimaan sebanyak 8 PCS')
+            ->assertSee('Selisih harga satuan')->assertSee('IDR 0,01')->assertSee('Periksa selisih invoice');
+        $this->assertSame('paid', $term->fresh()->status);
+        $this->assertSame(2000, $term->fresh()->invoice_check['result']['lines'][0]['accepted']);
+        $this->assertSame(2000, InventoryBalance::sole()->quantity_milli);
+        $one = [['quantity' => '1', 'price' => '1000']];
+        $this->rejects(fn () => $service->checkInvoice($this->admin, $order->id, $term->id, 0, $one));
+        $this->rejects(fn () => $service->checkInvoice($this->admin, $order->id, $term->id, 1, [1 => $one[0]]));
+        $page->set('invoiceLines.0.quantity', '1,5')->set('invoiceLines.0.price', '1000')->call('saveCheck')
+            ->assertHasNoErrors()->assertSee('Baris yang diisi sesuai');
+        $this->assertSame(2, $term->fresh()->invoice_check['version']);
+        $second = $make();
+        $service->attachInvoice($this->admin, $second->id, 'INV-02', $pdf());
+        $check = $service->checkInvoice($this->admin, $order->id, $second->id, 0, $one)->invoice_check;
+        $this->assertSame(500, $check['result']['lines'][0]['excess']);
+        $this->assertSame('paid', $pay($second)->status);
+        $this->assertSame(3, DB::table('finance_po_payment_events')->where('action', 'pencocokan_invoice_po')->count());
+        $receipt->update(['received_on' => today()->addDay()]);
+        $check = $service->checkInvoice($this->admin, $order->id, $second->id, 1, $one)->invoice_check;
+        $this->assertSame(0, $check['result']['lines'][0]['accepted']);
+        $this->assertSame(2500, $check['result']['lines'][0]['excess']);
+    }
+
+    public function test_only_first_signed_scan_is_accepted_after_goods_receipt(): void
+    {
+        Storage::fake('scm');
+        $request = $this->request($this->item());
+        $request->update(['status' => 'completed']);
+        foreach (['prepared', 'acknowledged', 'crosschecked', 'approved'] as $position => $role) {
+            $request->cbe->approvals()->create(['position' => $position, 'role' => $role, 'user_id' => $this->admin->id,
+                'assigned_name' => $this->admin->name, 'status' => 'signed']);
+        }
+        $request->legalCase()->create(['cbe_id' => $request->cbe->id, 'vendor_id' => $request->cbe->selected_vendor_id,
+            'scm_pic_id' => $this->admin->id, 'requested_at' => now(), 'completed_at' => now()]);
+        $request->purchaseOrder->update(['snapshot' => ['currency' => 'IDR', 'evaluation' => ['total_minor' => 1000000]]]);
+        $this->receive($request, '1');
+        $orders = app(PurchaseOrders::class);
+        $pdf = fn () => UploadedFile::fake()->createWithContent('scan.pdf', "%PDF-1.4\n%%EOF\n");
+        $request->refresh();
+        $this->rejects(fn () => $orders->uploadSigned($this->actor([]), $request->id, $request->version, $pdf()));
+        $updated = $orders->uploadSigned($this->admin, $request->id, $request->version, $pdf());
+        $path = $updated->purchaseOrder->signed_path;
+        $this->assertTrue($updated->purchaseOrder->isSigned());
+        $this->rejects(fn () => $orders->uploadSigned($this->admin, $updated->id, $updated->version, $pdf()));
+        $this->assertSame($path, $updated->purchaseOrder->refresh()->signed_path);
+        Storage::disk('scm')->assertExists($path);
+        $audit = Audit::where('action', 'unggah_po_ttd')->sole();
+        $this->assertTrue($audit->changes['after_receipt']);
+        $this->assertFalse($audit->changes['replaced']);
+        $plan = app(PoPayments::class)->plan($this->admin, $updated->purchaseOrder->id, [
+            'token' => (string) Str::uuid(), 'kind' => 'settlement', 'description' => 'Pelunasan barang',
+            'timing' => 'after_receipt', 'amount' => '10000', 'due_on' => today()->toDateString(),
+        ], null);
+        $this->assertSame('planned', $plan->status);
+    }
+
+    public function test_changed_retries_show_the_original_amount_in_the_inventory_form(): void
+    {
+        app()->setLocale('id');
+        $this->receive($this->request($this->item()), '5');
+        $balance = InventoryBalance::sole();
+        $page = Livewire::actingAs($this->admin)->test(Inventory::class)->call('openStock', $balance->id)
+            ->set('stockForm.operation', 'outgoing')->set('stockForm.quantity', '2')->set('stockForm.notes', 'QA')
+            ->call('saveStock')->assertHasNoErrors();
+        $page->set('stockForm.quantity', '3')->call('saveStock')->assertHasErrors('stock')
+            ->assertSee('Mutasi sejumlah 2 sudah tercatat. Perubahan tidak disimpan.');
+        $this->assertSame(3000, $balance->refresh()->quantity_milli);
+
+        $atk = $this->item('atk')->atkItem;
+        app(AtkWarehouseStockService::class)->incoming($atk, 3, $this->admin, 'Saldo lama QA');
+        $page->call('openAllocation', $atk->id)->set('allocation.KPMOG', '3')->call('allocate')->assertHasNoErrors()
+            ->set('allocation.KPMOG', '3,00')->call('allocate')->assertHasNoErrors()
+            ->set('allocation.KPMOG', '2')->set('allocation.APCA', '1')->call('allocate')->assertHasErrors('stock')
+            ->assertSee('Alokasi sudah tercatat untuk KPMOG (3) dan APCA (0). Perubahan tidak disimpan.');
+        $this->assertSame(1, InventoryMovement::where('type', 'allocation_out')->count());
+    }
+
+    public function test_stock_retries_compare_the_operation_actor_source_quantity_notes_and_destination(): void
+    {
+        $this->receive($this->request($this->item()), '5');
+        $source = InventoryBalance::sole();
+        $stock = app(InventoryStock::class);
+        $data = ['balance_id' => $source->id, 'quantity' => '2', 'notes' => 'Barang keluar', 'token' => (string) Str::uuid()];
+        $stock->transact($this->admin, 'outgoing', $data);
+        $stock->transact($this->admin, 'outgoing', [...$data, 'quantity' => '2,000']);
+        $this->rejects(fn () => $stock->transact($this->admin, 'outgoing', [...$data, 'quantity' => '3']));
+        $this->rejects(fn () => $stock->transact($this->admin, 'outgoing', [...$data, 'notes' => 'Koreksi']));
+        $this->rejects(fn () => $stock->transact($this->admin, 'incoming', $data));
+        $this->rejects(fn () => $stock->transact(User::factory()->create(['is_admin' => true]), 'outgoing', $data));
+        $this->assertSame(3000, $source->refresh()->quantity_milli);
+
+        $transfer = [...$data, 'quantity' => '1', 'token' => (string) Str::uuid()];
+        $stock->transact($this->admin, 'department_transfer', $transfer);
+        $stock->transact($this->admin, 'department_transfer', $transfer);
+        $target = InventoryBalance::where('id', '!=', $source->id)->sole();
+        $this->rejects(fn () => $stock->transact($this->admin, 'transfer', [...$transfer, 'destination_id' => $target->warehouse_id]));
+        $this->rejects(fn () => $stock->transact($this->admin, 'outgoing', [...$data, 'balance_id' => $target->id]));
+        $transfer = [...$transfer, 'token' => (string) Str::uuid(), 'destination_id' => $target->warehouse_id];
+        $stock->transact($this->admin, 'transfer', $transfer);
+        $stock->transact($this->admin, 'transfer', $transfer);
+        $project = app(Warehouses::class)->forContext('KPMOG', 'PROJECT', ProjectNumbering::firstOrFail()->id);
+        $this->rejects(fn () => $stock->transact($this->admin, 'transfer', [...$transfer, 'destination_id' => $project->id]));
+        $this->assertSame(1000, $source->refresh()->quantity_milli);
+        $this->assertSame(2000, $target->refresh()->quantity_milli);
+        $this->assertDatabaseCount('inventory_movements', 6);
     }
 
     public function test_inventory_forms_create_catalogue_receive_goods_and_render_each_dataset(): void

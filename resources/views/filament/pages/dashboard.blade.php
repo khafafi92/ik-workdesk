@@ -114,9 +114,9 @@
                 <div class="ik-panel-header">
                     <h2 id="dashboard-pr-sr-heading">PR/SR</h2>
                     @if ($scmTracking['modules'] !== [])
-                        <nav aria-label="Modul pengadaan">
+                        <nav aria-label="{{ __('Modul pengadaan') }}">
                             @foreach ($scmTracking['modules'] as $label => $url)
-                                <a href="{{ $url }}">{{ $label }}</a>
+                                <a href="{{ $url }}">{{ __($label) }}</a>
                             @endforeach
                         </nav>
                     @endif
@@ -124,20 +124,20 @@
 
                 <div class="ik-scm-tracking-filters ik-list-toolbar">
                     <div>
-                        <label for="dashboard-pr-sr-need">Jenis kebutuhan</label>
+                        <label for="dashboard-pr-sr-need">{{ __('Jenis kebutuhan') }}</label>
                         <x-filament::input.wrapper>
                             <x-filament::input.select id="dashboard-pr-sr-need" wire:model.live="scmNeedType">
-                                <option value="">Semua jenis</option>
+                                <option value="">{{ __('Semua jenis') }}</option>
                                 <option value="HO">HO</option>
                                 <option value="PROJECT">Project</option>
                             </x-filament::input.select>
                         </x-filament::input.wrapper>
                     </div>
                     <div>
-                        <label for="dashboard-pr-sr-company">Company</label>
+                        <label for="dashboard-pr-sr-company">{{ __('Perusahaan') }}</label>
                         <x-filament::input.wrapper>
                             <x-filament::input.select id="dashboard-pr-sr-company" wire:model.live="scmCompany">
-                                <option value="">Semua perusahaan</option>
+                                <option value="">{{ __('Semua perusahaan') }}</option>
                                 @foreach ($scmTracking['companies'] as $company)
                                     <option value="{{ $company }}">{{ $company }}</option>
                                 @endforeach
@@ -146,14 +146,14 @@
                     </div>
                 </div>
 
-                <p class="ik-scm-tracking-message" role="status" wire:loading.delay wire:target="scmNeedType,scmCompany">Memuat pengajuan PR/SR…</p>
+                <p class="ik-scm-tracking-message" role="status" wire:loading.delay wire:target="scmNeedType,scmCompany">{{ __('Memuat pengajuan PR/SR…') }}</p>
 
                 <section class="ik-scm-progress" aria-labelledby="dashboard-pr-sr-progress">
-                    <h3 id="dashboard-pr-sr-progress">Progres pengadaan</h3>
+                    <h3 id="dashboard-pr-sr-progress">{{ __('Progres pengadaan') }}</h3>
                     <dl class="scm-summary">
                         @foreach ($scmTracking['statusLabels'] as $status => $label)
                             <div>
-                                <dt>{{ $label }}</dt>
+                                <dt>{{ __($label) }}</dt>
                                 <dd>{{ $scmTracking['statusCounts'][$status] ?? 0 }}</dd>
                             </div>
                         @endforeach
@@ -162,16 +162,16 @@
 
                 @if ($scmTracking['requests']->isEmpty())
                     <p class="ik-scm-tracking-message" role="status">
-                        {{ $scmTracking['filtered'] ? 'Tidak ada pengajuan PR/SR yang cocok dengan filter ini.' : 'Belum ada pengajuan PR/SR yang dapat Anda lihat.' }}
+                        {{ __($scmTracking['filtered'] ? 'Tidak ada pengajuan PR/SR yang cocok dengan filter ini.' : 'Belum ada pengajuan PR/SR yang dapat Anda lihat.') }}
                     </p>
                 @else
-                    <div class="ik-list-table ik-scm-tracking-table" role="region" aria-label="Daftar pengajuan PR/SR" tabindex="0">
+                    <div class="ik-list-table ik-scm-tracking-table" role="region" aria-label="{{ __('Daftar pengajuan PR/SR') }}" tabindex="0">
                         <table role="table">
                             <thead role="rowgroup">
                                 <tr role="row">
-                                    <th scope="col" role="columnheader">Permintaan</th>
-                                    <th scope="col" role="columnheader">Posisi saat ini</th>
-                                    <th scope="col" role="columnheader">Tahap proses</th>
+                                    <th scope="col" role="columnheader">{{ __('Permintaan') }}</th>
+                                    <th scope="col" role="columnheader">{{ __('Posisi saat ini') }}</th>
+                                    <th scope="col" role="columnheader">{{ __('Tahap proses') }}</th>
                                 </tr>
                             </thead>
                             <tbody role="rowgroup">
@@ -188,11 +188,11 @@
                                             @endif
                                         </th>
                                         <td role="cell">
-                                            <span class="ik-scm-tracking-label" aria-hidden="true">Posisi saat ini</span>
+                                            <span class="ik-scm-tracking-label" aria-hidden="true">{{ __('Posisi saat ini') }}</span>
                                             {{ $request['position'] }}
                                         </td>
                                         <x-scm.request-status-cell :status="$request['status']" role="cell">
-                                            <span class="ik-scm-tracking-label" aria-hidden="true">Tahap proses</span>
+                                            <span class="ik-scm-tracking-label" aria-hidden="true">{{ __('Tahap proses') }}</span>
                                             {{ $request['stage'] }}
                                         </x-scm.request-status-cell>
                                     </tr>
@@ -204,16 +204,16 @@
 
                 @if ($scmTracking['requests']->hasPages())
                     @php($requests = $scmTracking['requests'])
-                    <nav class="ik-scm-tracking-pagination" aria-label="Halaman daftar PR/SR">
-                        <p aria-current="page">Halaman {{ $requests->currentPage() }} dari {{ $requests->lastPage() }}</p>
+                    <nav class="ik-scm-tracking-pagination" aria-label="{{ __('Halaman daftar PR/SR') }}">
+                        <p aria-current="page">{{ __('Halaman :current dari :total', ['current' => $requests->currentPage(), 'total' => $requests->lastPage()]) }}</p>
                         <div class="ik-scm-tracking-page-links">
                             <x-filament::button color="gray" :tag="$requests->onFirstPage() ? 'button' : 'a'"
                                 :href="$requests->previousPageUrl()" :disabled="$requests->onFirstPage()" :spa-mode="false" rel="prev">
-                                Sebelumnya
+                                {{ __('Sebelumnya') }}
                             </x-filament::button>
                             <x-filament::button color="gray" :tag="$requests->hasMorePages() ? 'a' : 'button'"
                                 :href="$requests->nextPageUrl()" :disabled="! $requests->hasMorePages()" :spa-mode="false" rel="next">
-                                Berikutnya
+                                {{ __('Berikutnya') }}
                             </x-filament::button>
                         </div>
                     </nav>
@@ -253,7 +253,7 @@
                 @foreach ($reminderGroups as $schedule => $group)
                     <section class="ik-reminder-lane" aria-labelledby="reminders-{{ $schedule }}">
                         <div class="ik-reminder-lane-head">
-                            <h3 id="reminders-{{ $schedule }}">{{ $group['label'] }}</h3>
+                            <h3 id="reminders-{{ $schedule }}">{{ __($group['label']) }}</h3>
                             <strong @class(['ik-list-state' => $data['reminderCounts'][$schedule] > 0])
                                 data-state="{{ $schedule === 'overdue' ? 'open' : 'waiting' }}">{{ $data['reminderCounts'][$schedule] }}</strong>
                         </div>
@@ -271,7 +271,7 @@
                                     </span>
                                 </div>
                             @empty
-                                <div class="ik-mini-empty">{{ $group['empty'] }}</div>
+                            <div class="ik-mini-empty">{{ __($group['empty']) }}</div>
                             @endforelse
                         </div>
                         @if ($data['reminderCounts'][$schedule] > 0)

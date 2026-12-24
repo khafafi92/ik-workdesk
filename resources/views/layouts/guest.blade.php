@@ -26,7 +26,7 @@
 
     <nav class="wd-login-websites" aria-label="{{ __('Company websites') }}">
         <a href="{{ route('portal-apca.index') }}">
-            Portal APCA
+            Portal Apca Group
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7 17 17 7M8 7h9v9" />
             </svg>

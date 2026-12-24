@@ -100,15 +100,33 @@ class InventoryStock
             $atk = AtkItem::lockForUpdate()->findOrFail($atk->id);
             $item = $atk->inventoryItem()->lockForUpdate()->firstOrFail();
             $legacy = app(Warehouses::class)->legacyAtk();
-            if (InventoryMovement::where('transaction_key', $token.'-KPMOG-out')->exists() || InventoryMovement::where('transaction_key', $token.'-APCA-out')->exists()) {
+            $amounts = [
+                'KPMOG' => Decimal::parse($quantities['KPMOG'] ?? '0', 2) * 10,
+                'APCA' => Decimal::parse($quantities['APCA'] ?? '0', 2) * 10,
+            ];
+            $existing = InventoryMovement::whereIn('transaction_key', [$token.'-KPMOG-out', $token.'-APCA-out'])
+                ->with('balance')->get()->keyBy('transaction_key');
+            if ($existing->isNotEmpty()) {
+                $saved = [];
+                foreach ($amounts as $company => $quantity) {
+                    $movement = $existing->get($token.'-'.$company.'-out');
+                    if ($movement && ($movement->type !== 'allocation_out' || (int) $movement->created_by !== $actor->id
+                        || (int) $movement->balance->inventory_item_id !== $item->id || (int) $movement->balance->warehouse_id !== $legacy->id)) {
+                        throw ValidationException::withMessages(['stock' => __('This transaction has already been recorded with different details. Check stock movements.')]);
+                    }
+                    $saved[$company] = -(int) $movement?->quantity_milli;
+                }
+                if ($amounts !== $saved) {
+                    throw ValidationException::withMessages(['stock' => __('Allocation already recorded for KPMOG (:kpmog) and APCA (:apca). Your changes were not saved.', [
+                        'kpmog' => Decimal::quantityInput($saved['KPMOG']), 'apca' => Decimal::quantityInput($saved['APCA']),
+                    ])]);
+                }
+
                 return;
             }
             $this->syncLegacyAtk($atk, (float) $atk->current_stock, (float) $atk->current_stock, $actor, $token.'-sync');
             $source = $this->balance($legacy, $item, null);
-            $total = 0;
-            foreach (['KPMOG', 'APCA'] as $company) {
-                $quantity = Decimal::parse($quantities[$company] ?? '0', 2) * 10;
-                $total += $quantity;
+            foreach ($amounts as $company => $quantity) {
                 if ($quantity === 0) {
                     continue;
                 }
@@ -117,7 +135,7 @@ class InventoryStock
                 $target = $this->balance($warehouse, $item, null);
                 $this->move($target, $quantity, 'allocation_in', $token.'-'.$company.'-in', $actor, 'Old office supplies balance mapping from the main warehouse.');
             }
-            if ($total === 0) {
+            if (array_sum($amounts) === 0) {
                 throw ValidationException::withMessages(['stock' => 'Fill in the amount allocated to KPMOG or APCA.']);
             }
         }, 3);
@@ -160,7 +178,21 @@ class InventoryStock
                 throw ValidationException::withMessages(['quantity' => 'The maximum number of office suppliess two decimals and devices must be intact.']);
             }
             $source = InventoryBalance::lockForUpdate()->findOrFail($source->id);
-            if (InventoryMovement::where('transaction_key', $data['token'].'-source')->exists()) {
+            $transfer = in_array($operation, ['transfer', 'department_transfer'], true);
+            $type = $transfer ? 'transfer_out' : $operation;
+            $delta = $operation === 'incoming' ? $quantity : -$quantity;
+            $key = $data['token'].'-source';
+            if ($existing = InventoryMovement::where('transaction_key', $key)->first()) {
+                if ((int) $existing->balance_id !== $source->id || (int) $existing->created_by !== $actor->id) {
+                    throw ValidationException::withMessages(['stock' => __('This transaction has already been recorded with different details. Check stock movements.')]);
+                }
+                if ($existing->type !== $type || (int) $existing->quantity_milli !== $delta || $existing->notes !== $data['notes']
+                    || ($transfer && ! $this->sameDestination($existing, $source, $operation, $data))) {
+                    throw ValidationException::withMessages(['stock' => __('A movement of :quantity has already been recorded. Your changes were not saved. Check stock movements.', [
+                        'quantity' => Decimal::quantityInput(abs((int) $existing->quantity_milli)),
+                    ])]);
+                }
+
                 return;
             }
             $source->load('warehouse');
@@ -170,9 +202,7 @@ class InventoryStock
             if ($operation === 'incoming' && $source->warehouse->kind === 'PROJECT' && ! $source->warehouse->project?->is_active) {
                 throw ValidationException::withMessages(['stock' => 'Project\'s down.']);
             }
-            $sign = $operation === 'incoming' ? 1 : -1;
-            $this->move($source, $quantity * $sign, in_array($operation, ['transfer', 'department_transfer'], true) ? 'transfer_out' : $operation, $data['token'].'-source', $actor, $data['notes']);
-            if (in_array($operation, ['transfer', 'department_transfer'], true)) {
+            if ($transfer) {
                 if ($operation === 'department_transfer') {
                     if (! $source->department_id) {
                         throw ValidationException::withMessages(['destination_id' => 'Saldo doesn\'t have a PR department yet.']);
@@ -184,9 +214,33 @@ class InventoryStock
                 if (! $warehouse->is_active || ($warehouse->kind === 'PROJECT' && ! $warehouse->project?->is_active) || $warehouse->legacy_atk || $warehouse->company !== $source->warehouse->company || $warehouse->id === $source->warehouse_id) {
                     throw ValidationException::withMessages(['destination_id' => 'Select another destination warehouse in the same entity.']);
                 }
+                $reference = $operation === 'department_transfer'
+                    ? ['reference_type' => 'department', 'reference_id' => $source->department_id]
+                    : ['reference_type' => 'warehouse', 'reference_id' => $warehouse->id];
+                $this->move($source, $delta, $type, $key, $actor, $data['notes'], $reference);
                 $target = $this->balance($warehouse, $item, $source->department_id);
                 $this->move($target, $quantity, 'transfer_in', $data['token'].'-destination', $actor, $data['notes']);
+            } else {
+                $this->move($source, $delta, $type, $key, $actor, $data['notes']);
             }
         }, 3);
+    }
+
+    private function sameDestination(InventoryMovement $existing, InventoryBalance $source, string $operation, array $data): bool
+    {
+        $department = $operation === 'department_transfer';
+        if ($existing->reference_type !== null && $existing->reference_type !== ($department ? 'department' : 'warehouse')) {
+            return false;
+        }
+        $target = InventoryMovement::where('transaction_key', $data['token'].'-destination')
+            ->where('type', 'transfer_in')->where('created_by', $existing->created_by)
+            ->where('quantity_milli', -(int) $existing->quantity_milli)->first()?->balance;
+        if (! $target || (int) $target->inventory_item_id !== (int) $source->inventory_item_id) {
+            return false;
+        }
+
+        return $department
+            ? $target->warehouse->code === $source->warehouse->code.'-DEPT-'.$source->department_id
+            : (int) $target->warehouse_id === (int) ($data['destination_id'] ?? 0);
     }
 }

@@ -126,9 +126,12 @@ class PortalApcaRust
                 }
                 $fields = array_filter($request->only([
                     'action', 'id', 'photo_id', 'section', 'sub_section', 'qms_group', 'title', 'summary',
-                    'content', 'video_url', 'event_start_date', 'event_end_date', 'event_start_time', 'event_end_time',
+                    'content', 'video_url', 'video_url_2', 'event_start_date', 'event_end_date', 'event_start_time', 'event_end_time',
                     'event_location', 'is_published', 'is_pinned',
                 ]), 'is_scalar');
+                if ($request->has('video_url_2') && $request->input('video_url_2') === null) {
+                    $fields['video_url_2'] = '';
+                }
                 $upstream = $client->post($endpoint, $fields);
             } else {
                 $upstream = $client->send($request->isMethod('HEAD') ? 'HEAD' : 'GET', $endpoint, ['query' => $query]);

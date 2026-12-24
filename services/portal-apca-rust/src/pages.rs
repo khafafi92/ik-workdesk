@@ -47,6 +47,14 @@ pub fn templates() -> Result<Environment<'static>, minijinja::Error> {
     for (name, source) in [
         ("layout.html", include_str!("../templates/layout.html")),
         ("feed.html", include_str!("../templates/feed.html")),
+        (
+            "about.html",
+            include_str!("../../../resources/views/portal-apca/about.html"),
+        ),
+        (
+            "marketing-tools.html",
+            include_str!("../../../resources/views/portal-apca/marketing-tools.html"),
+        ),
         ("article.html", include_str!("../templates/article.html")),
         (
             "components.html",
@@ -60,6 +68,42 @@ pub fn templates() -> Result<Environment<'static>, minijinja::Error> {
     Ok(env)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_templates_escape_untrusted_values() {
+        let mut env = templates().unwrap();
+        env.add_template("security-test.html", "{{ value }}")
+            .unwrap();
+        let html = env
+            .get_template("security-test.html")
+            .unwrap()
+            .render(json!({ "value": "<img src=x onerror=alert(1)>" }))
+            .unwrap();
+        assert_eq!(html, "&lt;img src=x onerror=alert(1)&gt;");
+    }
+
+    #[test]
+    fn tips_list_shows_the_attachment_name_or_publication_date() {
+        let env = templates().unwrap();
+        let html = env.get_template("feed.html").unwrap().render(json!({
+            "viewer": {}, "sidebar": {}, "tips": true, "heading": catalog::TIPS.1,
+            "posts": [
+                post_view(json!({"slug": "tips-pdf", "title": "Tips PDF", "attachment_name": "tips.pdf",
+                    "attachment_path": "files/tips.pdf"})),
+                post_view(json!({"slug": "tips-teks", "title": "Tips & trik", "published_at": "2026-12-16"}))
+            ]
+        })).unwrap();
+        assert!(html.contains("pa-tips-list"));
+        assert!(html.contains("Tips PDF<small>tips.pdf</small>"));
+        assert!(html.contains("Tips &amp; trik<small>16 Dec 2026</small>"));
+        assert_eq!(html.matches(">Detail</span>").count(), 2);
+        assert!(!html.contains("pa-news-thumb"));
+    }
+}
+
 pub fn render(
     state: &AppState,
     template: &str,
@@ -69,7 +113,11 @@ pub fn render(
     data["viewer"] = json!(viewer);
     data["year"] = json!(chrono::Utc::now().year());
     data["home_url"] = json!(HOME);
-    data["manage_url"] = json!(MANAGE);
+    data["manage_url"] = if data["tips"] == true {
+        json!(tips_editor_url())
+    } else {
+        json!(MANAGE)
+    };
     let html = state.templates.get_template(template)?.render(data)?;
     let mut response = Html(html).into_response();
     response.headers_mut().insert(
@@ -77,6 +125,10 @@ pub fn render(
         header::HeaderValue::from_static("private, no-store"),
     );
     Ok(response)
+}
+
+pub fn tips_editor_url() -> String {
+    query_url(MANAGE, &[("section", "pojok_serba_serbi"), ("sub", catalog::TIPS.0)])
 }
 
 #[derive(Default, Deserialize)]
@@ -119,23 +171,33 @@ pub async fn feed(
     let subsection = catalog::subsections(section)
         .into_iter()
         .find(|item| item.key == raw_sub);
-    let sub = subsection
-        .as_ref()
-        .map(|item| item.key.as_str())
-        .unwrap_or_default();
+    let (gallery_root, gallery_title) = match section {
+        "hse" => ("gallery_hse", "Galeri HSE"),
+        "pojok_serba_serbi" => (catalog::PHOTO_GALLERY, "Photo Gallery"),
+        _ => ("", ""),
+    };
+    let sub = if section == "pojok_serba_serbi" && raw_sub == gallery_root {
+        raw_sub
+    } else {
+        subsection.as_ref().map(|item| item.key.as_str()).unwrap_or_default()
+    };
     let search = query.q.as_deref().unwrap_or_default().trim();
     let page = query.page.unwrap_or(1).max(1);
     let docs = query.dokumen.as_deref() == Some("1");
     let general = sub == "gallery_hse" && query.umum.as_deref() == Some("1");
     let schedule = sub == catalog::SCHEDULE;
-    let gallery = sub.starts_with("gallery_hse");
-    let overview = sub == "gallery_hse" && !general && search.is_empty() && !docs && page == 1;
+    let tips = section == "pojok_serba_serbi" && sub == catalog::TIPS.0;
+    let categories = catalog::gallery_categories(section);
+    let gallery_category = catalog::label(categories, sub);
+    let gallery_root_selected = !sub.is_empty() && sub == gallery_root;
+    let gallery = gallery_root_selected || gallery_category.is_some();
+    let overview = gallery_root_selected && !general && search.is_empty() && !docs && page == 1;
     let home = section.is_empty() && search.is_empty() && !docs && page == 1;
     let data = store::feed(
         &state.db,
         store::FeedInput {
             section: (!section.is_empty()).then(|| section.to_owned()),
-            subsection: subsection.as_ref().map(|item| item.key.clone()),
+            subsection: (!sub.is_empty()).then(|| sub.to_owned()),
             subsection_prefix: !general && matches!(sub, "info_hse" | "gallery_hse"),
             documents_only: docs,
             search: search.to_owned(),
@@ -160,14 +222,14 @@ pub async fn feed(
         "Dokumen & Lampiran".to_owned()
     } else if general {
         "Dokumentasi Umum".to_owned()
-    } else if sub == "gallery_hse" {
-        "Galeri HSE".to_owned()
-    } else if gallery {
-        catalog::label(catalog::GALLERIES, sub)
-            .unwrap_or(sub)
-            .to_owned()
+    } else if gallery_root_selected {
+        gallery_title.to_owned()
+    } else if let Some(label) = gallery_category {
+        label.to_owned()
     } else if schedule {
         "Jadwal Pemeriksaan Kesehatan".to_owned()
+    } else if tips {
+        catalog::TIPS.1.to_owned()
     } else if section == "qms" && !sub.is_empty() {
         let label = &subsection.as_ref().unwrap().label;
         label.rsplit(" · ").next().unwrap_or(label).to_owned()
@@ -186,11 +248,11 @@ pub async fn feed(
         paginate(&source, &params, page, data.total, 10)
     };
     let groups = if overview {
-        catalog::GALLERIES.iter().filter_map(|&(key, label)| {
+        categories.iter().filter_map(|&(key, label)| {
             let albums: Vec<_> = data.gallery_albums.get(key).into_iter().flatten().cloned().map(post_view).collect();
             if key == "gallery_hse" && albums.is_empty() { return None; }
             let media = albums.iter().filter_map(|post| post["media"].as_array()).flatten().take(3).cloned().collect::<Vec<_>>();
-            let url = category_url("hse", key) + if key == "gallery_hse" { "&umum=1" } else { "" };
+            let url = category_url(section, key) + if key == "gallery_hse" { "&umum=1" } else { "" };
             Some(json!({"key": key, "label": label, "albums": albums, "media": media, "url": url}))
         }).collect::<Vec<_>>()
     } else {
@@ -206,10 +268,14 @@ pub async fn feed(
         "feed.html",
         &viewer,
         json!({
-            "title": if section.is_empty() { "Portal APCA" } else { &heading },
+            "title": if section.is_empty() { "Portal Apca Group" } else { &heading },
             "section": section, "section_title": section_title, "section_url": source,
             "sub": sub, "sub_filter": sub, "search": search, "docs": docs, "general": general,
-            "gallery": gallery, "overview": overview, "gallery_groups": groups, "schedule": schedule,
+            "show_about": section == "about_portal" && search.is_empty() && !docs,
+            "show_marketing": section == "marketing_tools" && sub.is_empty() && search.is_empty() && !docs && page == 1,
+            "gallery": gallery, "overview": overview, "gallery_groups": groups, "schedule": schedule, "tips": tips,
+            "gallery_back": (gallery && (!gallery_root_selected || general)).then(|| category_url(section, gallery_root)),
+            "gallery_title": gallery_title,
             "heading": heading, "lead": lead, "highlights": highlights, "posts": posts, "qms": qms,
             "pagination": pagination, "sidebar": sidebar(data.sidebar), "nav": navigation(section, sub),
         }),
@@ -234,6 +300,7 @@ pub async fn article(
         &viewer,
         json!({
             "title": post["title"], "post": post, "author": article.author, "article_page": true,
+            "tips": section == "pojok_serba_serbi" && sub == catalog::TIPS.0,
             "section": section, "section_url": section_url(section), "section_title": post["section_label"],
             "search": "", "related": article.related.into_iter().map(post_view).collect::<Vec<_>>(),
             "sidebar": sidebar(article.sidebar), "nav": navigation(section, sub),
@@ -326,7 +393,9 @@ fn navigation(section: &str, sub: &str) -> Vec<Value> {
                 }
             } else {
                 let menu_key = text(&menu, "key");
-                let current = menu_key == sub || (menu_key == "gallery_hse" && sub.starts_with("gallery_hse_"));
+                let current = menu_key == sub
+                    || (menu_key == "gallery_hse" && sub.starts_with("gallery_hse_"))
+                    || (menu_key == catalog::PHOTO_GALLERY && catalog::supports_video_link(key, sub));
                 menu["url"] = json!(category_url(key, menu_key));
                 menu["current"] = json!(current);
             }
@@ -418,49 +487,50 @@ pub fn paginate(
     json!({"pages": pages, "previous": (current > 1).then(|| page_url(current - 1)), "next": (current < last).then(|| page_url(current + 1))})
 }
 
+fn linked_video(link: Option<&str>, content: &str, anchor: &str) -> (Option<Value>, bool) {
+    let candidate = link.unwrap_or_else(|| content.trim());
+    if let Some(id) = catalog::youtube_id(candidate) {
+        return (Some(json!({
+            "anchor": anchor, "url": format!("https://www.youtube.com/watch?v={id}"),
+            "embed": format!("https://www.youtube-nocookie.com/embed/{id}?autoplay=1&playsinline=1"),
+            "thumbnail": format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"), "provider": "YouTube",
+        })), catalog::youtube_id(content.trim()).as_deref() == Some(id.as_str()));
+    }
+    if let Some((id, resource_key)) = catalog::drive_file(candidate) {
+        let base = format!("https://drive.google.com/file/d/{id}");
+        let query = resource_key.as_ref().map(|key| format!("?resourcekey={key}")).unwrap_or_default();
+        let thumbnail_key = resource_key.map(|key| format!("&resourcekey={key}")).unwrap_or_default();
+        return (Some(json!({
+            "anchor": anchor, "url": format!("{base}/view{query}"), "embed": format!("{base}/preview{query}"),
+            "thumbnail": format!("https://drive.google.com/thumbnail?id={id}&sz=w640{thumbnail_key}"), "provider": "Google Drive",
+        })), content.trim() == candidate);
+    }
+
+    (link.map(|url| json!({"anchor": anchor, "url": url})), false)
+}
+
 pub fn post_view(mut post: Value) -> Value {
     let section = text(&post, "section");
     let sub = text(&post, "sub_section");
     let post_url = format!("{HOME}/artikel/{}", encoded(text(&post, "slug")));
-    let mut video_link =
-        catalog::video_link(section, sub, text(&post, "video_url")).map(str::to_owned);
     let content = text(&post, "content");
     let mut display_content = content;
-    let mut video_embed = None;
-    let mut video_thumbnail = None;
-    let mut video_provider = None;
+    let mut videos = Vec::new();
     if catalog::supports_video_link(section, sub) {
-        let candidate = video_link.as_deref().unwrap_or_else(|| content.trim());
-        if let Some(id) = catalog::youtube_id(candidate) {
-            if catalog::youtube_id(content.trim()).as_deref() == Some(id.as_str()) {
-                display_content = "";
-            }
-            video_link = Some(format!("https://www.youtube.com/watch?v={id}"));
-            video_embed = Some(format!(
-                "https://www.youtube-nocookie.com/embed/{id}?autoplay=1&playsinline=1"
-            ));
-            video_thumbnail = Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
-            video_provider = Some("YouTube");
-        } else if let Some((id, resource_key)) = catalog::drive_file(candidate) {
-            if content.trim() == candidate {
-                display_content = "";
-            }
-            let base = format!("https://drive.google.com/file/d/{id}");
-            let query = resource_key
-                .as_ref()
-                .map(|key| format!("?resourcekey={key}"))
-                .unwrap_or_default();
-            let thumbnail_key = resource_key
-                .map(|key| format!("&resourcekey={key}"))
-                .unwrap_or_default();
-            video_link = Some(format!("{base}/view{query}"));
-            video_embed = Some(format!("{base}/preview{query}"));
-            video_thumbnail = Some(format!(
-                "https://drive.google.com/thumbnail?id={id}&sz=w640{thumbnail_key}"
-            ));
-            video_provider = Some("Google Drive");
+        let first = catalog::video_link(section, sub, text(&post, "video_url"));
+        let (primary, hide_content) = linked_video(first, content, "video");
+        if hide_content {
+            display_content = "";
+        }
+        videos.extend(primary);
+        let second = catalog::video_link(section, sub, text(&post, "video_url_2"));
+        if let Some(additional) = linked_video(second, "", "video-2").0
+            && !videos.iter().any(|video| video["url"] == additional["url"])
+        {
+            videos.push(additional);
         }
     }
+    let primary = videos.first().unwrap_or(&Value::Null);
     let attachment = !text(&post, "attachment_path").is_empty();
     let attachment_name = text(&post, "attachment_name");
     let kind = if attachment {
@@ -511,12 +581,23 @@ pub fn post_view(mut post: Value) -> Value {
             }
         )
     };
-    let thumbnail = video_thumbnail.as_ref().unwrap_or(&cover).clone();
+    let thumbnail = primary["thumbnail"].as_str().unwrap_or(&cover).to_owned();
     let mut media = photo_items.clone();
     if matches!(kind, "image" | "video") {
         media.push(
             json!({"kind": kind, "url": inline_url, "album_url": post_url, "name": post["title"]}),
         );
+    }
+    for (index, video) in videos.iter().enumerate() {
+        let url = if video["embed"].is_string() {
+            format!("{post_url}#{}", text(video, "anchor"))
+        } else {
+            text(video, "url").to_owned()
+        };
+        let number = if videos.len() > 1 { format!(" {}", index + 1) } else { String::new() };
+        media.push(json!({"kind": "linked_video", "url": url, "album_url": post_url,
+            "thumbnail": video["thumbnail"].as_str().unwrap_or(&cover), "cover": cover,
+            "name": format!("Tonton video{number} {}", text(&post, "title"))}));
     }
     let published = post["published_at"]
         .as_str()
@@ -540,10 +621,12 @@ pub fn post_view(mut post: Value) -> Value {
     post["section_url"] = json!(section_href);
     post["section_label"] = json!(section_label);
     post["category_url"] = json!(category_href);
-    post["video_link"] = json!(video_link);
-    post["video_embed"] = json!(video_embed);
-    post["video_provider"] = json!(video_provider);
-    post["video_thumbnail"] = json!(video_thumbnail);
+    post["video_link"] = primary["url"].clone();
+    post["video_embed"] = primary["embed"].clone();
+    post["video_provider"] = primary["provider"].clone();
+    post["video_thumbnail"] = primary["thumbnail"].clone();
+    post["video_anchor"] = primary["anchor"].clone();
+    post["videos"] = json!(videos);
     post["cover"] = json!(cover);
     post["article_content"] = article_content;
     post["sub_label"] = json!(sub_label);

@@ -46,11 +46,13 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
@@ -89,7 +91,7 @@ class ProcurementTest extends TestCase
         app(Signatures::class)->upload($this->requester, $this->signatureFile());
         app(Signatures::class)->upload($this->scm, $this->signatureFile());
         foreach (['APCA', 'KPMOG'] as $company) {
-            CbeApprovalPolicy::create(['company' => $company,
+            CbeApprovalPolicy::create(['company' => $company, 'need_type' => 'HO',
                 'acknowledger_id' => $this->user('scm.request')->id, 'crosschecker_id' => $this->user('scm.request')->id, 'approver_id' => $this->user('scm.request')->id]);
             ApprovalRoute::create(['company' => $company, 'department_id' => $this->department->id,
                 'acknowledger_id' => $this->user('scm.request')->id, 'cbo_id' => $this->user('scm.request')->id, 'cbo3_id' => $this->user('scm.request')->id]);
@@ -213,7 +215,7 @@ class ProcurementTest extends TestCase
     {
         for ($i = 1; $i <= 3; $i++) {
             $vendor = $this->flow->saveVendor($this->scm, ['code' => 'V'.$i, 'name' => 'Vendor fiktif '.$i, 'provider_type' => 'keduanya', 'is_active' => true]);
-            $r = $this->flow->addCandidate($this->scm, $r->id, $r->version, ['vendor_id' => $vendor->id, 'followup_status' => 'diminta']);
+            $r = $this->flow->addCandidate($this->scm, $r->id, $r->version, ['vendor_id' => $vendor->id]);
         }
 
         return $r;
@@ -278,10 +280,10 @@ class ProcurementTest extends TestCase
         }
 
         Livewire::actingAs($later->fresh())->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertDontSee('Tanda tangani sebagai Crosschecked By')->call('signCbe')->assertForbidden();
+            ->assertDontSee('Sign as Crosschecked By')->call('signCbe')->assertForbidden();
         Livewire::actingAs($first->fresh())->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertSee('Tanda tangani sebagai Acknowledged By')->call('signCbe')->assertHasNoErrors()
-            ->assertSee('Menunggu '.$later->name);
+            ->assertSee('Sign as Acknowledged By')->call('signCbe')->assertHasNoErrors()
+            ->assertSee('Waiting for '.$later->name);
         $this->assertSame('signed', $steps[0]->fresh()->status);
         $this->assertSame('pending', $steps[1]->fresh()->status);
     }
@@ -305,7 +307,7 @@ class ProcurementTest extends TestCase
         $this->assertSame($document->id, $request->legalCase->items()->sole()->vendor_document_id);
 
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertSee('Buat Purchase Order')->assertDontSee('Mulai pengumpulan legalitas');
+            ->assertSee('Create Purchase Order')->assertDontSee('Start Collecting Compliance Documents');
     }
 
     public static function unusableLegalDocuments(): array
@@ -331,7 +333,7 @@ class ProcurementTest extends TestCase
         $this->assertNull($request->legalCase);
 
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertSee('Mulai pengumpulan legalitas')->assertDontSee('Buat Purchase Order');
+            ->assertSee('Start Collecting Compliance Documents')->assertDontSee('Create Purchase Order');
     }
 
     public function test_opening_procurement_reuses_reviewed_vendor_documents_after_cbe_approval(): void
@@ -347,10 +349,10 @@ class ProcurementTest extends TestCase
         }
 
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)
-            ->assertSee('Buat Purchase Order');
+            ->assertSee('Create Purchase Order');
         $this->assertSame('completed', $request->fresh()->status);
         $page->call('showTab', 'po')
-            ->assertHasNoErrors()->assertSee('Nomor Purchase Order');
+            ->assertHasNoErrors()->assertSee('PO Number');
         $this->assertNotNull($request->fresh()->legalCase->completed_at);
     }
 
@@ -366,7 +368,7 @@ class ProcurementTest extends TestCase
             'document_type_id' => $type->id, 'number' => 'NIB-01', 'title' => 'NIB'], $this->pdf());
 
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'po')
-            ->assertHasNoErrors()->assertSee('Nomor Purchase Order');
+            ->assertHasNoErrors()->assertSee('PO Number');
         $this->assertSame('completed', $request->fresh()->status);
         $this->assertSame($document->id, $item->fresh()->vendor_document_id);
         $this->assertSame(1, VendorDocument::where('vendor_id', $document->vendor_id)->where('document_type_id', $type->id)->count());
@@ -842,6 +844,85 @@ class ProcurementTest extends TestCase
         $this->rejects(fn () => $this->flow->changeRequirement($this->scm, $r->id, $r->version, $type->id, false, 'Tidak boleh mengubah historis'));
     }
 
+    #[TestWith([10, 900000, 100000, 990000])]
+    #[TestWith([0, 0, 0, 0])]
+    public function test_goods_quotation_computes_vat_from_net_and_charges_and_carries_the_rate_to_po(int $rate, int $itemTax, int $extraTax, int $orderTax): void
+    {
+        $request = $this->vendors($this->sourcing());
+        [$first, $second, $third] = $request->candidates->values();
+        foreach ([$first, $second] as $candidate) {
+            VendorRegistration::create(['vendor_id' => $candidate->vendor_id, 'company' => 'APCA',
+                'token_hash' => hash('sha256', 'vat-'.$candidate->id), 'status' => 'accepted',
+                'answers' => [1 => ['non_pkp' => $candidate->is($first) ? 'no' : 'yes']],
+                'context' => [], 'expires_at' => now()->addDay()]);
+        }
+        $data = $this->quoteData($request, $first->id, '60000');
+        $data['lines'][0]['discount'] = '10000';
+        $data['lines'][0]['tax'] = '999999';
+        $data['lines'][1]['price'] = '5000';
+        $data['lines'][1]['discount'] = '0';
+        $data['extra'] = '10000';
+        $data['non_pkp'] = true;
+        $data['vat_percent'] = (string) $rate;
+        Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('showTab', 'quotes')
+            ->call('prepareQuotation', $first->id)->assertSet('quotation.vat_percent', '11')
+            ->set('quotation', $data)->assertSee(Decimal::money(10000000 + $itemTax + $extraTax))
+            ->set('quotation.vat_percent', '11')->assertSee('IDR 111.000,00')
+            ->set('quotation.vat_percent', '2,5')->assertSee('IDR 102.500,00')
+            ->call('prepareQuotation', $second->id)->assertSeeHtml('id="quotation-vat-disabled"')
+            ->assertDontSeeHtml('id="scm-quotation-vat_percent"');
+        foreach (['101', '-1', '11,555', '', 'invalid'] as $invalid) {
+            $this->rejects(fn () => $this->flow->saveQuotation($this->scm, $request->id, $request->version, [...$data, 'vat_percent' => $invalid]));
+        }
+        $request = $this->flow->saveQuotation($this->scm, $request->id, $request->version, $data);
+        $quote = $first->quotations()->sole();
+        $this->assertFalse($quote->non_pkp);
+        $this->assertSame($rate * 100, $quote->vat_basis_points);
+        $this->assertSame($itemTax, $quote->lines->sum('tax_minor'));
+        $this->assertSame($extraTax, $quote->extra_tax_minor);
+        $this->assertSame(10000000 + $itemTax + $extraTax, $quote->total_minor);
+        Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('prepareQuotation', $first->id)
+            ->assertSet('quotation.vat_percent', (string) $rate);
+        $request = $this->flow->saveQuotation($this->scm, $request->id, $request->version, [
+            ...$this->quoteData($request, $second->id), 'vat_percent' => '12', 'non_pkp' => false,
+        ]);
+        $nonPkp = $second->quotations()->sole();
+        $this->assertTrue($nonPkp->non_pkp);
+        $this->assertSame(0, $nonPkp->lines->sum('tax_minor') + $nonPkp->extra_tax_minor);
+        $request = $this->flow->saveQuotation($this->scm, $request->id, $request->version, [
+            ...$this->quoteData($request, $third->id), 'vat_percent' => '2,5',
+        ]);
+        $cbe = $this->cbeData($request);
+        $cbe['selected_vendor_id'] = $first->vendor_id;
+        $cbe['commercial_terms'][$quote->id] = ['discount' => '1000'];
+        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $cbe, true);
+        $this->actingAs($this->scm)->get(route('scm.print', $request->cbe))->assertOk()
+            ->assertSee('PPN '.$rate.'%')->assertSee('PPN 2.5%');
+        $request = $this->approveCbe($request);
+        $request = $this->flow->startLegal($this->scm, $request->id, $request->version);
+        $request = $this->flow->complete($this->scm, $request->id, $request->version);
+        $request = app(PurchaseOrders::class)->save($this->scm, $request->id, $request->version, [
+            'number' => 'PO/VAT/001', 'issued_at' => today()->toDateString(),
+            'supplier_address' => 'Alamat vendor uji', 'order_contact' => 'Kontak uji',
+            'delivery_terms' => 'Gudang pengujian', 'delivery_time' => '7 hari', 'payment_terms' => '30 hari', 'notes' => '',
+        ]);
+        $evaluation = $request->purchaseOrder->snapshot['evaluation'];
+        $this->assertFalse($evaluation['non_pkp']);
+        $this->assertSame($rate, $evaluation['vat_percent']);
+        $this->assertSame($orderTax, $evaluation['tax_minor']);
+        $this->assertSame(9900000 + $orderTax, $evaluation['total_minor']);
+    }
+
+    public function test_service_quotation_retains_nominal_tax(): void
+    {
+        $request = $this->quoted('SR');
+        $quote = $request->candidates->first()->quotations()->sole();
+        $this->assertNull($quote->vat_basis_points);
+        $this->assertSame(36237, (int) $quote->total_minor);
+    }
+
     public function test_money_is_exact_and_server_ignores_submitted_total(): void
     {
         $r = $this->vendors($this->sourcing());
@@ -849,7 +930,9 @@ class ProcurementTest extends TestCase
         $data['total_minor'] = 1;
         $r = $this->flow->saveQuotation($this->scm, $r->id, $r->version, $data);
         $quote = $r->candidates->first()->quotations->first();
-        $this->assertSame(36237, (int) $quote->total_minor);
+        $this->assertSame(39990, (int) $quote->total_minor);
+        $this->assertSame(1100, $quote->vat_basis_points);
+        $this->assertSame(3963, $quote->lines->sum('tax_minor') + $quote->extra_tax_minor);
         $this->assertSame(2, Decimal::gross(100, 20));
         $this->assertSame('IDR -1.234,56', Decimal::money(-123456));
         $this->assertSame('IDR -0,05', Decimal::money(-5));
@@ -906,7 +989,7 @@ class ProcurementTest extends TestCase
         $this->rejects(fn () => $this->flow->startLegal($this->scm, $r->id, $r->version));
         $r = $this->flow->receive($this->scm, $r->id, $r->version, $this->category->id);
         $r = $this->vendors($r);
-        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $r->id, $r->version, ['vendor_id' => $r->candidates->first()->vendor_id, 'followup_status' => 'diminta']));
+        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $r->id, $r->version, ['vendor_id' => $r->candidates->first()->vendor_id]));
         $this->rejects(fn () => $this->flow->saveCbe($this->scm, $r->id, $r->version, ['date' => today()->toDateString(), 'quotation_ids' => [], 'selected_vendor_id' => null], true));
     }
 
@@ -915,14 +998,104 @@ class ProcurementTest extends TestCase
         $request = $this->sourcing();
         $first = $this->flow->saveVendor($this->scm, ['code' => 'COMPANY-QA-A', 'name' => 'PT. Cakrawala PENGUJIAN', 'provider_type' => 'keduanya', 'is_active' => true]);
         $duplicate = $this->flow->saveVendor($this->scm, ['code' => 'COMPANY-QA-B', 'name' => '  pt cakrawala pengujian  ', 'provider_type' => 'keduanya', 'is_active' => true]);
-        $request = $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $first->id, 'followup_status' => 'diminta']);
+        $request = $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $first->id]);
         $before = $request->version;
-        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $duplicate->id, 'followup_status' => 'diminta']));
+        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $duplicate->id]));
         $this->assertSame(1, $request->candidates()->count());
         $this->assertSame($before, $request->fresh()->version);
         $this->actingAs($this->scm);
         Livewire::test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'quotes')
             ->assertViewHas('candidateVendors', fn ($vendors) => ! $vendors->contains('id', $first->id) && ! $vendors->contains('id', $duplicate->id));
+    }
+
+    #[DataProvider('kinds')]
+    public function test_candidates_can_be_saved_independently_and_quoted_without_contact_steps(string $kind): void
+    {
+        $request = $this->sourcing($kind);
+        $vendor = $this->flow->saveVendor($this->scm, ['code' => 'RFQ1', 'name' => 'Vendor RFQ', 'provider_type' => 'keduanya', 'is_active' => true]);
+        $another = $this->flow->saveVendor($this->scm, ['code' => 'RFQ2', 'name' => 'Vendor lain', 'provider_type' => 'keduanya', 'is_active' => true]);
+        Mail::fake();
+        $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('showTab', 'quotes')
+            ->assertDontSeeHtml('candidate.followup_status')->assertDontSeeHtml('candidate.requested_at')
+            ->set('candidate', ['vendor_id' => $vendor->id, 'followup_status' => 'diterima', 'requested_at' => '2020-01-01'])
+            ->call('addCandidate')->assertHasNoErrors()->assertSet('candidate.vendor_id', '')
+            ->assertSet('quotationCandidateId', 0)->assertDontSeeHtml('wire:submit="saveQuotation"')
+            ->assertSee('Not Requested')->assertSee('Mark as Requested')->assertSee('Follow Up')->assertSee('Add Vendor');
+
+        $candidate = $request->candidates()->sole();
+        $this->assertNull($candidate->requested_at);
+        $this->assertSame('quotations', $request->fresh()->status);
+        $page->call('prepareQuotation', $candidate->id)->set('quotation.number', 'QA-DRAFT')
+            ->set('candidate.vendor_id', $another->id)->call('addCandidate')->assertHasNoErrors()
+            ->assertSet('quotationCandidateId', $candidate->id)->assertSet('quotation.number', 'QA-DRAFT')
+            ->call('cancelQuotation')->assertSee('Enter Quotation')->assertSee('Vendors added: 2')
+            ->assertSee('Vendors with quotations: 0')->assertSee('Quotations still needed: 3');
+        $this->assertFalse($candidate->quotations()->exists());
+        $candidate->update(['followup_status' => 'ditindaklanjuti', 'requested_at' => '2020-01-01']);
+        $page->call('open', $request->id)->call('showTab', 'quotes')
+            ->assertSee('Followed Up')->assertSee('Not Requested')->assertSee('Follow Up')
+            ->call('prepareQuotation', $candidate->id)->set('quotation', $this->quoteData($request, $candidate->id))
+            ->call('saveQuotation')->assertHasNoErrors()->assertSee('Revise Quotation')->assertSee('Quotations still needed: 2')
+            ->assertDontSeeHtml('wire:click="followUpQuotation('.$candidate->id.')"');
+        $this->assertSame('2020-01-01', $candidate->fresh()->requested_at);
+        $this->assertSame(1, $candidate->quotations()->count());
+        $this->assertFalse($request->audits()->whereIn('action', ['minta_penawaran', 'tindak_lanjut_penawaran'])->exists());
+        Mail::assertNothingOutgoing();
+    }
+
+    #[DataProvider('kinds')]
+    public function test_request_and_repeat_follow_up_are_logged_without_sending_or_counting_a_quotation(string $kind): void
+    {
+        $request = $this->vendors($this->sourcing($kind));
+        [$first, $second, $third] = $request->candidates;
+        Mail::fake();
+        $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('showTab', 'quotes')
+            ->call('requestQuotation', $first->id)->assertHasNoErrors()->assertSee('Requested on')
+            ->call('requestQuotation', $first->id)->assertHasErrors('scm');
+        $requested = today()->toDateString();
+        $this->assertSame($requested, $first->fresh()->requested_at);
+        $this->assertSame('diminta', $first->fresh()->followup_status);
+        $this->rejects(fn () => $this->flow->recordQuotationContact($this->scm, $request->id, $request->version, $first->id, true));
+        $this->travel(1)->day();
+        $page->call('followUpQuotation', $first->id)->assertHasNoErrors()->assertSee('Followed Up')
+            ->call('followUpQuotation', $first->id)->assertHasNoErrors()
+            ->call('open', $request->id)->call('showTab', 'quotes')->assertSee('Follow-ups: 2.')
+            ->call('followUpQuotation', $second->id)->assertHasNoErrors()
+            ->assertSee('Vendors with quotations: 0')->assertSee('Quotations still needed: 3');
+        $this->assertSame('ditindaklanjuti', $first->fresh()->followup_status);
+        $this->assertSame($requested, $first->fresh()->requested_at);
+        $this->assertNull($second->fresh()->requested_at);
+        $this->assertSame('belum_diminta', $third->fresh()->followup_status);
+        $this->assertSame(2, $request->audits()->where('entity_id', $first->id)->where('action', 'tindak_lanjut_penawaran')->where('actor_id', $this->scm->id)->count());
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_three_distinct_quoted_vendors_trigger_cbe_guidance_and_revisions_only_count_once(): void
+    {
+        $request = $this->vendors($this->sourcing());
+        [$first, $second, $third] = $request->candidates;
+        foreach ([$first, $first, $second] as $candidate) {
+            $request = $this->flow->saveQuotation($this->scm, $request->id, $request->version, $this->quoteData($request, $candidate->id));
+        }
+        $this->assertSame('quotations', $request->status);
+        Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('showTab', 'quotes')
+            ->assertSee('Vendors with quotations: 2')->assertSee('Complete Vendor Quotations')
+            ->assertSee('Quotations still needed: 1')->assertSeeHtml('wire:click="followUpQuotation('.$third->id.')"')
+            ->call('followUpQuotation', $third->id)->assertHasNoErrors()->assertSee('Followed Up')
+            ->assertSee('Quotations still needed: 1')
+            ->call('showTab', 'cbe')->assertDontSeeHtml('wire:click="finalizeCbe"')->assertSee('Save CBE Draft')
+            ->call('showTab', 'quotes')
+            ->call('prepareQuotation', $third->id)->set('quotation', $this->quoteData($request, $third->id))
+            ->call('saveQuotation')->assertHasNoErrors()->assertSee('Vendors with quotations: 3')
+            ->assertDontSee('Quotations still needed')->assertDontSee('Follow Up')
+            ->assertSee('Review and Finalize CBE')->assertSee('Open CBE')
+            ->call('showTab', 'cbe')->assertSeeHtml('wire:click="finalizeCbe"');
+        $this->assertSame('evaluation', $request->fresh()->status);
+        $this->assertNull($request->fresh()->cbe);
+        $this->rejects(fn () => $this->flow->recordQuotationContact($this->scm, $request->id, $request->fresh()->version, $third->id, true));
     }
 
     #[DataProvider('kinds')]
@@ -935,7 +1108,7 @@ class ProcurementTest extends TestCase
         $inactive = $this->flow->saveVendor($this->scm, ['code' => 'CANDIDATE-INACTIVE', 'name' => 'Vendor tidak aktif', 'provider_type' => $providerType, 'is_active' => false]);
 
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'quotes')
-            ->assertSee('Tidak ada vendor lain yang bisa ditambahkan.')
+            ->assertSee('No other vendors are available.')
             ->assertDontSeeHtml('wire:submit="addCandidate"');
 
         $matching = $this->flow->saveVendor($this->scm, ['code' => 'CANDIDATE-MATCH', 'name' => 'Vendor sesuai', 'provider_type' => $providerType, 'is_active' => true]);
@@ -943,8 +1116,8 @@ class ProcurementTest extends TestCase
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'quotes')
             ->assertViewHas('candidateVendors', fn ($vendors) => $vendors->pluck('id')->sort()->values()->all() === [$matching->id, $both->id])
             ->set('candidate.vendor_id', $incompatible->id)->call('addCandidate')->assertHasErrors('scm')
-            ->assertSee('Untuk '.$kind.', pilih vendor dengan jenis penyedia '.ucfirst($providerType).' atau Barang dan jasa.')
-            ->set('candidate.vendor_id', $inactive->id)->call('addCandidate')->assertHasErrors('scm')->assertSee('Vendor ini sudah tidak aktif.')
+            ->assertSee($kind === 'SR' ? 'For an SR, select a vendor that supplies services or both goods and services.' : 'For a PR, select a vendor that supplies goods or both goods and services.')
+            ->set('candidate.vendor_id', $inactive->id)->call('addCandidate')->assertHasErrors('scm')->assertSee('This vendor is inactive.')
             ->set('candidate.vendor_id', $matching->id)->call('addCandidate')->assertHasNoErrors();
 
         $this->assertSame($matching->id, $request->candidates()->sole()->vendor_id);
@@ -957,18 +1130,18 @@ class ProcurementTest extends TestCase
         [$candidate, $other] = $request->candidates->values()->all();
         $field = 'quotationFiles.'.$candidate->id;
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'quotes')
-            ->call('prepareQuotation', $candidate->id)->assertSee('Penawaran: '.$candidate->vendor->name)
+            ->call('prepareQuotation', $candidate->id)->assertSee('Quotation: '.$candidate->vendor->name)
             ->assertSeeHtml('wire:model="'.$field.'"');
 
         $page->set('quotation', $this->quoteData($request, $other->id))
             ->set($field, UploadedFile::fake()->createWithContent('bukan-penawaran.txt', 'Isi dokumen uji'))
             ->call('saveQuotation')->assertHasErrors('file');
         $this->assertSame($request->version, $request->fresh()->version);
-        $this->assertSame('diminta', $candidate->fresh()->followup_status);
+        $this->assertNull($candidate->fresh()->requested_at);
         $this->assertFalse($candidate->quotations()->exists());
 
         $page->set($field, $this->pdf('penawaran-vendor.pdf'))->call('saveQuotation')->assertHasNoErrors()
-            ->assertSee('Dokumen penawaran: penawaran-vendor.pdf')->assertDontSeeHtml('wire:submit="uploadAttachment"');
+            ->assertSee('Quotation document: penawaran-vendor.pdf')->assertDontSeeHtml('wire:submit="uploadAttachment"');
         $quote = $candidate->quotations()->sole();
         $document = $quote->attachments()->sole();
         $this->assertSame($candidate->vendor_id, Quotation::findOrFail($document->quotation_id)->candidate->vendor_id);
@@ -978,7 +1151,7 @@ class ProcurementTest extends TestCase
 
         $page->call('prepareQuotation', $candidate->id)->assertSet('quotationFiles', [])
             ->set($field, $this->pdf('revisi-vendor.pdf'))->call('saveQuotation')->assertHasNoErrors()
-            ->assertSee('Dokumen penawaran: revisi-vendor.pdf');
+            ->assertSee('Quotation document: revisi-vendor.pdf');
         $this->assertSame('penawaran-vendor.pdf', $quote->attachments()->sole()->original_name);
         $this->assertSame('revisi-vendor.pdf', $candidate->quotations()->where('version', 2)->sole()->attachments()->sole()->original_name);
 
@@ -1036,8 +1209,8 @@ class ProcurementTest extends TestCase
 
         $vendor = $this->flow->saveVendor($this->scm, ['code' => 'V4', 'name' => 'Vendor spesifikasi sesuai', 'provider_type' => 'barang', 'is_active' => true]);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
-            ->call('open', $request->id)->call('showTab', 'quotes')->assertSee('Tambah kandidat')
-            ->set('candidate', ['vendor_id' => $vendor->id, 'requested_at' => today()->toDateString(), 'followup_status' => 'diminta'])
+            ->call('open', $request->id)->call('showTab', 'quotes')->assertSee('Add Vendor')
+            ->set('candidate.vendor_id', $vendor->id)
             ->call('addCandidate')->assertHasNoErrors();
         $request = $request->fresh();
         $this->assertSame('evaluation', $request->status);
@@ -1054,16 +1227,36 @@ class ProcurementTest extends TestCase
         $this->assertGreaterThan(min(array_column($request->cbe->snapshot['quotes'], 'total_minor')), $request->cbe->final_minor);
         $this->actingAs($this->scm)->get(route('scm.print', $request->cbe))->assertOk()
             ->assertSee($request->number)->assertSee($vendor->name)->assertSee($data['selection_reason']);
-        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $vendor->id, 'followup_status' => 'diminta']));
+        $this->rejects(fn () => $this->flow->addCandidate($this->scm, $request->id, $request->version, ['vendor_id' => $vendor->id]));
         $request = $this->approveCbe($request);
         $request = $this->flow->startLegal($this->scm, $request->id, $request->version);
         $this->assertSame($vendor->id, $request->legalCase->vendor_id);
         $this->assertSame($request->cbe->id, $request->legalCase->cbe_id);
     }
 
+    public function test_ho_cbe_keeps_draft_until_the_company_has_an_ho_approval_rule(): void
+    {
+        $request = $this->quoted();
+        $policy = CbeApprovalPolicy::where('company', $request->company)->sole();
+        $policy->update(['need_type' => 'PROJECT']);
+        $data = $this->cbeData($request);
+        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data);
+        Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
+            ->call('open', $request->id)->call('showTab', 'cbe')
+            ->assertSee('Head Office Procurement')->assertSee('You can still save a draft.');
+        $this->rejects(fn () => $this->flow->saveCbe($this->scm, $request->id, $request->version, $data, true));
+        $this->assertSame('draft', $request->fresh()->cbe->status);
+        $this->assertSame(0, $request->cbe->approvals()->count());
+        $policy->replicate()->fill(['need_type' => 'HO', 'crosschecker_id' => null])->save();
+        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data, true);
+        $this->assertSame('skipped', $request->cbe->approvals()->where('role', 'crosschecked')->sole()->status);
+    }
+
     public function test_cbe_uses_request_number_and_freezes_project_name_from_numbering_master(): void
     {
         $request = $this->quoted();
+        $policy = CbeApprovalPolicy::where('company', $request->company)->where('need_type', 'HO')->sole();
+        $policy->replicate()->fill(['need_type' => 'PROJECT'])->save();
         $master = ProjectNumbering::where('code', 'COMP-19E001')->sole();
         $request->update(['need_type' => 'PROJECT', 'project_numbering_id' => $master->id, 'location' => 'Lokasi pengiriman']);
         $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $this->cbeData($request));
@@ -1133,13 +1326,13 @@ class ProcurementTest extends TestCase
         $this->scm->directPermissions()->attach(Permission::where('code', 'scm.material-register')->firstOrFail());
         $this->scm = $this->scm->fresh();
         Livewire::actingAs($this->scm)->test(ScmSelectedVendorItems::class)
-            ->assertSee($request->number)->assertSee('Item satu')->assertSee('Description general')->assertSee('Harga satuan')
-            ->set('search', 'PR-TIDAK-ADA')->assertDontSee('Item satu')->assertSee('Tidak ada nomor PR yang cocok')
+            ->assertSee($request->number)->assertSee('Item satu')->assertSee('Description general')->assertSee('Unit Price')
+            ->set('search', 'PR-TIDAK-ADA')->assertDontSee('Item satu')->assertSee('No accessible PR numbers match')
             ->call('clearFilters')->assertSet('search', '')->assertSee('Item satu');
         $this->actingAs($this->scm)->get(ScmSelectedVendorItems::getUrl())->assertOk();
         Livewire::actingAs($this->user('scm.request'))->test(ScmSelectedVendorItems::class)->assertForbidden();
         Livewire::actingAs($this->user('scm.material-register'))->test(ScmSelectedVendorItems::class)
-            ->assertDontSee($request->number)->assertSee('Belum ada item PR');
+            ->assertDontSee($request->number)->assertSee('No PR items');
         Livewire::actingAs($this->user('scm.configure'))->test(ScmSelectedVendorItems::class)->assertForbidden();
     }
 
@@ -1151,11 +1344,11 @@ class ProcurementTest extends TestCase
         $page = Livewire::actingAs($this->scm)->test(ScmSelectedVendorItems::class)->assertSee('Item satu');
         Schema::rename('scm_request_items', 'qa_unavailable_request_items');
         try {
-            $page->call('$refresh')->assertSee('Rekap material PR belum dapat dimuat')->assertSee('Muat ulang data');
+            $page->call('$refresh')->assertSee('Could not load PR materials')->assertSee('Reload');
         } finally {
             Schema::rename('qa_unavailable_request_items', 'scm_request_items');
         }
-        $page->call('$refresh')->assertDontSee('Rekap material PR belum dapat dimuat')->assertSee('Item satu');
+        $page->call('$refresh')->assertDontSee('Could not load PR materials')->assertSee('Item satu');
     }
 
     public function test_cbe_selected_price_tracks_live_vendor_and_commercial_terms(): void
@@ -1195,7 +1388,7 @@ class ProcurementTest extends TestCase
         $quotes[2]->lines()->update(['price_minor' => 5000]);
         $data = $this->cbeData($request);
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')->set('cbeForm', $data)
-            ->assertSee('Rekomendasi harga sistem')->assertSet('cbeForm.selected_vendor_id', $data['selected_vendor_id'])
+            ->assertSee('Recommended Price')->assertSet('cbeForm.selected_vendor_id', $data['selected_vendor_id'])
             ->call('useCbeRecommendation')->assertHasNoErrors()->assertSet('cbeForm.selected_vendor_id', $quotes[2]->candidate->vendor_id)
             ->assertSet('cbeForm.selection_reason', $data['selection_reason']);
         $page->set('cbeForm.selected_vendor_id', $quotes[1]->candidate->vendor_id)
@@ -1225,7 +1418,7 @@ class ProcurementTest extends TestCase
         $request = $this->quoted();
         $data = $this->cbeData($request);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')->set('cbeForm', $data)
-            ->assertSee('Harga terendah sama pada beberapa vendor.')
+            ->assertSee('Several vendors share the lowest total.')
             ->call('useCbeRecommendation')->assertHasErrors('scm')->assertSet('cbeForm.selected_vendor_id', $data['selected_vendor_id']);
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $request->id)
             ->call('useCbeRecommendation')->assertForbidden();
@@ -1246,7 +1439,7 @@ class ProcurementTest extends TestCase
         $data = $this->cbeData($request);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
             ->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertSee('Belum ada penawaran yang dipilih')
+            ->assertSee('No quotations selected')
             ->set('cbeForm', $data)->call('saveCbe')->assertHasNoErrors()
             ->assertSee('SUMMARY OF BIDS')->assertSee('Proyek uji CBE')->assertSee('15/11/2026');
 
@@ -1275,7 +1468,7 @@ class ProcurementTest extends TestCase
         $this->assertSame(4, $xpath->query('//div[contains(@class,"scm-cbe-signature-space")]')->length);
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
             ->call('open', $request->id)->call('showTab', 'cbe')
-            ->assertSee('Proyek uji CBE')->assertDontSee('Proyek berubah')->assertDontSee('Simpan draft CBE');
+            ->assertSee('Proyek uji CBE')->assertDontSee('Proyek berubah')->assertDontSee('Save CBE Draft');
     }
 
     public function test_cbe_comment_can_be_saved_reopened_and_frozen_without_editing_pr_notes(): void
@@ -1327,7 +1520,7 @@ class ProcurementTest extends TestCase
         $request->update(['estimated_total_minor' => null]);
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)->call('showTab', 'cbe')
             ->set('cbeForm', $this->cbeData($request))->assertSee('Total Budget pada PR/SR belum diisi.')
-            ->assertDontSee('Belum dapat dibandingkan');
+            ->assertDontSee('The quotations use different currencies');
         $doc = new \DOMDocument;
         @$doc->loadHTML($page->html());
         $cells = (new \DOMXPath($doc))->query('//tr[@data-cbe-row="difference"]/td[contains(@class,"scm-cbe-money")]');
@@ -1366,7 +1559,7 @@ class ProcurementTest extends TestCase
         $html = view('scm.cbe-print', ['cbe' => $legacy])->render();
         $this->assertStringContainsString('SUMMARY OF BIDS', $html);
         $this->assertStringContainsString('Belum dicatat', $html);
-        $this->assertStringContainsString('USD 362,37', $html);
+        $this->assertStringContainsString('USD 399,90', $html);
         $this->assertStringNotContainsString('PPN 11%', $html);
     }
 
@@ -1381,11 +1574,11 @@ class ProcurementTest extends TestCase
         $original = Quotation::with('lines')->findOrFail($first)->toArray();
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)
             ->call('open', $request->id)->call('showTab', 'cbe')->set('cbeForm', $data)
-            ->assertSee('PPN 11%')->assertSee('Non PKP: PPN tidak aktif')
+            ->assertSee('PPN 11%')->assertSee(__('Non PKP: PPN tidak aktif'))
             ->call('saveCbe')->assertHasNoErrors()
             ->assertSet('cbeForm.commercial_terms.'.$first.'.non_pkp', true)
             ->assertSet('cbeForm.commercial_terms.'.$first.'.discount', '10,00');
-        $page->call('finalizeCbe')->assertHasNoErrors()->assertDontSee('Simpan draft CBE');
+        $page->call('finalizeCbe')->assertHasNoErrors()->assertDontSee('Save CBE Draft');
         $request = $request->fresh();
         $pendingNames = $request->cbe->approvals()->where('status', 'pending')->pluck('assigned_name');
         $printed = $this->actingAs($this->scm)->get(route('scm.print', $request->cbe))->assertOk();
@@ -1402,30 +1595,72 @@ class ProcurementTest extends TestCase
         $this->actingAs($this->scm)->get(route('scm.print', $request->cbe))->assertOk()
             ->assertSee('PPN 11%')->assertDontSee('PPN 15%')->assertSee('Non PKP')->assertSee('Rp 350,27');
         $this->get(route('scm.selected-quotation', $request->cbe))->assertOk()
-            ->assertSee('Total setelah evaluasi CBE: IDR 350,27')->assertSee('Total penawaran: IDR 362,37');
+            ->assertSee('Total setelah evaluasi CBE: IDR 350,27')->assertSee('Total penawaran: IDR 399,90');
         $this->rejects(fn () => $this->flow->saveCbe($this->scm, $request->id, $request->version, $data));
     }
 
-    public function test_non_pkp_registration_defaults_cbe_but_keeps_explicit_overrides(): void
+    public function test_registered_non_pkp_controls_cbe_preview_recommendation_and_saved_terms(): void
     {
         $request = $this->quoted();
         $data = $this->cbeData($request);
-        $quote = Quotation::with('candidate')->findOrFail($data['quotation_ids'][0]);
-        VendorRegistration::create(['vendor_id' => $quote->candidate->vendor_id, 'company' => 'APCA',
-            'token_hash' => hash('sha256', 'non-pkp-test'), 'status' => 'accepted', 'answers' => [1 => ['non_pkp' => 'yes']],
-            'context' => [], 'expires_at' => now()->addDay()]);
+        [$first, $second, $third] = $data['quotation_ids'];
+        $quotes = Quotation::with('candidate')->findMany($data['quotation_ids'])->keyBy('id');
+        $data['commercial_terms'] = [$first => ['non_pkp' => false, 'discount' => '10'], $second => ['non_pkp' => true]];
+        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data);
+
+        foreach ([$first => 'yes', $second => 'no', $third => null] as $id => $answer) {
+            VendorRegistration::create(['vendor_id' => $quotes[$id]->candidate->vendor_id, 'company' => 'APCA',
+                'token_hash' => hash('sha256', 'non-pkp-'.$id), 'status' => 'accepted', 'answers' => $answer ? [1 => ['non_pkp' => $answer]] : [],
+                'context' => [], 'expires_at' => now()->addDay()]);
+        }
 
         Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)
-            ->assertSet('cbeForm.commercial_terms.'.$quote->id.'.non_pkp', true)
-            ->call('prepareQuotation', $quote->candidate_id)->assertSet('quotation.lines.0.quantity', '1,5')
-            ->assertSet('quotation.lines.1.quantity', '2');
+            ->assertSet('cbeForm.commercial_terms.'.$first.'.non_pkp', true)
+            ->assertSet('cbeForm.commercial_terms.'.$first.'.discount', '10,00')
+            ->assertSet('cbeForm.commercial_terms.'.$second.'.non_pkp', false)
+            ->call('prepareQuotation', $quotes[$first]->candidate_id)->assertSet('quotation.lines.0.quantity', '1,5')
+            ->assertSet('quotation.lines.1.quantity', '2')
+            ->call('showTab', 'cbe')->set('cbeForm', $data)
+            ->assertSee(__('Sesuai registrasi vendor'))->assertSee(__('Non PKP: PPN tidak aktif'))
+            ->assertDontSeeHtml('wire:model.live="cbeForm.commercial_terms.'.$first.'.non_pkp"')
+            ->assertDontSeeHtml('wire:model.live="cbeForm.commercial_terms.'.$second.'.non_pkp"')
+            ->assertSeeHtml('wire:model.live="cbeForm.commercial_terms.'.$third.'.non_pkp"')
+            ->set('cbeForm.selected_vendor_id', '')->call('useCbeRecommendation')->assertHasNoErrors()
+            ->assertSet('cbeForm.selected_vendor_id', $quotes[$first]->candidate->vendor_id);
+
+        $data['commercial_terms'][$third] = ['non_pkp' => true];
         $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data);
-        $this->assertTrue($request->cbe->commercial_terms[$quote->id]['non_pkp']);
-        $data['commercial_terms'][$quote->id] = ['non_pkp' => false];
-        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data);
-        $this->assertFalse($request->cbe->commercial_terms[$quote->id]['non_pkp']);
-        Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->call('open', $request->id)
-            ->assertSet('cbeForm.commercial_terms.'.$quote->id.'.non_pkp', false);
+        $this->assertTrue($request->cbe->commercial_terms[$first]['non_pkp']);
+        $this->assertFalse($request->cbe->commercial_terms[$second]['non_pkp']);
+        $this->assertTrue($request->cbe->commercial_terms[$third]['non_pkp']);
+    }
+
+    public function test_registered_non_pkp_stays_frozen_from_final_cbe_to_po(): void
+    {
+        $request = $this->quoted();
+        $data = $this->cbeData($request);
+        $id = $data['quotation_ids'][0];
+        $vendorId = Quotation::findOrFail($id)->candidate->vendor_id;
+        $registration = VendorRegistration::create(['vendor_id' => $vendorId, 'company' => 'APCA',
+            'token_hash' => hash('sha256', 'non-pkp-po'), 'status' => 'accepted', 'answers' => [1 => ['non_pkp' => 'yes']],
+            'context' => [], 'expires_at' => now()->addDay()]);
+        $data['selected_vendor_id'] = $vendorId;
+        $data['commercial_terms'][$id] = ['non_pkp' => false];
+        $request = $this->flow->saveCbe($this->scm, $request->id, $request->version, $data, true);
+        $evaluation = collect($request->cbe->snapshot['quotes'])->firstWhere('id', $id)['evaluation'];
+        $this->assertTrue($evaluation['non_pkp']);
+        $this->assertSame(0, $evaluation['tax_minor']);
+
+        $registration->update(['answers' => [1 => ['non_pkp' => 'no']]]);
+        $request = $this->approveCbe($request);
+        $request = $this->flow->startLegal($this->scm, $request->id, $request->version);
+        $request = $this->flow->complete($this->scm, $request->id, $request->version);
+        $request = app(PurchaseOrders::class)->save($this->scm, $request->id, $request->version, [
+            'number' => 'PO/NONPKP/001', 'issued_at' => today()->toDateString(),
+            'supplier_address' => 'Alamat vendor uji', 'order_contact' => 'Kontak uji',
+            'delivery_terms' => 'Gudang pengujian', 'delivery_time' => '7 hari', 'payment_terms' => '30 hari', 'notes' => '',
+        ]);
+        $this->assertSame($evaluation, $request->purchaseOrder->snapshot['evaluation']);
     }
 
     public function test_cbe_recalculates_ppn_when_non_pkp_is_unchecked_and_rejects_invalid_discounts(): void
@@ -1469,7 +1704,7 @@ class ProcurementTest extends TestCase
             ->call('open', $request->id)->call('showTab', 'legal')
             ->set('alternativeDocumentReason', 'Vendor tidak memiliki SBU/NIB, menggunakan NPWP dan KTP.')
             ->call('useAlternativeDocuments')->assertHasNoErrors()
-            ->assertSee('Pengganti SBU/NIB: NPWP dan KTP wajib diterima beserta file.');
+            ->assertSee('Accept the NPWP and KTP files in place of the SBU or NIB.');
         $request = $request->fresh();
         $this->assertSame('npwp_ktp', $request->legalCase->document_basis);
         $items = $request->legalCase->items->keyBy('document_type_id');
@@ -1650,11 +1885,11 @@ class ProcurementTest extends TestCase
         $r = $this->finalized();
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $r->id)
             ->assertSet('cbeForm', [])->assertSet('legal', [])->assertSee($r->number)
-            ->assertSee('Procurement Results')->assertSee('Selected Vendor Quotation')->assertDontSee('Simpan draft CBE');
+            ->assertSee('Procurement Results')->assertSee('Selected Vendor Quotation')->assertDontSee('Save CBE Draft');
         $page = Livewire::actingAs($this->scm)->test(PurchasingOfficer::class)->assertSee($r->number)
-            ->call('open', $r->id)->call('showTab', 'cbe')->assertSee('CBE final terkunci');
-        $page->call('switchSection', 'vendors')->assertSee('Versi dokumen vendor');
-        Livewire::actingAs($this->user('scm.configure', true))->test(PurchasingOfficer::class)->call('switchSection', 'settings')->assertSee('Pengaturan master SCM');
+            ->call('open', $r->id)->call('showTab', 'cbe')->assertSee('The final CBE is locked');
+        $page->call('switchSection', 'vendors')->assertSee('Vendor Document Versions');
+        Livewire::actingAs($this->user('scm.configure', true))->test(PurchasingOfficer::class)->call('switchSection', 'settings')->assertSee('SCM Settings');
     }
 
     public function test_requester_with_processing_permission_uses_the_processing_menu_for_cbe(): void
@@ -1665,7 +1900,7 @@ class ProcurementTest extends TestCase
         Livewire::actingAs($this->requester)->test(PurchaseRequests::class)->call('open', $r->id)
             ->assertSet('cbeForm', [])->call('showTab', 'cbe')->assertForbidden();
         Livewire::test(PurchasingOfficer::class)->call('open', $r->id)
-            ->call('showTab', 'cbe')->assertSee('CBE final terkunci')
+            ->call('showTab', 'cbe')->assertSee('The final CBE is locked')
             ->assertSet('cbeForm.selected_vendor_id', $r->cbe->selected_vendor_id);
     }
 
@@ -1761,7 +1996,7 @@ class ProcurementTest extends TestCase
         $r = $this->flow->complete($this->scm, $r->id, $r->version);
         $second = $this->sourcing('SR');
         foreach (Vendor::all() as $vendor) {
-            $second = $this->flow->addCandidate($this->scm, $second->id, $second->version, ['vendor_id' => $vendor->id, 'followup_status' => 'diminta']);
+            $second = $this->flow->addCandidate($this->scm, $second->id, $second->version, ['vendor_id' => $vendor->id]);
         }
         foreach ($second->candidates as $candidate) {
             $second = $this->flow->saveQuotation($this->scm, $second->id, $second->version, $this->quoteData($second, $candidate->id));
@@ -1833,7 +2068,7 @@ class ProcurementTest extends TestCase
             ->set('attachmentFile', $this->pdf())->call('uploadAttachment')->assertHasNoErrors();
         $this->assertDatabaseHas('scm_attachments', ['cbe_id' => $cbe->id, 'quotation_id' => null]);
         $page->call('showTab', 'quotes')->assertSet('attachmentTargetId', 0)
-            ->assertSee('Dokumen penawaran: penawaran-lama.pdf')->assertDontSeeHtml('wire:submit="uploadAttachment"')
+            ->assertSee('Quotation document: penawaran-lama.pdf')->assertDontSeeHtml('wire:submit="uploadAttachment"')
             ->call('showTab', 'history')->assertDontSee('Add CBE Attachment')
             ->call('showTab', 'legal')->assertDontSee('Add CBE Attachment')
             ->call('showTab', 'request')->assertDontSee('Add CBE Attachment');

@@ -4,9 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Concerns\ExportsDocumentList;
 use App\Models\Department;
-use App\Models\FinanceBudgetApprovalPolicy;
 use App\Models\InventoryItem;
-use App\Models\Scm\ApprovalPolicy;
 use App\Models\Scm\ApprovalRoute;
 use App\Models\Scm\Attachment;
 use App\Models\Scm\Category;
@@ -14,26 +12,24 @@ use App\Models\Scm\CbeApprovalPolicy;
 use App\Models\Scm\DocumentType;
 use App\Models\Scm\LegalCase;
 use App\Models\Scm\LegalItem;
-use App\Models\Scm\PoApprovalPolicy;
 use App\Models\Scm\Procurement;
 use App\Models\Scm\ProjectNumbering;
 use App\Models\Scm\Quotation;
+use App\Models\Scm\ReceiptRoute;
 use App\Models\Scm\Requirement;
 use App\Models\Scm\Vendor;
 use App\Models\Scm\VendorDocument;
 use App\Models\Scm\VendorRegistration;
 use App\Models\User;
-use App\Services\Finance\BudgetApprovalPolicies;
 use App\Services\Finance\BudgetLedger;
-use App\Services\Inventory\InventoryCatalogue;
 use App\Services\Scm\Access;
 use App\Services\Scm\ApprovalPolicies;
 use App\Services\Scm\Approvals;
 use App\Services\Scm\CbeApprovals;
 use App\Services\Scm\CbeRecommendation;
 use App\Services\Scm\Decimal;
-use App\Services\Scm\PoApprovals;
 use App\Services\Scm\PurchaseOrders;
+use App\Services\Scm\QuotationPricing;
 use App\Services\Scm\RequestNumbering;
 use App\Services\Scm\Signatures;
 use App\Services\Scm\Validation as Validator;
@@ -147,7 +143,7 @@ class ScmProcurement extends Page
 
     public int $attachmentTargetId = 0;
 
-    public array $candidate = ['vendor_id' => '', 'requested_at' => '', 'followup_status' => 'diminta'];
+    public array $candidate = ['vendor_id' => ''];
 
     public array $quotation = [];
 
@@ -172,112 +168,6 @@ class ScmProcurement extends Page
 
     public array $approvalRoute = ['company' => 'APCA', 'department_id' => '', 'acknowledger_id' => '', 'cbo_id' => '', 'cbo3_id' => '', 'version' => 0];
 
-    public array $approvalPolicy = ['company' => 'APCA', 'department_id' => '', 'need_type' => 'HO', 'request_kind' => 'ALL',
-        'supervisor_id' => '', 'acknowledger_id' => '', 'crosschecker_id' => '', 'approver_id' => '',
-        'use_amount_escalation' => true, 'high_approver_id' => '', 'crosscheck_mode' => 'above_limit', 'version' => 0];
-
-    public string $approvalPolicyError = '';
-
-    public string $approvalDocument = 'PRSR';
-
-    public const FINANCE_APPROVAL_DOCUMENTS = [
-        'payment_request' => ['payment', 'APCA', 'Payment Request APCA'],
-        'reimbursement' => ['reimbursement', 'APCA', 'Form Reimbursement APCA'],
-        'payment' => ['payment', 'KPMOG', 'PV / ER KPMOG'],
-    ];
-
-    public function updatedApprovalDocument(): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        abort_unless(in_array($this->approvalDocument, ['PRSR', 'CBE', 'PO', 'BUDGET'], true)
-            || isset(self::FINANCE_APPROVAL_DOCUMENTS[$this->approvalDocument])
-            || ($this->approvalDocument === 'travel' && static::canConfigureTravelApprovals()), 422);
-        if ($this->approvalDocument === 'CBE') {
-            $this->newCbeApprovalPolicy();
-        } elseif ($this->approvalDocument === 'PO') {
-            $this->newPoApprovalPolicy();
-        } elseif ($this->approvalDocument === 'BUDGET') {
-            $this->newBudgetApprovalPolicy();
-        } elseif ($this->approvalDocument === 'PRSR') {
-            $this->newApprovalPolicy();
-        }
-    }
-
-    public array $cbeApprovalPolicy = ['company' => 'KPMOG', 'acknowledger_id' => '', 'crosschecker_id' => '', 'approver_id' => '', 'version' => 0];
-
-    public array $poApprovalPolicy = ['company' => 'KPMOG', 'buyer_id' => '', 'buyer_position' => '', 'second_buyer_id' => '', 'second_buyer_position' => '', 'version' => 0];
-
-    public array $budgetApprovalPolicy = ['company' => 'KPMOG', 'need_type' => 'HO', 'finance_manager_id' => '', 'cbo_id' => '', 'coo_id' => '', 'version' => 0];
-
-    public function newBudgetApprovalPolicy(): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'BUDGET';
-        $this->budgetApprovalPolicy = BudgetApprovalPolicies::defaults();
-        $this->resetValidation();
-    }
-
-    public function editBudgetApprovalPolicy(int $id): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'BUDGET';
-        $this->budgetApprovalPolicy = FinanceBudgetApprovalPolicy::findOrFail($id)->only(array_keys(BudgetApprovalPolicies::defaults()));
-        $this->resetValidation();
-    }
-
-    public function saveBudgetApprovalPolicy(): void
-    {
-        app(BudgetApprovalPolicies::class)->save(auth()->user(), $this->budgetApprovalPolicy);
-        $this->newBudgetApprovalPolicy();
-        $this->success('Aturan persetujuan anggaran tersimpan.');
-    }
-
-    public function newPoApprovalPolicy(): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'PO';
-        $this->poApprovalPolicy = PoApprovals::defaults();
-        $this->resetValidation();
-    }
-
-    public function editPoApprovalPolicy(int $id): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'PO';
-        $this->poApprovalPolicy = PoApprovalPolicy::findOrFail($id)->only(array_keys(PoApprovals::defaults()));
-        $this->resetValidation();
-    }
-
-    public function savePoApprovalPolicy(): void
-    {
-        app(PoApprovals::class)->savePolicy(auth()->user(), $this->poApprovalPolicy);
-        $this->newPoApprovalPolicy();
-        $this->success('Master Approval PO tersimpan.');
-    }
-
-    public function editCbeApprovalPolicy(int $id): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'CBE';
-        $this->cbeApprovalPolicy = CbeApprovalPolicy::findOrFail($id)->only(array_keys(CbeApprovals::defaults()));
-        $this->resetValidation();
-    }
-
-    public function newCbeApprovalPolicy(): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'CBE';
-        $this->cbeApprovalPolicy = CbeApprovals::defaults();
-        $this->resetValidation();
-    }
-
-    public function deleteCbeApprovalPolicy(int $id, int $version): void
-    {
-        app(CbeApprovals::class)->deletePolicy(auth()->user(), $id, $version);
-        $this->newCbeApprovalPolicy();
-        $this->success('Aturan CBE dihapus. Persetujuan yang sudah diajukan tetap tersimpan.');
-    }
-
     public function requestCbeApproval(): void
     {
         $this->assertProcessingContext();
@@ -293,13 +183,6 @@ class ScmProcurement extends Page
         app(CbeApprovals::class)->sign(auth()->user(), $request->cbe->id, $this->version);
         $this->refreshed($request->fresh(), 'cbe');
         $this->dispatch('refresh-sidebar');
-    }
-
-    public function saveCbeApprovalPolicy(): void
-    {
-        app(CbeApprovals::class)->savePolicy(auth()->user(), $this->cbeApprovalPolicy);
-        $this->newCbeApprovalPolicy();
-        $this->success('Aturan CBE pada Master Approval tersimpan. CBE yang sudah diajukan tetap memakai penugasan sebelumnya.');
     }
 
     public array $master = ['id' => '', 'kind' => 'category', 'code' => '', 'name' => '', 'description' => '', 'has_expiry' => false, 'is_active' => true, 'category_id' => '', 'document_type_id' => '', 'is_required' => true];
@@ -321,14 +204,9 @@ class ScmProcurement extends Page
         return static::class === self::class && TravelAccess::has(auth()->user(), 'travel.configure');
     }
 
-    public static function travelApprovalUrl(): string
-    {
-        return self::getUrl(['bagian' => 'settings', 'dokumen' => 'travel']);
-    }
-
     public static function shouldRegisterNavigation(): bool
     {
-        return true;
+        return ! static::canConfigureTravelApprovals() || static::canAccessProcurement();
     }
 
     public static function masterVendorPage(User $user): ?string
@@ -350,15 +228,10 @@ class ScmProcurement extends Page
             $this->section = 'settings';
         }
         $document = request()->query('dokumen');
-        $document = $document === 'expense_report' ? 'payment' : $document;
-        if ($this->section === 'settings') {
-            if ($configureTravel && (! $configure || $document === 'travel')) {
-                $this->approvalDocument = 'travel';
-            } elseif ($configure && is_string($document) && isset(self::FINANCE_APPROVAL_DOCUMENTS[$document])) {
-                $this->approvalDocument = $document;
-            }
-        }
-        if (! static::canAccessProcurement()) {
+        if (! static::canAccessProcurement() || ($this->section === 'settings' && is_string($document)
+            && ($configure || $configureTravel) && (static::class === self::class || ! isset(TravelApprovalRules::DOCUMENTS[$document])))) {
+            $this->redirect(MasterApproval::getUrl(['dokumen' => is_string($document) ? $document : 'travel']));
+
             return;
         }
         if ($this->selected) {
@@ -381,10 +254,7 @@ class ScmProcurement extends Page
         abort_unless(in_array($section, ['mine', 'queue', 'vendors', 'settings']), 404);
         abort_if(static::$requestKind !== null ? $section !== 'mine' : $section === 'mine', 403);
         abort_if(in_array($section, ['queue', 'vendors']) && ! Access::canProcessNeedType(auth()->user(), static::$processingNeedType), 403);
-        if ($section === 'settings' && ! Access::has(auth()->user(), 'scm.configure')) {
-            abort_unless(static::canConfigureTravelApprovals(), 403);
-            $this->approvalDocument = 'travel';
-        }
+        abort_if($section === 'settings' && ! Access::has(auth()->user(), 'scm.configure'), 403);
         $this->section = $section;
         $this->selected = 0;
         $this->editing = false;
@@ -415,8 +285,8 @@ class ScmProcurement extends Page
         $record = Procurement::with(['items', 'cbe', 'purchaseOrder', 'legalCase.items'])->findOrFail($id);
         abort_unless(static::$requestKind !== null
             ? Access::authors(auth()->user(), $record) && $record->kind === static::$requestKind
-            : $record->need_type === static::$processingNeedType && Access::manages(auth()->user(), $record), 403);
-        if (static::$requestKind === null && $record->status === 'selected' && $record->cbe?->status === 'final') {
+            : $this->visibleRequests(auth()->user())->whereKey($record->id)->exists(), 403);
+        if (static::$requestKind === null && $record->status === 'selected' && $record->cbe?->status === 'final' && Access::manages(auth()->user(), $record)) {
             $record = app(Workflow::class)->completeLegalFromMaster(auth()->user(), $record->id);
         }
         $this->selected = $id;
@@ -428,21 +298,13 @@ class ScmProcurement extends Page
         $this->tab = 'request';
         $allowed = static::$requestKind === null && Access::manages(auth()->user(), $record);
         $this->purchaseOrderForm = $allowed && $record->cbe ? app(PurchaseOrders::class)->defaults($record) : [];
-        $terms = $record->cbe?->commercial_terms ?? [];
-        if ($allowed && $record->cbe?->status !== 'final') {
-            $quotes = Quotation::with('candidate')->whereHas('candidate', fn ($query) => $query->where('request_id', $record->id))->get();
-            $defaults = VendorIdentity::nonPkpDefaults($quotes->pluck('candidate.vendor_id')->all());
-            foreach ($quotes as $quote) {
-                $terms[$quote->id] = ['non_pkp' => $defaults[$quote->candidate->vendor_id] ?? false, ...($terms[$quote->id] ?? [])];
-            }
-        }
         $this->cbeForm = $allowed ? ['date' => $record->cbe?->date?->format('Y-m-d') ?? now()->toDateString(), 'quotation_ids' => $record->cbe?->quotation_ids ?? [],
             'selected_vendor_id' => $record->cbe?->selected_vendor_id ?? '', 'selection_reason' => $record->cbe?->selection_reason ?? '',
             'comment' => $record->cbe?->documentComment() ?? $record->notes ?? '',
-            'commercial_terms' => $terms] : [];
+            'commercial_terms' => $record->cbe?->commercial_terms ?? []] : [];
         $this->legal = $allowed ? ($record->legalCase?->items->mapWithKeys(fn ($i) => [$i->id => ['status' => $i->status, 'vendor_document_id' => $i->vendor_document_id ?? '', 'correction_notes' => $i->correction_notes ?? '']])->all() ?? []) : [];
         $this->alternativeDocumentReason = '';
-        $this->reset('quotation', 'quotationCandidateId', 'quotationFiles', 'signedPoFile');
+        $this->reset('candidate', 'quotation', 'quotationCandidateId', 'quotationFiles', 'signedPoFile');
         $this->attachmentFile = null;
         $this->resetValidation();
     }
@@ -592,7 +454,7 @@ class ScmProcurement extends Page
 
     public function addItem(): void
     {
-        $this->draft['items'][] = ['brand' => '', 'item_reference' => '', 'size' => '', 'model_part_number' => '', 'name' => '', 'specification' => '', 'materials_needed' => '', 'quantity' => '1', 'unit' => '', 'notes' => ''];
+        $this->draft['items'][] = ['inventory_item_id' => null, 'brand' => '', 'item_reference' => '', 'size' => '', 'model_part_number' => '', 'name' => '', 'specification' => '', 'materials_needed' => '', 'quantity' => '1', 'unit' => '', 'notes' => ''];
     }
 
     public function removeItem(int $index): void
@@ -672,9 +534,7 @@ class ScmProcurement extends Page
             return app(Signatures::class)->sign(auth()->user(), $request->id, $this->editing ? $request->version : $this->version);
         }, 3);
         $this->open($request->id);
-        $this->success(__('Requested by sudah ditandatangani. Permintaan dapat diajukan untuk persetujuan :type.', [
-            'type' => $request->need_type === 'PROJECT' ? 'Project' : 'HO',
-        ]));
+        $this->success('Tanda tangan Requested by tersimpan.');
     }
 
     public function receiveRequest(): void
@@ -684,7 +544,29 @@ class ScmProcurement extends Page
 
     public function addCandidate(): void
     {
-        $this->refreshed($this->processingWorkflow()->addCandidate(auth()->user(), $this->selected, $this->version, $this->candidate), 'quotes');
+        $request = $this->processingWorkflow()->addCandidate(auth()->user(), $this->selected, $this->version, $this->candidate);
+        $this->version = $request->version;
+        $this->reset('candidate');
+        $this->resetValidation();
+        $this->success('Kandidat vendor tersimpan.');
+    }
+
+    public function requestQuotation(int $candidateId): void
+    {
+        $this->recordContact($candidateId, false);
+    }
+
+    public function followUpQuotation(int $candidateId): void
+    {
+        $this->recordContact($candidateId, true);
+    }
+
+    private function recordContact(int $candidateId, bool $followUp): void
+    {
+        $request = $this->processingWorkflow()->recordQuotationContact(auth()->user(), $this->selected, $this->version, $candidateId, $followUp);
+        $this->version = $request->version;
+        $this->resetValidation('scm');
+        $this->success($followUp ? 'Tindak lanjut tercatat.' : 'Permintaan penawaran tercatat.');
     }
 
     public function prepareQuotation(int $candidateId): void
@@ -694,6 +576,7 @@ class ScmProcurement extends Page
         abort_unless(Access::manages(auth()->user(), $request), 403);
         $candidate = $request->candidates()->findOrFail($candidateId);
         $quote = $candidate->quotations()->with('lines')->first();
+        abort_unless(in_array($request->status, ['sourcing', 'quotations', 'evaluation'], true) && $request->cbe?->status !== 'final', 403);
         $this->quotationCandidateId = $candidate->id;
         $this->quotationFiles = [];
         $this->quotation = ['number' => $quote?->number ?? '', 'date' => today()->toDateString(), 'valid_until' => '',
@@ -704,6 +587,11 @@ class ScmProcurement extends Page
                 return ['request_item_id' => $item->id, 'description' => $line?->description ?? $item->specification, 'quantity' => Decimal::quantityInput($line?->quantity_milli ?? $item->quantity_milli),
                     'unit' => $line?->unit ?? $item->unit, 'price' => $line ? Decimal::input($line->price_minor) : '', 'discount' => Decimal::input($line?->discount_minor ?? 0), 'tax' => Decimal::input($line?->tax_minor ?? 0)];
             })->all()];
+        if ($request->kind === 'PR') {
+            $defaultRate = $request->cbe?->vat_percent ?? (int) config('scm.cbe_vat_percent');
+            $this->quotation['vat_percent'] = Decimal::percentInput($quote?->vat_basis_points ?? $defaultRate * 100);
+            $this->quotation['non_pkp'] = $quote?->non_pkp ?? false;
+        }
         $this->resetValidation();
         $this->dispatch('scm-focus', id: 'scm-quotation-number');
     }
@@ -730,6 +618,17 @@ class ScmProcurement extends Page
         $this->refreshed($this->processingWorkflow()->saveCbe(auth()->user(), $this->selected, $this->version, $this->cbeForm), 'cbe');
     }
 
+    private function syncCbeTaxStatus(array $vendorIdsByQuote, array $quotedNonPkp): array
+    {
+        $registered = VendorIdentity::registeredNonPkp(array_values($vendorIdsByQuote));
+        foreach ($vendorIdsByQuote as $quoteId => $vendorId) {
+            $this->cbeForm['commercial_terms'][$quoteId]['non_pkp'] = $registered[$vendorId]
+                ?? ($this->cbeForm['commercial_terms'][$quoteId]['non_pkp'] ?? $quotedNonPkp[$quoteId] ?? false);
+        }
+
+        return $registered;
+    }
+
     public function useCbeRecommendation(): void
     {
         $this->assertProcessingContext();
@@ -742,6 +641,7 @@ class ScmProcurement extends Page
         $ids = $this->cbeForm['quotation_ids'] ?? [];
         $quotes = Quotation::with(['candidate.vendor', 'lines'])->whereHas('candidate', fn ($query) => $query->where('request_id', $request->id))->whereIn('id', $ids)->get();
         abort_unless($quotes->count() === count($ids), 403);
+        $this->syncCbeTaxStatus($quotes->pluck('candidate.vendor_id', 'id')->all(), $quotes->pluck('non_pkp', 'id')->all());
         $comparison = CbeRecommendation::compare($quotes->map(fn ($quote) => [...$quote->toArray(), 'vendor' => $quote->candidate->vendor->toArray()])->all(),
             $request->items->toArray(), $this->cbeForm['commercial_terms'] ?? [], $request->cbe?->vat_percent ?? (int) config('scm.cbe_vat_percent'));
         $recommendation = $comparison['recommendation'];
@@ -978,50 +878,6 @@ class ScmProcurement extends Page
         $this->success('Penandatangan HO tersimpan. Pengajuan yang sedang berjalan tetap memakai penugasan sebelumnya.');
     }
 
-    public function newApprovalPolicy(): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'PRSR';
-        $this->approvalPolicy = ApprovalPolicies::defaults();
-        $this->approvalPolicyError = '';
-        $this->resetValidation();
-    }
-
-    public function editApprovalPolicy(int $id): void
-    {
-        abort_unless(Access::has(auth()->user(), 'scm.configure'), 403);
-        $this->approvalDocument = 'PRSR';
-        $this->approvalPolicy = ApprovalPolicy::findOrFail($id)->only(array_keys(ApprovalPolicies::defaults()));
-        $this->approvalPolicyError = '';
-        $this->resetValidation();
-        $this->dispatch('scm-focus', id: 'scm-approvalPolicy-supervisor_id');
-    }
-
-    public function saveApprovalPolicy(): void
-    {
-        try {
-            app(ApprovalPolicies::class)->save(auth()->user(), $this->approvalPolicy);
-        } catch (ValidationException $exception) {
-            $this->approvalPolicyError = collect($exception->errors())->flatten()->first();
-            throw $exception;
-        }
-        $this->newApprovalPolicy();
-        $this->success('Master approval tersimpan. Pengajuan yang sudah berjalan tetap memakai penugasan sebelumnya.');
-    }
-
-    public function deleteApprovalPolicy(int $id, int $version): void
-    {
-        app(ApprovalPolicies::class)->delete(auth()->user(), $id, $version);
-        $this->newApprovalPolicy();
-        $this->success('Master approval dihapus. Pengajuan yang sudah berjalan tetap memakai penugasan sebelumnya.');
-    }
-
-    public function copyApprovalPolicy(int $id): void
-    {
-        $this->editApprovalPolicy($id);
-        $this->approvalPolicy['version'] = 0;
-    }
-
     public function updated(string $property): void
     {
         if (preg_match('/^draft\.items\.(\d+)\.inventory_item_id$/', $property, $match) && static::$requestKind === 'PR') {
@@ -1042,19 +898,6 @@ class ScmProcurement extends Page
             $this->draft['work_project_id'] = '';
             $this->resetValidation();
         }
-        if ($property === 'approvalPolicy.need_type') {
-            $this->approvalPolicy['use_amount_escalation'] = $this->approvalPolicy['need_type'] === 'HO';
-            $this->approvalPolicy['crosscheck_mode'] = $this->approvalPolicy['need_type'] === 'HO' ? 'above_limit' : 'always';
-            $this->approvalPolicy['high_approver_id'] = '';
-            if ($this->approvalPolicy['need_type'] === 'PROJECT') {
-                foreach (['supervisor_id', 'acknowledger_id', 'crosschecker_id', 'approver_id'] as $field) {
-                    $signer = filled($this->approvalPolicy[$field] ?? null) ? User::find($this->approvalPolicy[$field]) : null;
-                    if ($signer && app(ApprovalPolicies::class)->isCbo($signer)) {
-                        $this->approvalPolicy[$field] = '';
-                    }
-                }
-            }
-        }
         if (in_array($property, ['search', 'statusFilter', 'kindFilter', 'companyFilter', 'needTypeFilter', 'departmentFilter', 'picFilter', 'dateFrom', 'dateUntil'], true)) {
             $this->resetPage();
         }
@@ -1070,13 +913,13 @@ class ScmProcurement extends Page
     {
         return static::$requestKind !== null
             ? Access::scopeMine(Procurement::query(), $user)->where('kind', static::$requestKind)
-            : Access::scopeProcessing(Procurement::query(), $user, static::$processingNeedType)->whereNotIn('status', ['draft', 'approval']);
+            : Access::scopeProcessing(Procurement::query(), $user, static::$processingNeedType, includeSupervised: true)->whereNotIn('status', ['draft', 'approval']);
     }
 
     private function filteredRequests(Builder $query): Builder
     {
         $query->when($this->search !== '', fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$this->search.'%')->orWhere('title', 'like', '%'.$this->search.'%')))
-            ->when($this->statusFilter, fn ($q) => $q->where('status', $this->statusFilter))->when($this->kindFilter, fn ($q) => $q->where('kind', $this->kindFilter))
+            ->when($this->statusFilter, fn ($q) => $q->whereRaw('COALESCE(approval_outcome, status) = ?', [$this->statusFilter]))->when($this->kindFilter, fn ($q) => $q->where('kind', $this->kindFilter))
             ->when($this->companyFilter, fn ($q) => $q->where('company', $this->companyFilter))
             ->when($this->needTypeFilter, fn ($q) => $q->where('need_type', $this->needTypeFilter))
             ->when($this->departmentFilter, fn ($q) => $q->where('department_id', $this->departmentFilter))->when($this->picFilter, fn ($q) => $q->where('scm_pic_id', $this->picFilter))
@@ -1092,15 +935,10 @@ class ScmProcurement extends Page
         $isSuperuser = $user->isSystemAdministrator();
         $isScm = static::$requestKind === null && Access::canProcessNeedType($user, static::$processingNeedType);
         $configure = static::$requestKind === null && Access::has($user, 'scm.configure');
-        $configureTravel = static::canConfigureTravelApprovals();
         abort_unless(in_array($this->section, ['mine', 'queue', 'vendors', 'settings'], true), 404);
         abort_if(static::$requestKind !== null ? $this->section !== 'mine' : $this->section === 'mine', 403);
         abort_if(in_array($this->section, ['queue', 'vendors']) && ! $isScm, 403);
-        if ($this->section === 'settings' && ! $configure) {
-            abort_unless($configureTravel, 403);
-
-            return ['requestKind' => null, ...compact('isSuperuser', 'isScm', 'configure', 'configureTravel')];
-        }
+        abort_if($this->section === 'settings' && ! $configure, 403);
         $canChooseRequester = Access::canChooseRequester($user, static::$requestKind ?? '');
         $requesterCandidates = $this->editing && $canChooseRequester ? $this->requesterCandidates() : collect();
         $draftRequester = $user;
@@ -1113,9 +951,12 @@ class ScmProcurement extends Page
         }
         $requestDepartmentIds = $user->accessibleDepartmentIds();
         $visible = $this->visibleRequests($user);
+        if ($isScm && $this->section === 'queue') {
+            $requestDepartmentIds = (clone $visible)->distinct()->pluck('department_id')->all();
+        }
         $query = $this->filteredRequests(clone $visible);
         $summaryQuery = static::$requestKind !== null && $this->documentMonth !== '' ? $query : $visible;
-        $summary = (clone $summaryQuery)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+        $summary = Procurement::statusCounts($summaryQuery);
         $missingDocuments = $isScm ? LegalItem::whereIn('legal_case_id', LegalCase::whereNull('completed_at')->whereIn('request_id', (clone $visible)->select('id'))->select('id'))
             ->where('is_required', true)->where(fn ($q) => $q->where('status', '!=', 'diterima')->orWhereNull('vendor_document_id')
             ->orWhereHas('document', fn ($d) => $d->whereDate('expires_at', '<', today())))->count() : null;
@@ -1128,6 +969,12 @@ class ScmProcurement extends Page
         $waitingForRequestedSignature = static::$requestKind === 'SR' && $canChooseRequester && ! $canSignPrepared
             && ($this->editing ? $draftRequester !== null : ($canEditDraft && ! $record->hasPreparedSignature()));
         $canManage = $isScm && $record && Access::manages($user, $record);
+        $receiptRoutes = $summary->get('submitted', 0) || $record?->status === 'submitted'
+            ? ReceiptRoute::with('receiver')->get()->keyBy(fn ($route) => $route->company.'-'.$route->need_type)
+            : collect();
+        $receiptRoute = $record?->status === 'submitted' ? $receiptRoutes->get($record->company.'-'.$record->need_type) : null;
+        $canReceive = $canManage && $record->status === 'submitted'
+            && (! $receiptRoute || ($receiptRoute->is_active && $receiptRoute->receiver_id === $user->id));
         if ($record && ! $canManage) {
             $this->tab = 'request';
             $this->cbeForm = [];
@@ -1141,6 +988,27 @@ class ScmProcurement extends Page
         $selectedQuote = $finalCbe ? collect($finalCbe->snapshot['quotes'])->firstWhere('vendor.id', $finalCbe->selected_vendor_id) : null;
         $selectedQuotation = $selectedQuote ? Quotation::with('attachments')->whereHas('candidate', fn ($q) => $q->where('request_id', $record->id)->where('vendor_id', $finalCbe->selected_vendor_id))->find($selectedQuote['id']) : null;
         $quotes = $canManage ? $record->candidates->flatMap(fn ($c) => $c->quotations) : collect();
+        $registeredNonPkp = [];
+        if ($quotes->isNotEmpty() && ! $finalCbe && in_array($this->tab, ['request', 'cbe'], true)) {
+            $vendorIds = $record->candidates->pluck('vendor_id', 'id');
+            $registeredNonPkp = $this->syncCbeTaxStatus($quotes->mapWithKeys(fn ($quote) => [$quote->id => $vendorIds[$quote->candidate_id]])->all(), $quotes->pluck('non_pkp', 'id')->all());
+        }
+        $quotationPricing = $quotationTaxError = $quotationRegisteredNonPkp = null;
+        if ($canManage && $record->kind === 'PR' && $this->quotationCandidateId && ! $finalCbe) {
+            $candidate = $record->candidates->firstWhere('id', $this->quotationCandidateId);
+            if ($candidate) {
+                $quotationRegisteredNonPkp = VendorIdentity::registeredNonPkp([$candidate->vendor_id])[$candidate->vendor_id] ?? null;
+                $defaultRate = $record->cbe?->vat_percent ?? (int) config('scm.cbe_vat_percent');
+                if (filled($this->quotation['lines'] ?? []) && collect($this->quotation['lines'])->every(fn ($line) => filled($line['price'] ?? null))) {
+                    try {
+                        $quotationPricing = QuotationPricing::calculate($this->quotation, $defaultRate, $quotationRegisteredNonPkp);
+                    } catch (ValidationException $e) {
+                        $quotationTaxError = __($e->getMessage());
+                    }
+                }
+            }
+        }
+        $quotedVendorCount = $canManage ? Workflow::quotedVendorCount($record) : 0;
         $vendors = $isScm ? Vendor::whereNull('archived_at')->orderBy('name')->get() : collect();
         $candidateCompanies = $canManage ? $record->candidates->map(fn ($candidate) => VendorIdentity::companyKey($candidate->vendor->name)) : collect();
         $candidateVendors = $canManage ? $vendors->filter(fn (Vendor $vendor) => $vendor->is_active
@@ -1152,11 +1020,11 @@ class ScmProcurement extends Page
         if (static::$requestKind === null) {
             $statuses['sourcing'] = __('Diterima :team', ['team' => __($processorLabel)]);
         }
-        $statusOptions = static::$requestKind !== null ? $statuses : array_diff_key($statuses, ['draft' => true, 'approval' => true]);
+        $statusOptions = static::$requestKind !== null ? $statuses : array_diff_key($statuses, ['draft' => true, 'approval' => true, 'returned' => true, 'rejected' => true]);
         $recordStatus = $record ? match ($record->status) {
             'submitted' => __('Menunggu penerimaan :team', ['team' => __($processorLabel)]),
             'sourcing' => __('Diterima :team', ['team' => __($processorLabel)]),
-            default => $statuses[$record->status],
+            default => $statuses[$record->displayStatus()],
         } : null;
         $approvalTarget = null;
         if ($this->editing && static::$requestKind !== null && $draftRequester && ($isSuperuser || $draftRequester->canAccessDepartment((int) ($this->draft['department_id'] ?? 0)))) {
@@ -1204,7 +1072,8 @@ class ScmProcurement extends Page
             }
         }
 
-        return ['requestKind' => static::$requestKind, 'processorLabel' => $processorLabel, 'recordStatus' => $recordStatus, 'isScm' => $isScm, 'configure' => $configure, 'configureTravel' => $configureTravel, 'canRequest' => static::$requestKind !== null && Access::has($user, 'scm.request'), 'canManage' => $canManage,
+        return ['requestKind' => static::$requestKind, 'processorLabel' => $processorLabel, 'recordStatus' => $recordStatus, 'isScm' => $isScm, 'configure' => $configure, 'canRequest' => static::$requestKind !== null && Access::has($user, 'scm.request'), 'canManage' => $canManage,
+            'receiptRoute' => $receiptRoute, 'receiptRoutes' => $receiptRoutes, 'canReceive' => $canReceive,
             'canChooseRequester' => $canChooseRequester, 'canEditDraft' => $canEditDraft, 'canSignPrepared' => $canSignPrepared,
             'canSubmitRequest' => $canSubmitRequest, 'waitingForRequestedSignature' => $waitingForRequestedSignature,
             'isSuperuser' => $isSuperuser,
@@ -1212,15 +1081,9 @@ class ScmProcurement extends Page
                 ? __('Tanda tangani sebagai :name', ['name' => $user->name])
                 : __('Tanda tangani'),
             'draftRequesterName' => $draftRequester?->name ?? '',
-            'inventoryItemOptions' => $this->editing && static::$requestKind === 'PR' && InventoryCatalogue::installed() ? InventoryItem::where('is_active', true)->orderBy('name')->get()->mapWithKeys(fn ($item) => [$item->id => $item->code.' / '.$item->name.' / '.$item->unit])->all() : [],
             'requesterOptions' => $requesterCandidates->mapWithKeys(fn ($account) => [$account->id => $account->name])->all(),
             'projectNumberingOptions' => static::$requestKind !== null ? ProjectNumbering::where('is_active', true)->orderBy('name')->get()->mapWithKeys(fn ($master) => [$master->id => $master->code.' - '.$master->name])->all() : [],
-            'cbeApprovalPolicies' => $configure ? CbeApprovalPolicy::with(['acknowledger', 'crosschecker', 'approver'])->orderBy('company')->get() : collect(),
-            'poApprovalAvailable' => $configure && Schema::hasTable('scm_po_approval_policies') && Schema::hasColumn('scm_po_approval_policies', 'second_buyer_id'),
-            'poApprovalPolicies' => $configure && Schema::hasTable('scm_po_approval_policies') && Schema::hasColumn('scm_po_approval_policies', 'second_buyer_id') ? PoApprovalPolicy::with(['buyer', 'secondBuyer'])->orderBy('company')->get() : collect(),
-            'budgetApprovalAvailable' => $configure && Schema::hasTable('finance_budget_approval_policies'),
-            'budgetApprovalPolicies' => $configure && Schema::hasTable('finance_budget_approval_policies') ? FinanceBudgetApprovalPolicy::with(['financeManager', 'cbo', 'coo'])->orderBy('company')->orderBy('need_type')->get() : collect(),
-            'poPolicyUsers' => $configure ? User::with('employee')->orderBy('name')->get()->filter(fn ($account) => $account->isActiveForAccess())->pluck('name', 'id')->all() : [],
+            'cbeRuleMissing' => $canManage && $this->tab === 'cbe' && ! $finalCbe && ! CbeApprovalPolicy::forRequest($record)->exists(),
             'submissionPlan' => $submissionPlan, 'submissionIssue' => $submissionIssue,
             'routingPlan' => $routingPlan, 'routingIssue' => $routingIssue,
             'budgetLineOptions' => $budgetLineOptions->mapWithKeys(function ($line): array {
@@ -1231,21 +1094,20 @@ class ScmProcurement extends Page
                 ])];
             })->all(),
             'budgetLine' => $budgetLine, 'budgetUsage' => $budgetUsage,
-            'approvalPolicies' => $configure ? ApprovalPolicy::with(['department', 'supervisor', 'acknowledger', 'crosschecker', 'approver', 'highApprover'])->orderBy('need_type')->orderBy('company')->orderBy('department_id')->get() : collect(),
-            'policyUsers' => $configure ? User::with(['employee', 'roles'])->orderBy('name')->get()
-                ->filter(fn ($account) => $account->isActiveForAccess() && (($this->approvalPolicy['need_type'] ?? 'HO') !== 'PROJECT' || ! app(ApprovalPolicies::class)->isCbo($account)))
-                ->mapWithKeys(fn ($account) => [$account->id => $account->name.(filled($account->employee?->position) ? ' ('.$account->employee->position.')' : '')])->all() : [],
             'records' => $query->with('department')->latest('id')->paginate(15), 'record' => $record, 'summary' => $summary, 'statuses' => $statuses, 'statusOptions' => $statusOptions, 'approvalTarget' => $approvalTarget,
             'canExportDocuments' => static::$requestKind !== null && $this->canExportDocumentList(strtolower(static::$requestKind)),
             'vendors' => $vendors, 'candidateVendors' => $candidateVendors,
+            'quotedVendorCount' => $quotedVendorCount,
+            'missingVendorCount' => max(0, Workflow::MIN_QUOTED_VENDORS - $quotedVendorCount),
+            'vendorFollowUps' => $canManage && $this->tab === 'quotes'
+                ? $record->audits->where('action', 'tindak_lanjut_penawaran')->groupBy('entity_id') : collect(),
             'vendorRegistrations' => $isScm && $this->vendorId ? VendorRegistration::where('vendor_id', $this->vendorId)->latest('id')->get() : collect(),
             'pendingRegistrations' => $isScm && $this->section === 'vendors' ? VendorRegistration::with('vendor')->where('status', 'submitted')->whereNull('revoked_at')->orderBy('submitted_at')->paginate(5, ['*'], 'registrationPage') : null,
             'vendorRows' => $isScm ? Vendor::whereNull('archived_at')->when($this->vendorSearch, fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', '%'.$this->vendorSearch.'%')->orWhere('code', 'like', '%'.$this->vendorSearch.'%')))->orderBy('name')->paginate(15, ['*'], 'vendorPage') : null,
-            'documents' => $documents, 'quotes' => $quotes, 'duplicateVendors' => $duplicate,
+            'quotationPricing' => $quotationPricing, 'quotationTaxError' => $quotationTaxError, 'quotationRegisteredNonPkp' => $quotationRegisteredNonPkp,
+            'documents' => $documents, 'quotes' => $quotes, 'registeredNonPkp' => $registeredNonPkp, 'duplicateVendors' => $duplicate,
             'documentRows' => $isScm ? VendorDocument::with(['vendor', 'documentType', 'attachments'])->when($this->documentVendorFilter, fn ($q) => $q->where('vendor_id', $this->documentVendorFilter))->orderByDesc('id')->paginate(15, ['*'], 'documentPage') : null,
             'missingDocuments' => $missingDocuments,
-            'approvalRoutes' => $configure ? ApprovalRoute::with(['department', 'acknowledger', 'cbo', 'cbo3'])->orderBy('company')->orderBy('department_id')->get() : collect(),
-            'approvalUsers' => $configure ? User::with('employee')->orderBy('name')->get()->filter(fn ($account) => $account->isActiveForAccess())->pluck('name', 'id') : collect(),
             'types' => ($isScm || $configure) ? DocumentType::orderBy('name')->get() : collect(), 'categories' => Category::orderBy('name')->get(),
             'requirements' => $configure ? Requirement::with('documentType')->get() : collect(), 'departments' => Department::whereIn('id', $requestDepartmentIds)->pluck('name', 'id'),
             'pics' => $isScm ? (clone $visible)->whereNotNull('scm_pic_id')->join('users', 'users.id', '=', 'scm_requests.scm_pic_id')->distinct()->pluck('users.name', 'users.id') : collect(),

@@ -56,7 +56,10 @@
                     @if($sheetEditing)
                         <td><x-scm.field model="draft.items.{{ $index }}.size" label="Size" /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.model_part_number" label="Model/PN" /></td>
-                        <td><x-scm.select model="draft.items.{{ $index }}.inventory_item_id" :label="__('Master Barang')" :options="$inventoryItemOptions ?? []" :live="true" :placeholder="__('Pilih barang atau isi usulan baru')" /><x-scm.field model="draft.items.{{ $index }}.name" label="Material" required /></td>
+                        <td>
+                            {{ $materialSelectors[$index] ?? '' }}
+                            <x-scm.field model="draft.items.{{ $index }}.name" label="Material" required />
+                        </td>
                         <td class="scm-sheet-description"><x-scm.field model="draft.items.{{ $index }}.specification" label="Description General" multiline required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.quantity" label="Qty" inputmode="decimal" required /></td>
                         <td><x-scm.field model="draft.items.{{ $index }}.unit" label="Unit" required /></td>
@@ -89,7 +92,7 @@
     <p class="scm-project-revision">KPM_OG-FRM-003,23 Apr 2024, Rev.3</p>
 </section>
 @endif
-@if($canRequest && ($sheetEditing || $record?->status === 'draft'))
+@if($canRequest && !$showPreparedSignature && ($sheetEditing || $record?->status === 'draft'))
     @if($canSignPrepared ?? true)
     <p class="scm-help">{{ __('Tanda tangani Requested by sebelum mengajukan persetujuan.') }} <a href="{{ \App\Filament\Pages\SignatureProfile::getUrl() }}" target="_blank" rel="noopener">{{ __('Atur TTD di profil (tab baru)') }}</a>. {{ __('Setelah isi draft diedit, tanda tangani kembali.') }}</p>
     @elseif($waitingForRequestedSignature ?? false)

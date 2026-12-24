@@ -1,11 +1,13 @@
 @extends('portal-apca.layout')
 
-@section('title', $activeSection ? ($sections[$activeSection] ?? 'Portal APCA') : 'Portal APCA')
+@section('title', $activeSection ? ($sections[$activeSection] ?? 'Portal Apca Group') : 'Portal Apca Group')
 
 @section('content')
     @php
         $isHome = $activeSection === null && $search === '' && empty($onlyDocuments) && $posts->currentPage() === 1;
-        $isGalleryView = $activeSection === 'hse' && str_starts_with((string) $activeSubSection, 'gallery_hse');
+        $showAbout = $activeSection === 'about_portal' && $search === '' && ! $onlyDocuments;
+        $isTips = $activeSection === 'pojok_serba_serbi' && $activeSubSection === 'informasi_tips';
+        $showMarketingTools = $activeSection === 'marketing_tools' && $activeSubSection === null && $search === '' && ! $onlyDocuments && $posts->currentPage() === 1;
         $collection = $posts->getCollection();
         $leadPost = $isHome ? $collection->first() : null;
         $highlightPosts = $isHome ? $collection->slice(1, 3) : collect();
@@ -85,10 +87,12 @@
                 <{{ $headingTag }} id="pa-feed-heading" class="pa-section-heading">
                     @if(! empty($onlyDocuments))
                         Dokumen &amp; Lampiran
-                    @elseif($isGalleryView)
-                        {{ $generalGallery ? 'Dokumentasi Umum' : ($activeSubSection === 'gallery_hse' ? 'Galeri HSE' : \App\Models\PortalApcaPost::GALLERY_CATEGORIES[$activeSubSection]) }}
+                    @elseif($galleryHeading)
+                        {{ $galleryHeading }}
                     @elseif($schedule)
                         Jadwal Pemeriksaan Kesehatan
+                    @elseif($isTips)
+                        {{ $subSections[$activeSubSection] }}
                     @elseif($activeSection === 'qms' && $activeSubSection)
                         {{ \Illuminate\Support\Str::after($subSections[$activeSubSection], ' · ') }}
                     @elseif($activeSection && ! empty($activeSubSection))
@@ -104,16 +108,35 @@
                 @endif
             </div>
 
-            @if($isGalleryView && ($activeSubSection !== 'gallery_hse' || $generalGallery))
-                <a class="pa-gallery-link pa-gallery-back" href="{{ route('portal-apca.section', ['section' => 'hse', 'sub' => 'gallery_hse']) }}">Kembali ke Galeri HSE</a>
+            @if($showAbout)
+                @include('portal-apca.about')
+            @endif
+            @if($showMarketingTools)
+                @include('portal-apca.marketing-tools')
             @endif
 
-            @if($galleryGroups !== null)
+            @if($galleryBack)
+                <a class="pa-gallery-link pa-gallery-back" href="{{ $galleryBack['url'] }}">Kembali ke {{ $galleryBack['title'] }}</a>
+            @endif
+
+            @if($showAbout || $showMarketingTools)
+            @elseif($galleryGroups !== null)
                 @include('portal-apca.gallery-overview')
-            @elseif($isGalleryView && $feedPosts->isNotEmpty())
+            @elseif($galleryHeading && $feedPosts->isNotEmpty())
                 @include('portal-apca.gallery-albums', ['albums' => $feedPosts])
             @elseif($activeSection === 'qms')
                 @include('portal-apca.qms', ['documents' => $feedPosts])
+            @elseif($isTips && $feedPosts->isNotEmpty())
+                <ul class="pa-side-list pa-tips-list">
+                    @foreach($feedPosts as $post)
+                        <li>
+                            <a href="{{ route('portal-apca.show', $post) }}">
+                                <span>{{ $post->title }}<small>{{ $post->attachment_name ?: ($post->published_at ?? $post->created_at)?->format('d M Y') }}</small></span>
+                                <span class="pa-tips-detail">Detail</span>
+                            </a>
+                        </li>
+                    @endforeach
+                </ul>
             @elseif($schedule && $feedPosts->isNotEmpty())
                 <div class="pa-agenda">
                     @foreach($feedPosts as $event)
@@ -181,7 +204,7 @@
                                 @elseif($activeSection)
                                     Belum ada informasi pada bagian {{ $sections[$activeSection] ?? $activeSection }}.
                                 @else
-                                    Belum ada informasi yang dipublikasikan di Portal APCA.
+                                    Belum ada informasi yang dipublikasikan di Portal Apca Group.
                                 @endif
                             </p>
                             @if($canManage)
@@ -192,14 +215,14 @@
                 </div>
             @endif
 
-            @if($galleryGroups === null && $posts->hasPages())
+            @if(! $showAbout && ! $showMarketingTools && $galleryGroups === null && $posts->hasPages())
                 {{ $posts->onEachSide(1)->links('portal-apca.pagination') }}
             @endif
         </section>
     @elseif($posts->isEmpty())
         <div class="pa-empty">
             <h1 class="pa-section-heading">Berita &amp; Informasi</h1>
-            <p>Belum ada informasi yang dipublikasikan di Portal APCA.</p>
+            <p>Belum ada informasi yang dipublikasikan di Portal Apca Group.</p>
             @if($canManage)
                 <a class="pa-btn" href="{{ url('/panel/portal-apca-manage') }}">Tambah Konten Pertama</a>
             @endif

@@ -17,7 +17,9 @@ use App\Models\Scm\Vendor;
 use App\Models\User;
 use App\Services\Finance\BudgetLedger;
 use App\Services\Finance\BudgetMasters;
+use App\Services\Finance\InvoiceMatching;
 use App\Services\Finance\PoPayments;
+use App\Services\Finance\TransferReconciliation;
 use Database\Seeders\ScmSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -203,6 +205,129 @@ class FinancePaymentsTest extends TestCase
         } catch (ValidationException $error) {
             $this->assertNotEmpty($error->errors());
         }
+    }
+
+    public function test_shared_transfer_reference_displays_paid_and_projected_totals_without_blocking_valid_allocations(): void
+    {
+        app()->setLocale('id');
+        $service = app(PoPayments::class);
+        $line = $this->budgetLineForOrder();
+        $first = $service->plan($this->finance, $this->order->id, $this->input('500'), null);
+        $second = $service->plan($this->finance, $this->order->id, $this->input('250'), null);
+        $service->recordPaid($this->finance, $first->id, [
+            'paid_on' => today()->toDateString(), 'payment_reference' => 'TRX-01',
+        ], $this->pdf(), null);
+        Livewire::actingAs($this->finance)->test(FinancePayments::class)->call('openOrder', $this->order->id)
+            ->assertSeeHtml('value="after_receipt"')->call('preparePaid', $second->id)
+            ->set('paid.payment_reference', 'TRX-02')->assertDontSee('totalnya menjadi')
+            ->set('paid.payment_reference', ' trx-01 ')->assertSee('Pembayaran IDR 500,00 sudah tercatat')
+            ->assertSee('totalnya menjadi IDR 750,00')->set('paid.paid_on', today()->subDay()->toDateString())
+            ->assertDontSee('totalnya menjadi')->set('paid.paid_on', today()->toDateString())
+            ->set('paid.payment_reference', 'TRX-01')->set('proofFile', $this->pdf())->call('savePaid')->assertHasNoErrors()
+            ->assertSee('digunakan untuk 2 termin di PO ini dengan total IDR 750,00')->assertDontSee('totalnya menjadi');
+        $this->assertSame(2, $this->order->payments()->where('status', 'paid')->count());
+        $summary = app(BudgetLedger::class)->lineSummary($line);
+        $this->assertSame(75000, $summary['realized_minor']);
+        $this->assertSame(925000, $summary['committed_minor']);
+        $this->assertSame(1000000, $summary['used_minor']);
+    }
+
+    public function test_shared_transfer_reviews_preserve_evidence_budget_and_history_and_recheck_added_allocations(): void
+    {
+        app()->setLocale('id');
+        $service = app(PoPayments::class);
+        $ledger = app(BudgetLedger::class);
+        $line = $this->budgetLineForOrder();
+        $add = fn ($amount) => $service->plan($this->finance, $this->order->id, $this->input($amount), null);
+        $pay = fn ($term, $reference) => $service->recordPaid($this->finance, $term->id, [
+            'paid_on' => today()->toDateString(), 'payment_reference' => $reference,
+        ], $this->pdf('bukti-'.$term->id.'.pdf'), null);
+        $first = $pay($add('500,01'), 'TRX-01');
+        $second = $pay($add('250'), ' trx-01 ');
+        $next = $add('50');
+        $before = $ledger->lineSummary($line);
+        $files = Storage::disk('scm')->allFiles();
+        $page = Livewire::actingAs($this->finance)->test(FinancePayments::class)
+            ->call('openOrder', $this->order->id)->assertSee('Nominal transfer belum diperiksa')
+            ->call('prepareTransfer', $first->id)->assertSee('Unduh bukti #'.$second->id)
+            ->set('transferAmount', '0')->call('saveTransfer')->assertHasErrors('transferAmount')
+            ->set('transferAmount', '1.000,00')->call('saveTransfer')->assertHasErrors('transferAmount')
+            ->set('transferAmount', '500')->set('transferNote', 'Selisih awal')->call('saveTransfer')->assertHasNoErrors()
+            ->assertSee('Total alokasi melebihi bukti transfer sebesar IDR 250,01')
+            ->call('prepareTransfer', $first->id)->assertSet('transferAmount', '500,00')
+            ->set('transferAmount', '800.01')->call('saveTransfer')->assertHasNoErrors()
+            ->assertSee('Sisa yang belum dialokasikan pada PO ini sebesar IDR 50,00')
+            ->call('prepareTransfer', $first->id)->set('transferAmount', '750,01')->call('saveTransfer')
+            ->assertHasNoErrors()->assertSee('Total alokasi sesuai dengan nominal bukti yang diisi.')
+            ->assertSee('Selisih awal')->assertDontSee('Berkas bukti berbeda.')
+            ->call('preparePaid', $next->id)->set('paid.payment_reference', ' Trx-01 ')
+            ->assertSee('Total alokasi akan melebihi nominal transfer')->assertSee('IDR -50,00');
+        $this->assertSame($before, $ledger->lineSummary($line));
+        $this->assertSame($files, Storage::disk('scm')->allFiles());
+        $this->assertSame('planned', $next->fresh()->status);
+        $this->assertDatabaseCount('finance_po_payment_files', 2);
+        $page->call('prepareTransfer', $first->id);
+        $pay($next, 'TRX-01');
+        $page->call('saveTransfer')->assertHasErrors('transfer')->assertSee('Alokasi berubah.')
+            ->assertDontSee('Total alokasi sesuai dengan nominal bukti yang diisi.')
+            ->assertSee('Total alokasi melebihi bukti transfer sebesar IDR 50,00');
+        $history = app(TransferReconciliation::class)->open($this->finance, $this->order->id, $first->id)['history'];
+        $this->assertCount(3, $history);
+        $this->assertSame([0, 5000, -25001], array_column($history, 'difference_minor'));
+        $this->assertCount(2, $history[0]['allocations']);
+        $this->assertDatabaseHas('finance_po_payment_events', ['actor_id' => $this->finance->id,
+            'action' => TransferReconciliation::ACTION, 'reason' => 'Selisih awal']);
+    }
+
+    public function test_transfer_review_scopes_references_and_blocks_outdated_or_unauthorized_checks(): void
+    {
+        $service = app(PoPayments::class);
+        $review = app(TransferReconciliation::class);
+        $add = fn () => $service->plan($this->finance, $this->order->id, $this->input('100'), null);
+        $pay = fn ($term, $days = 0, $proof = null) => $service->recordPaid($this->finance, $term->id, [
+            'paid_on' => today()->subDays($days)->toDateString(), 'payment_reference' => 'BANK-001',
+        ], $proof ?? $this->pdf(), null);
+        $older = $add();
+        $first = $pay($add());
+        $second = $pay($add(), 0, UploadedFile::fake()->createWithContent('other.pdf', "%PDF-1.4\n%other\n%%EOF\n"));
+        $second->update(['vendor_bank_snapshot' => ['bank_name' => 'QA', 'bank_account_number' => '999']]);
+        $first->update(['vendor_bank_snapshot' => ['bank_name' => 'QA', 'bank_account_number' => '888']]);
+        $pay($add(), 1);
+        $pay($add())->update(['currency' => 'USD']);
+        $cancelled = $add();
+        $service->cancel($this->finance, $cancelled->id, 'Tidak menggunakan termin ini');
+        $group = $review->open($this->finance, $this->order->id, $first->id);
+        $this->assertSame(2, $group['count']);
+        $this->assertSame(20000, $group['amount']);
+        $save = fn ($actor) => $review->save($actor, $this->order->id, $first->id, $group['version'], '200', '');
+        try {
+            $save($this->outsider);
+            $this->fail('Pemeriksaan lintas departemen harus ditolak.');
+        } catch (ModelNotFoundException) {
+            $this->assertDatabaseMissing('finance_po_payment_events', ['action' => TransferReconciliation::ACTION]);
+        }
+        $saved = $save($this->finance);
+        $this->assertTrue($saved['files_differ']);
+        $this->assertTrue($saved['bank_differs']);
+        try {
+            $save($this->finance);
+            $this->fail('Pemeriksaan lama harus ditolak.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('transfer', $exception->errors());
+        }
+        $pay($older);
+        $current = $review->open($this->finance, $this->order->id, $older->id);
+        $this->assertTrue($current['changed']);
+        $this->assertCount(1, $current['history']);
+        $this->assertSame(30000, $current['amount']);
+        Storage::disk('scm')->delete($second->files()->sole()->path);
+        try {
+            $review->save($this->finance, $this->order->id, $older->id, $current['version'], '300', '');
+            $this->fail('Bukti hilang harus ditandai.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('Payment evidence is missing', $exception->getMessage());
+        }
+        $this->assertCount(1, $review->open($this->finance, $this->order->id, $older->id)['history']);
     }
 
     public function test_finance_page_can_plan_and_record_payment_with_upload(): void
@@ -398,6 +523,33 @@ class FinancePaymentsTest extends TestCase
             ->set('plan.description', 'DP 5% dan 95%')->assertSet('plan.amount', '');
     }
 
+    public function test_after_receipt_uses_the_effective_day_without_writing_early_payment_files_or_budget_changes(): void
+    {
+        $this->order->update(['issued_at' => today()->subDays(3)]);
+        $line = $this->budgetLineForOrder();
+        $service = app(PoPayments::class);
+        $payment = $service->plan($this->finance, $this->order->id, [...$this->input(), 'kind' => 'progress', 'timing' => 'after_receipt'], null);
+        $warehouse = InventoryWarehouse::create(['code' => 'WH-DATE', 'name' => 'Gudang QA', 'kind' => 'PROJECT']);
+        InventoryReceipt::create(['token' => (string) Str::uuid(), 'request_id' => $this->order->request_id, 'purchase_order_id' => $this->order->id,
+            'warehouse_id' => $warehouse->id, 'received_on' => today()->subDay(), 'reference' => 'GR-QA', 'created_by' => $this->finance->id]);
+        $before = app(BudgetLedger::class)->lineSummary($line);
+        $files = Storage::disk('scm')->allFiles();
+        $pay = fn ($days) => $service->recordPaid($this->finance, $payment->id, [
+            'paid_on' => today()->subDays($days)->toDateString(), 'payment_reference' => 'TRX',
+        ], $this->pdf('proof.pdf'), $this->pdf('invoice.pdf'));
+        try {
+            $pay(2);
+            $this->fail('Tanggal bayar harus mengikuti penerimaan barang.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('finance', $error->errors());
+        }
+        $this->assertSame('planned', $payment->fresh()->status);
+        $this->assertSame(0, $payment->files()->count());
+        $this->assertSame($files, Storage::disk('scm')->allFiles());
+        $this->assertSame($before, app(BudgetLedger::class)->lineSummary($line));
+        $this->assertSame('paid', $pay(0)->status);
+    }
+
     public function test_after_receipt_payment_requires_a_receipt_for_that_po(): void
     {
         $service = app(PoPayments::class);
@@ -414,6 +566,42 @@ class FinancePaymentsTest extends TestCase
         $service->recordPaid($this->finance, $payment->id, ['paid_on' => today()->toDateString(), 'payment_reference' => 'TRX'], $this->pdf(), null);
         $this->assertSame('paid', $payment->fresh()->status);
         Livewire::actingAs($this->finance)->test(FinancePayments::class)->call('openOrder', $this->order->id)->assertSee('GR-QA');
+    }
+
+    public function test_invoice_check_uses_legacy_quote_only_when_unambiguous_and_rejects_unrelated_users_and_dp(): void
+    {
+        $service = app(PoPayments::class);
+        $input = [['quantity' => '1', 'price' => '10000']];
+        $dp = $service->plan($this->finance, $this->order->id, $this->input(), $this->pdf());
+        try {
+            $service->checkInvoice($this->finance, $this->order->id, $dp->id, 0, $input);
+            $this->fail('DP tidak termasuk dalam pencocokan penerimaan barang.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('finance', $e->errors());
+        }
+        $term = $service->plan($this->finance, $this->order->id, [...$this->input(), 'kind' => 'progress',
+            'invoice_number' => 'INV-01', 'timing' => 'after_receipt'], $this->pdf());
+        try {
+            $service->checkInvoice($this->outsider, $this->order->id, $term->id, 0, $input);
+            $this->fail('Akses lintas departemen harus ditolak.');
+        } catch (ModelNotFoundException) {
+            $this->assertNull($term->fresh()->invoice_check);
+        }
+        $check = $service->checkInvoice($this->finance, $this->order->id, $term->id, 0, $input)->invoice_check;
+        $result = $check['result'];
+        $this->assertSame(1, $result['lines'][0]['source']);
+        $this->assertSame(0, $result['lines'][0]['accepted']);
+        $this->assertTrue($result['review']);
+        $snapshot = $this->order->cbe->snapshot;
+        $compare = fn () => app(InvoiceMatching::class)->compare($this->order, $term, collect(), collect(), $check['input']);
+        $this->order->cbe->snapshot = [...$snapshot, 'quotes' => []];
+        $this->assertNull($compare()['lines'][0]['accepted']);
+        $snapshot['quotes'][] = $snapshot['quotes'][0];
+        $this->order->cbe->snapshot = $snapshot;
+        $this->assertNull($compare()['lines'][0]['source']);
+        $service->cancel($this->finance, $term->id, 'Dibatalkan untuk pengujian');
+        $this->expectException(ValidationException::class);
+        $service->checkInvoice($this->finance, $this->order->id, $term->id, 1, $input);
     }
 
     public function test_invoice_can_be_added_after_payment_once(): void

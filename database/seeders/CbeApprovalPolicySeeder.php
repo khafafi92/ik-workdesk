@@ -25,7 +25,7 @@ class CbeApprovalPolicySeeder extends Seeder
         }
         DB::transaction(function () use ($ids): void {
             foreach (array_keys(config('scm.companies')) as $company) {
-                CbeApprovalPolicy::firstOrCreate(['company' => $company], [...$ids, 'version' => 1]);
+                CbeApprovalPolicy::firstOrCreate(['company' => $company, 'need_type' => 'PROJECT'], [...$ids, 'version' => 1]);
             }
         });
     }

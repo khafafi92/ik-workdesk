@@ -42,6 +42,11 @@ class ModuleAccessSettingsPage extends Page
         return __('Module Settings');
     }
 
+    public function getTitle(): string
+    {
+        return static::getNavigationLabel();
+    }
+
     public static function getNavigationSort(): ?int
     {
         return 1;

@@ -2,9 +2,9 @@
 
 namespace Tests\Feature\Scm;
 
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\ScmApprovals;
 use App\Filament\Pages\ScmCbeApprovals;
-use App\Filament\Pages\ScmProcurement;
 use App\Filament\Pages\SignatureProfile;
 use App\Models\Department;
 use App\Models\Employee;
@@ -15,6 +15,7 @@ use App\Models\Scm\CbeApprovalPolicy;
 use App\Models\Scm\Procurement;
 use App\Models\User;
 use App\Services\Scm\CbeApprovals;
+use App\Services\Scm\PurchaseOrders;
 use App\Services\Scm\Signatures;
 use App\Services\Scm\Workflow;
 use Database\Seeders\CbeApprovalPolicySeeder;
@@ -101,6 +102,47 @@ class CbeApprovalsTest extends TestCase
         return $cbe;
     }
 
+    public function test_ho_and_project_rules_for_the_same_company_are_independent(): void
+    {
+        $this->service->savePolicy($this->scm, $this->policy(['need_type' => 'PROJECT', 'acknowledger_id' => $this->outsider->id]));
+        $ho = CbeApprovalPolicy::where('need_type', 'HO')->sole();
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->set('approvalDocument', 'CBE')->assertSet('cbeApprovalPolicy.need_type', 'HO')
+            ->assertSee('Head Office Procurement')->assertSee('Project')
+            ->call('editCbeApprovalPolicy', $ho->id)->set('cbeApprovalPolicy.crosschecker_id', '')
+            ->call('saveCbeApprovalPolicy')->assertHasNoErrors();
+        $this->assertNull($ho->fresh()->crosschecker_id);
+        $project = CbeApprovalPolicy::where('need_type', 'PROJECT')->sole();
+        $this->assertSame($this->dipta->id, $project->crosschecker_id);
+        $this->assertSame(1, $project->version);
+        $cbe = $this->cbe();
+        $this->assertSame($this->meyfi->id, $this->service->next($cbe)->user_id);
+        $this->assertSame('skipped', $cbe->approvals()->where('role', 'crosschecked')->sole()->status);
+    }
+
+    public function test_project_cbe_requires_its_own_rule_and_never_uses_ho_signers(): void
+    {
+        $cbe = $this->cbe(false);
+        $cbe->request->update(['need_type' => 'PROJECT', 'kind' => 'SR']);
+        $this->rejects(fn () => DB::transaction(fn () => $this->service->start($this->scm, $cbe)));
+        $this->assertSame(0, $cbe->approvals()->count());
+        $this->service->savePolicy($this->scm, $this->policy(['need_type' => 'PROJECT', 'acknowledger_id' => $this->outsider->id]));
+        DB::transaction(fn () => $this->service->start($this->scm, $cbe));
+        $this->assertSame($this->outsider->id, $this->service->next($cbe)->user_id);
+        $this->assertSame('PROJECT', Audit::where('action', 'mulai_approval_cbe')->sole()->changes['need_type']);
+    }
+
+    public function test_project_policy_does_not_authorize_ho_and_invalid_scope_is_rejected(): void
+    {
+        $policy = CbeApprovalPolicy::sole();
+        $policy->update(['need_type' => 'PROJECT']);
+        $cbe = $this->cbe(false);
+        $this->rejects(fn () => DB::transaction(fn () => $this->service->start($this->scm, $cbe)));
+        $this->rejects(fn () => $this->service->savePolicy($this->scm, $this->policy(['need_type' => 'OTHER'])));
+        $this->rejects(fn () => $this->service->savePolicy($this->scm, $this->policy(['need_type' => 'PROJECT'])));
+        $this->assertSame(0, $cbe->approvals()->count());
+    }
+
     public function test_deleting_cbe_master_preserves_started_approval_and_checks_access(): void
     {
         $cbe = $this->cbe();
@@ -118,7 +160,7 @@ class CbeApprovalsTest extends TestCase
         } catch (ValidationException $exception) {
             $this->assertNotEmpty($exception->errors());
         }
-        Livewire::actingAs($this->scm)->test(ScmProcurement::class)->set('section', 'settings')
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
             ->call('deleteCbeApprovalPolicy', $policy->id, $policy->version)->assertHasNoErrors();
         $this->assertDatabaseMissing('scm_cbe_approval_policies', ['id' => $policy->id]);
         $this->assertSame($before, $cbe->fresh()->approvals()->orderBy('id')->get()->toArray());
@@ -193,7 +235,7 @@ class CbeApprovalsTest extends TestCase
         $this->rejects(fn () => $this->service->sign($this->meyfi, $cbe->id, $cbe->request->version));
         $this->rejects(fn () => $this->service->sign($this->lenaldy, $cbe->id, $cbe->request->version));
         Livewire::actingAs($this->dipta)->test(ScmApprovals::class)->call('openCbe', $cbe->id)
-            ->assertSee('Acknowledged by dilewati')->assertSee('Tanda tangani sebagai Crosschecked By');
+            ->assertSee('skipped Acknowledged by')->assertSee('Sign as Crosschecked By');
         $this->actingAs($this->meyfi)->get(route('scm.signature-cbe', $skipped))->assertNotFound();
         $audit = Audit::where('action', 'mulai_approval_cbe')->sole();
         $this->assertSame($this->meyfi->id, $audit->actor_id);
@@ -223,6 +265,46 @@ class CbeApprovalsTest extends TestCase
         $cbe->approvals()->where('role', 'acknowledged')->update(['status' => 'signed']);
         $cbe->approvals()->where('role', 'crosschecked')->update(['status' => 'skipped']);
         $this->assertFalse($this->service->complete($cbe));
+    }
+
+    public function test_empty_crosschecker_advances_from_acknowledger_to_approver_without_a_signature(): void
+    {
+        $policy = CbeApprovalPolicy::sole();
+        Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->call('editCbeApprovalPolicy', $policy->id)->assertSee('Optional, skip this step')
+            ->set('cbeApprovalPolicy.crosschecker_id', '')->call('saveCbeApprovalPolicy')->assertHasNoErrors()
+            ->call('editCbeApprovalPolicy', $policy->id)->assertSet('cbeApprovalPolicy.crosschecker_id', null);
+        $this->assertNull($policy->fresh()->crosschecker_id);
+        $cbe = $this->cbe();
+        $skip = $cbe->approvals()->where('role', 'crosschecked')->sole();
+        $this->assertSame('skipped', $skip->status);
+        $this->assertNull($skip->user_id);
+        $this->assertNull($skip->signature_id);
+        $this->assertNull($skip->signed_name);
+        $this->assertTrue(Audit::where('action', 'mulai_approval_cbe')->sole()->changes['crosschecked_skipped']);
+        $this->assertSame($this->meyfi->id, $this->service->next($cbe)->user_id);
+        $this->rejects(fn () => $this->service->sign($this->lenaldy, $cbe->id, $cbe->request->version));
+        $this->service->sign($this->meyfi, $cbe->id, $cbe->request->version);
+        $this->assertSame(0, $this->service->pendingCount($this->dipta));
+        $this->assertSame(1, $this->service->pendingCount($this->lenaldy));
+        $this->assertFalse($this->service->complete($cbe));
+        $this->service->savePolicy($this->scm, $this->policy(['version' => 2]));
+        $this->service->sign($this->lenaldy, $cbe->id, $cbe->request()->first()->version);
+        $this->assertTrue($this->service->complete($cbe));
+        $this->assertTrue(app(PurchaseOrders::class)->approved($cbe));
+    }
+
+    public function test_without_a_crosschecker_the_acknowledger_who_prepares_goes_directly_to_final_approval(): void
+    {
+        $this->service->savePolicy($this->scm, $this->policy(['version' => 1, 'acknowledger_id' => $this->scm->id, 'crosschecker_id' => null]));
+        $cbe = $this->cbe();
+        $this->assertSame(['signed', 'skipped', 'skipped', 'pending'], $cbe->approvals()->pluck('status')->all());
+        $this->assertSame($this->lenaldy->id, $this->service->next($cbe)->user_id);
+        $this->assertFalse($this->service->complete($cbe));
+        $this->service->sign($this->lenaldy, $cbe->id, $cbe->request->version);
+        $this->assertTrue($this->service->complete($cbe));
+        $this->rejects(fn () => $this->service->savePolicy($this->scm, $this->policy(['version' => 2, 'crosschecker_id' => '', 'approver_id' => $this->meyfi->id])));
+        $this->rejects(fn () => $this->service->savePolicy($this->scm, $this->policy(['version' => 2, 'crosschecker_id' => '', 'approver_id' => ''])));
     }
 
     public function test_master_changes_only_affect_future_documents_and_require_configure_access(): void
@@ -283,10 +365,10 @@ class CbeApprovalsTest extends TestCase
     public function test_assigned_user_can_sign_from_the_combined_approval_page(): void
     {
         $cbe = $this->cbe();
-        Livewire::actingAs($this->meyfi)->test(ScmApprovals::class)->call('openCbe', $cbe->id)->assertSee('Tanda tangani sebagai Acknowledged By')
+        Livewire::actingAs($this->meyfi)->test(ScmApprovals::class)->call('openCbe', $cbe->id)->assertSee('Sign as Acknowledged By')
             ->assertSee(SignatureProfile::getUrl())
-            ->call('signCbe')->assertHasNoErrors()->assertDispatched('refresh-sidebar')->assertSee('Menunggu Dipta pengujian')
-            ->call('switchDocument', 'PRSR')->assertSet('selectedCbe', 0)->assertSee('Persetujuan PR/SR')
+            ->call('signCbe')->assertHasNoErrors()->assertDispatched('refresh-sidebar')->assertSee('Waiting for Dipta pengujian')
+            ->call('switchDocument', 'PRSR')->assertSet('selectedCbe', 0)->assertSee('PR/SR Approvals')
             ->call('switchDocument', 'CBE')->assertSee('CBE-TEST');
         $this->assertSame($this->dipta->id, $this->service->next($cbe)->user_id);
         Livewire::actingAs($this->outsider)->test(ScmApprovals::class)->assertForbidden();
@@ -295,17 +377,17 @@ class CbeApprovalsTest extends TestCase
     public function test_one_master_panel_switches_between_prsr_and_cbe_without_replacing_existing_rules(): void
     {
         $policy = CbeApprovalPolicy::where('company', 'KPMOG')->sole();
-        $page = Livewire::actingAs($this->scm)->test(ScmProcurement::class)->call('switchSection', 'settings')
-            ->assertSet('approvalDocument', 'PRSR')->assertSee('Master Approval')->assertSee('Divisi / departemen')->assertDontSee('Tambah aturan CBE')
-            ->set('approvalDocument', 'CBE')->assertSee('Tambah aturan CBE')->assertDontSee('Divisi / departemen')
+        $page = Livewire::actingAs($this->scm)->test(MasterApproval::class)
+            ->assertSet('approvalDocument', 'PRSR')->assertSee('Master Approval')->assertSee('Division / Department')->assertDontSee('Add CBE Rule')
+            ->set('approvalDocument', 'CBE')->assertSee('Add CBE Rule')->assertDontSee('Division / Department')
             ->call('editCbeApprovalPolicy', $policy->id)->assertSet('approvalDocument', 'CBE')->assertSet('cbeApprovalPolicy.version', 1)
             ->call('saveCbeApprovalPolicy')->assertHasNoErrors()->assertSet('approvalDocument', 'CBE')
-            ->set('approvalDocument', 'PRSR')->assertSee('Divisi / departemen')->assertDontSee('Tambah aturan CBE');
+            ->set('approvalDocument', 'PRSR')->assertSee('Division / Department')->assertDontSee('Add CBE Rule');
         $this->assertSame(2, $policy->fresh()->version);
         $this->assertSame($this->meyfi->id, $policy->fresh()->acknowledger_id);
         $this->assertSame(1, CbeApprovalPolicy::count());
         $processor = $this->actor('SCM tanpa izin konfigurasi', ['scm.process']);
-        Livewire::actingAs($processor)->test(ScmProcurement::class)->set('approvalDocument', 'CBE')->assertForbidden();
+        Livewire::actingAs($processor)->test(MasterApproval::class)->assertForbidden();
     }
 
     public function test_legacy_cbe_link_redirects_to_the_single_approval_menu_and_preserves_document_selection(): void
@@ -358,6 +440,7 @@ class CbeApprovalsTest extends TestCase
     {
         $this->seed(CbeApprovalPolicySeeder::class);
         $policy = CbeApprovalPolicy::where('company', 'APCA')->sole();
+        $this->assertSame('PROJECT', $policy->need_type);
         $this->assertSame($this->meyfi->id, $policy->acknowledger_id);
         $this->assertSame($this->dipta->id, $policy->crosschecker_id);
         $this->assertSame($this->lenaldy->id, $policy->approver_id);

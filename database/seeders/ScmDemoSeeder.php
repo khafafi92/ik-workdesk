@@ -44,7 +44,7 @@ class ScmDemoSeeder extends Seeder
             $actors[$name] = $user->fresh();
         }
         $flow = app(Workflow::class);
-        $demoPolicy = CbeApprovalPolicy::firstOrCreate(['company' => 'APCA'], ['acknowledger_id' => $actors['acknowledged']->id, 'crosschecker_id' => $actors['crosschecked']->id, 'approver_id' => $actors['approved']->id]);
+        $demoPolicy = CbeApprovalPolicy::firstOrCreate(['company' => 'APCA', 'need_type' => 'HO'], ['acknowledger_id' => $actors['acknowledged']->id, 'crosschecker_id' => $actors['crosschecked']->id, 'approver_id' => $actors['approved']->id]);
         if ((int) $demoPolicy->acknowledger_id !== (int) $actors['acknowledged']->id || (int) $demoPolicy->crosschecker_id !== (int) $actors['crosschecked']->id || (int) $demoPolicy->approver_id !== (int) $actors['approved']->id) {
             throw new \RuntimeException('Master Approval CBE memakai akun di luar demo. Seeder demo tidak boleh menandatangani atas nama akun tersebut.');
         }
@@ -78,7 +78,7 @@ class ScmDemoSeeder extends Seeder
             }
             $r = $flow->receive($scm, $r->id, $r->version, $category->id);
             foreach ($vendors as $vendor) {
-                $r = $flow->addCandidate($scm, $r->id, $r->version, ['vendor_id' => $vendor->id, 'requested_at' => today()->toDateString(), 'followup_status' => 'diminta']);
+                $r = $flow->addCandidate($scm, $r->id, $r->version, ['vendor_id' => $vendor->id]);
             }
             foreach ($r->candidates as $index => $candidate) {
                 $r = $flow->saveQuotation($scm, $r->id, $r->version, ['candidate_id' => $candidate->id, 'number' => 'DEMO-Q-'.$candidate->id, 'date' => today()->toDateString(), 'currency' => 'IDR',

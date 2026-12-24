@@ -12,6 +12,7 @@ function filterCategories(section, select, follow) {
 
     section.addEventListener('change', refresh);
     select.addEventListener('change', () => follow?.(section.value, select.value));
+    window.addEventListener('pageshow', refresh);
     refresh();
 }
 
@@ -21,8 +22,10 @@ if (editor) {
     const qms = document.querySelector('#pa-post-qms-field');
     const content = document.querySelector('#pa-post-content');
     const contentLabel = document.querySelector('#pa-post-content-label');
-    const videoLinkField = document.querySelector('#pa-post-video-field');
+    const videoLinkFields = editor.querySelectorAll('[data-pa-video-field]');
     const attachment = document.querySelector('#pa-editor-attachment');
+    const attachmentLabel = document.querySelector('#pa-editor-attachment-label');
+    const photosLabel = document.querySelector('#pa-editor-photos-label');
     const videoUploadHelp = document.querySelector('#pa-editor-video-upload-help');
     const attachmentHelp = document.querySelector('#pa-editor-attachment-help');
     const documentsHelp = document.querySelector('#pa-editor-documents-help');
@@ -30,15 +33,59 @@ if (editor) {
     const titleRequired = document.querySelector('#pa-post-title-required');
     const singleFields = editor.querySelectorAll('[data-pa-batch-hide]');
     const newPost = !editor.elements.namedItem('id');
+    const savedAttachment = !!document.querySelector('#remove-attachment');
+    const categorySelect = document.querySelector('#pa-post-sub');
+    const generalHelp = document.querySelector('#pa-tips-general-help');
+    const tipsHelp = document.querySelector('#pa-tips-picker-help');
+    const tipsFiles = document.querySelector('#pa-tips-files');
+    const tipsCount = document.querySelector('#pa-tips-count');
+    const tipsEditHelp = document.querySelector('#pa-tips-edit-help');
+    const save = editor.querySelector('button[type="submit"]:not([form])');
+    const publishLabel = document.querySelector('#pa-editor-publish-label');
+    const isDocument = file => /\.(pdf|docx?|xlsx?|pptx?)$/i.test(file.name);
+    let selectedTips = [];
     let qmsSection = false;
+    let tips = false;
+    let generalPojok = false;
+
+    function setTipsFiles(files) {
+        const selection = new DataTransfer();
+        files.forEach(file => selection.items.add(file));
+        attachment.files = selection.files;
+        refreshAttachment();
+    }
+
+    function showTipsFiles(files) {
+        selectedTips = files;
+        tipsCount.hidden = tipsFiles.hidden = !files.length;
+        tipsCount.textContent = files.length ? `${files.length} file dipilih` : '';
+        tipsFiles.replaceChildren();
+        files.forEach((file, index) => {
+            const row = document.createElement('li');
+            const name = document.createElement('span');
+            name.textContent = file.name;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'pa-btn pa-btn--secondary';
+            remove.textContent = 'Buang';
+            remove.setAttribute('aria-label', 'Buang pilihan ' + file.name);
+            remove.addEventListener('click', () => {
+                setTipsFiles(files.filter((_, i) => i !== index));
+                (tipsFiles.querySelectorAll('button')[index] || attachment).focus();
+            });
+            row.append(name, remove);
+            tipsFiles.append(row);
+        });
+    }
 
     function refreshAttachment() {
         const files = Array.from(attachment.files);
-        const batch = attachment.multiple && files.length > 1;
+        const documents = tips || (newPost && qmsSection);
+        const batch = documents && files.length > 1;
         const megabyte = 1024 * 1024;
         let message = '';
         if (files.length > 1 && !batch) message = 'Pilih satu lampiran untuk kategori ini.';
-        else if (batch && files.some(file => !/\.(pdf|docx?|xlsx?|pptx?)$/i.test(file.name))) message = 'Pilih dokumen PDF, Word, Excel, atau PowerPoint.';
+        else if (batch && !files.every(isDocument)) message = 'Pilih dokumen PDF, Word, Excel, atau PowerPoint.';
         else if (batch && files.some(file => file.size > 10 * megabyte)) message = 'Setiap dokumen maksimal 10 MB.';
         else if (batch && files.reduce((total, file) => total + file.size, 0) > 50 * megabyte) message = 'Ukuran total dokumen maksimal 50 MB.';
         attachment.setCustomValidity(message);
@@ -48,32 +95,71 @@ if (editor) {
         });
         qms.hidden = !qmsSection;
         qms.querySelector('select').disabled = qms.hidden;
-        title.required = !(attachment.multiple && files.length > 0);
+        if (tips) {
+            content.required = !savedAttachment && files.length === 0;
+            contentLabel.textContent = content.required ? 'Isi konten *' : 'Keterangan dokumen';
+        }
+        title.required = !(batch || (newPost && documents && files.length > 0));
         titleRequired.hidden = !title.required;
-        documentsHelp.hidden = !attachment.multiple;
+        const pickingTips = tips && !!tipsFiles;
+        if (tipsFiles) {
+            tipsHelp.hidden = !pickingTips || (!newPost && !batch);
+            showTipsFiles(pickingTips ? files : []);
+        }
+        const creatingFromEdit = batch && !newPost;
+        save.textContent = creatingFromEdit ? 'Simpan sebagai entri baru' : 'Simpan Konten';
+        if (publishLabel) publishLabel.textContent = creatingFromEdit
+            ? 'Publikasikan entri baru di Portal Apca Group'
+            : 'Publikasikan di Portal Apca Group';
+        documentsHelp.hidden = !newPost || !qmsSection;
         attachmentHelp.hidden = batch;
-        attachment.setAttribute('aria-describedby', batch ? documentsHelp.id : attachment.multiple ? `${attachmentHelp.id} ${documentsHelp.id}` : attachmentHelp.id);
+        const help = [attachmentHelp, documentsHelp, tipsHelp, generalHelp, tipsEditHelp].filter(el => el && !el.hidden);
+        attachment.setAttribute('aria-describedby', help.map(el => el.id).join(' '));
     }
 
-    filterCategories(document.querySelector('#pa-post-section'), document.querySelector('#pa-post-sub'), (section, category) => {
+    filterCategories(document.querySelector('#pa-post-section'), categorySelect, (section, category) => {
         const scheduling = section === 'hse' && category === schedule.dataset.schedule;
-        const gallery = section === 'hse' && category.startsWith('gallery_hse');
+        const hseGallery = section === 'hse' && category.startsWith('gallery_hse');
         const linkedVideo = section === 'pojok_serba_serbi' && ['gallery_other_event', 'gallery_project'].includes(category);
+        const gallery = hseGallery || linkedVideo;
         schedule.hidden = !scheduling;
         schedule.disabled = !scheduling;
         qmsSection = section === 'qms';
-        videoLinkField.hidden = !linkedVideo;
-        videoLinkField.querySelector('input').disabled = !linkedVideo;
+        tips = section === 'pojok_serba_serbi' && category === 'informasi_tips';
+        generalPojok = newPost && section === 'pojok_serba_serbi' && category === '';
+        if (generalHelp) generalHelp.hidden = !generalPojok;
+        if (tipsEditHelp) tipsEditHelp.hidden = !tips;
+        videoLinkFields.forEach(field => {
+            field.hidden = !linkedVideo;
+            field.querySelector('input').disabled = !linkedVideo;
+        });
         attachment.accept = attachment.dataset.documents + (linkedVideo ? '' : attachment.dataset.videos);
-        attachment.multiple = qmsSection && newPost;
-        attachment.name = attachment.multiple ? 'documents[]' : 'attachment';
+        const documents = tips || (newPost && qmsSection);
+        attachment.multiple = generalPojok || documents;
+        attachment.name = documents ? 'documents[]' : 'attachment';
+        attachmentLabel.textContent = generalPojok || tips ? 'Lampiran (bisa pilih beberapa PDF)' : linkedVideo ? 'Lampiran tambahan' : 'Lampiran';
+        photosLabel.textContent = gallery ? 'Unggah foto kegiatan' : 'Foto';
         videoUploadHelp.hidden = linkedVideo;
-        content.required = !(scheduling || gallery || section === 'qms' || linkedVideo);
+        content.required = !(scheduling || gallery || section === 'qms');
         contentLabel.textContent = gallery ? 'Keterangan kegiatan' : (section === 'qms' ? 'Keterangan dokumen' : (content.required ? 'Isi konten *' : 'Isi konten'));
         refreshAttachment();
     });
     attachment.addEventListener('change', () => {
-        refreshAttachment();
+        const chosen = Array.from(attachment.files);
+        if (generalPojok && chosen.length > 1 && chosen.every(isDocument)) {
+            categorySelect.value = 'informasi_tips';
+            categorySelect.dispatchEvent(new Event('change'));
+            attachment.reportValidity();
+            return;
+        }
+        if (selectedTips.length && chosen.length && selectedTips.every(isDocument) && chosen.every(isDocument)) {
+            const additions = chosen.filter(file => !selectedTips.some(previous =>
+                previous.name === file.name && previous.size === file.size && previous.lastModified === file.lastModified
+            ));
+            setTipsFiles([...selectedTips, ...additions]);
+        } else {
+            refreshAttachment();
+        }
         attachment.reportValidity();
     });
 
@@ -116,13 +202,14 @@ if (editor) {
             row.append(name, remove);
             preview.append(row);
         });
-        photos.setCustomValidity(files.length > 12 ? 'Maksimal 12 foto per unggahan.' : '');
+        const message = files.length > 12 ? 'Maksimal 12 foto per unggahan.'
+            : files.some(file => file.size > 10 * 1024 * 1024) ? 'Setiap foto maksimal 10 MB.' : '';
+        photos.setCustomValidity(message);
     }
 
     photos.addEventListener('change', showPhotos);
     const progress = document.querySelector('#pa-editor-progress');
     const uploadError = document.querySelector('#pa-editor-upload-error');
-    const save = editor.querySelector('button[type="submit"]:not([form])');
     const submitUrl = new URL(editor.getAttribute('action'), document.baseURI);
 
     editor.addEventListener('submit', async event => {
@@ -134,6 +221,7 @@ if (editor) {
 
         event.preventDefault();
         const fields = new FormData(editor);
+        if (tips && !newPost) fields.delete('id');
         const fieldsets = Array.from(editor.querySelectorAll('fieldset:not(:disabled)'));
         fieldsets.forEach(fieldset => fieldset.disabled = true);
         try {

@@ -6,6 +6,7 @@ use App\Filament\LocalizedPage as Page;
 use App\Models\Department;
 use App\Models\TravelApprovalPolicy;
 use App\Models\User;
+use App\Services\ApprovalRequester;
 use App\Services\Finance\RequestApprovals;
 use App\Services\Travel\TravelAccess;
 use App\Services\Travel\TravelApprovalPolicies;
@@ -16,6 +17,10 @@ use Livewire\WithPagination;
 class TravelApprovalRules extends Page
 {
     use WithPagination;
+
+    public const DOCUMENTS = ['travel' => 'ALL', 'SPD' => 'SPD', 'LPJ' => 'LPJ'];
+
+    public string $approvalDocument = 'travel';
 
     protected static ?string $slug = 'perjalanan-dinas/master-approval';
 
@@ -45,24 +50,41 @@ class TravelApprovalRules extends Page
         return TravelAccess::has(auth()->user(), 'travel.configure');
     }
 
-    public function mount(bool $embedded = false): void
+    public function mount(bool $embedded = false, string $approvalDocument = 'travel'): void
     {
         if (! $embedded) {
             $document = request()->query('dokumen', 'travel');
-            $document = $document === 'expense_report' ? 'payment' : $document;
             if ($document === 'travel' && ! self::canConfigureTravel()) {
                 $document = 'payment_request';
             }
-            abort_unless($document === 'travel' ? self::canConfigureTravel()
-                : is_string($document) && isset(ScmProcurement::FINANCE_APPROVAL_DOCUMENTS[$document])
+            abort_unless(is_string($document) && isset(self::DOCUMENTS[$document]) ? self::canConfigureTravel()
+                : is_string($document) && isset(MasterApproval::FINANCE_APPROVAL_DOCUMENTS[$document])
                     && RequestApprovals::canConfigure(auth()->user()), 403);
-            $this->redirect(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => $document]));
+            $this->redirect(MasterApproval::getUrl(['dokumen' => $document]));
 
             return;
         }
 
         abort_unless(self::canConfigureTravel(), 403);
-        $this->rule = TravelApprovalPolicies::defaults();
+        abort_unless(isset(self::DOCUMENTS[$approvalDocument]), 422);
+        $this->approvalDocument = $approvalDocument;
+        $this->newRule();
+    }
+
+    public function updatedApprovalDocument(): void
+    {
+        abort_unless(self::canConfigureTravel(), 403);
+        if (! isset(self::DOCUMENTS[$this->approvalDocument])) {
+            abort_unless(RequestApprovals::canConfigure(auth()->user()), 403);
+            $this->dispatch('switch-approval-document', document: $this->approvalDocument);
+
+            return;
+        }
+        if ($this->editingId !== null) {
+            $this->newRule();
+        }
+        $this->rule['document_kind'] = self::DOCUMENTS[$this->approvalDocument];
+        $this->resetValidation();
     }
 
     public function updatedCompanyFilter(): void
@@ -76,6 +98,7 @@ class TravelApprovalRules extends Page
         $this->editingId = null;
         $this->version = 0;
         $this->rule = TravelApprovalPolicies::defaults();
+        $this->rule['document_kind'] = self::DOCUMENTS[$this->approvalDocument];
         $this->signerSearch = '';
         $this->resetValidation();
     }
@@ -87,6 +110,7 @@ class TravelApprovalRules extends Page
         $this->editingId = $rule->id;
         $this->version = $rule->version;
         $this->rule = [...TravelApprovalPolicies::defaults(), ...$rule->only(array_keys(TravelApprovalPolicies::defaults()))];
+        $this->approvalDocument = array_search($rule->document_kind, self::DOCUMENTS, true);
         $this->resetValidation();
     }
 
@@ -100,6 +124,8 @@ class TravelApprovalRules extends Page
     public function saveRule(): void
     {
         abort_unless(self::canConfigureTravel(), 403);
+        abort_unless(isset(self::DOCUMENTS[$this->approvalDocument]), 422);
+        $this->rule['document_kind'] = self::DOCUMENTS[$this->approvalDocument];
         app(TravelApprovalPolicies::class)->save(auth()->user(), $this->rule, $this->editingId, $this->version);
         $this->newRule();
         Notification::make()->title(__('SPD/LPJ approval rules saved'))->success()->send();
@@ -150,6 +176,8 @@ class TravelApprovalRules extends Page
         $rules = $missing ? null : TravelApprovalPolicy::with(['department', 'hr', 'finance', 'supervisor'])
             ->when($this->companyFilter !== '', fn ($query) => $query->where('company', $this->companyFilter))->orderBy('company')->orderBy('department_id')->orderBy('document_kind')->paginate(15, pageName: 'travelApprovalPage');
 
-        return compact('missing', 'signerOptions', 'eligibleCounts', 'departments', 'rules', 'canAssignActive');
+        $policyRequesters = ApprovalRequester::options($users);
+
+        return compact('missing', 'signerOptions', 'eligibleCounts', 'departments', 'rules', 'canAssignActive', 'policyRequesters');
     }
 }

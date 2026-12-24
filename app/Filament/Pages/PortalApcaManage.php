@@ -28,7 +28,7 @@ class PortalApcaManage extends Page
 
     protected static ?string $slug = 'portal-apca-manage';
 
-    protected static ?string $title = 'Portal APCA';
+    protected static ?string $title = 'Portal Apca Group';
 
     protected static bool $shouldRegisterNavigation = false;
 
@@ -48,6 +48,7 @@ class PortalApcaManage extends Page
         'summary' => '',
         'content' => '',
         'video_url' => '',
+        'video_url_2' => '',
         'is_published' => true,
         'is_pinned' => false,
         'qms_group' => '',
@@ -137,7 +138,7 @@ class PortalApcaManage extends Page
         $this->existingAttachmentName = $record->attachment_name;
         $this->post = $record->only([
             'section', 'sub_section', 'title', 'summary', 'content', 'is_published', 'is_pinned',
-            'qms_group', 'event_location', 'video_url',
+            'qms_group', 'event_location', 'video_url', 'video_url_2',
         ]) + [
             'event_start_date' => $record->event_start_date?->format('Y-m-d'),
             'event_end_date' => $record->event_end_date?->format('Y-m-d'),
@@ -219,11 +220,11 @@ class PortalApcaManage extends Page
         $section = $input['section'] ?? '';
         $attachment = $this->attachment;
         if ($this->qmsDocuments !== []) {
-            if ($this->postId || $section !== 'qms' || $attachment) {
-                throw ValidationException::withMessages(['qmsDocuments' => 'Unggah beberapa dokumen melalui Tambah Konten di QMS.']);
+            if ($this->postId || ! PortalApcaPost::supportsDocuments($section, $input['sub_section']) || $attachment) {
+                throw ValidationException::withMessages(['qmsDocuments' => 'Untuk mengunggah beberapa dokumen, pilih Tambah Konten di QMS atau Informasi & Tips Menarik.']);
             }
             if (count($this->qmsDocuments) > 1) {
-                $this->saveQmsDocuments($input['sub_section']);
+                $this->saveDocuments($section, $input['sub_section']);
 
                 return;
             }
@@ -235,12 +236,12 @@ class PortalApcaManage extends Page
         }
         $allowedSubSections = array_keys(PortalApcaPost::SUB_SECTIONS[$section] ?? []);
         $isSchedule = $section === 'hse' && $input['sub_section'] === PortalApcaPost::HSE_SCHEDULE;
-        $isGallery = $section === 'hse' && isset(PortalApcaPost::GALLERY_CATEGORIES[$input['sub_section']]);
+        $isGallery = isset(PortalApcaPost::galleryCategories($section)[$input['sub_section']]);
         $supportsVideoLink = PortalApcaPost::supportsVideoLink($section, $input['sub_section']);
-        $input['video_url'] = $supportsVideoLink ? ($input['video_url'] ?? null) : null;
-        if (is_string($input['video_url'])) {
-            $input['video_url'] = trim($input['video_url']);
-            $input['video_url'] = $input['video_url'] === '' ? null : $input['video_url'];
+        foreach (['video_url', 'video_url_2'] as $field) {
+            $value = $supportsVideoLink ? ($input[$field] ?? null) : null;
+            $value = is_string($value) ? trim($value) : $value;
+            $input[$field] = $value === '' ? null : $value;
         }
         $eventFields = ['event_start_date', 'event_end_date', 'event_start_time', 'event_end_time', 'event_location'];
         foreach ($eventFields as $field) {
@@ -254,8 +255,9 @@ class PortalApcaManage extends Page
             'sub_section' => ['nullable', Rule::in($allowedSubSections)],
             'title' => ['required', 'string', 'max:255'],
             'summary' => ['nullable', 'string', 'max:1000'],
-            'content' => [$isGallery || $isSchedule || $section === 'qms' || filled($input['video_url']) ? 'nullable' : 'required', 'string'],
+            'content' => [$isGallery || $isSchedule || PortalApcaPost::supportsDocuments($section, $input['sub_section']) || filled($input['video_url']) ? 'nullable' : 'required', 'string'],
             'video_url' => ['nullable', 'string', 'max:2048', 'url:http,https'],
+            'video_url_2' => ['nullable', 'string', 'max:2048', 'url:http,https'],
             'is_published' => ['required', 'boolean'],
             'is_pinned' => ['required', 'boolean'],
             'qms_group' => ['nullable', Rule::in(array_keys(PortalApcaPost::QMS_GROUPS))],
@@ -266,7 +268,8 @@ class PortalApcaManage extends Page
             'event_location' => [$requireSchedule ? 'required' : 'nullable', 'string', 'max:255'],
         ], [], [
             'section' => 'kanal', 'sub_section' => 'kategori', 'title' => 'judul',
-            'summary' => 'ringkasan', 'content' => 'isi konten', 'video_url' => 'tautan video', 'qms_group' => 'kelompok dokumen',
+            'summary' => 'ringkasan', 'content' => 'isi konten', 'video_url' => 'tautan video 1',
+            'video_url_2' => 'tautan video 2', 'qms_group' => 'kelompok dokumen',
             'event_start_date' => 'tanggal mulai', 'event_end_date' => 'tanggal selesai',
             'event_start_time' => 'jam mulai', 'event_end_time' => 'jam selesai', 'event_location' => 'lokasi',
         ])->validate();
@@ -286,9 +289,13 @@ class PortalApcaManage extends Page
                 $record->fill($data);
                 $photos = $record->photos ?? [];
 
+                if ($record->sub_section === 'informasi_tips' && $record->content === '' && ! $record->attachment_path && ! $attachment) {
+                    throw ValidationException::withMessages(['content' => 'Isi konten atau pilih lampiran.']);
+                }
+
                 if ($record->is_published && $record->content === '' && ! $record->event_start_date
-                    && ! $record->video_url && ! $record->attachment_path && ! $attachment && ! $photos && ! $this->photos) {
-                    throw ValidationException::withMessages(['content' => 'Isi konten atau tambahkan foto atau lampiran sebelum menerbitkan.']);
+                    && ! $record->video_url && ! $record->video_url_2 && ! $record->attachment_path && ! $attachment && ! $photos && ! $this->photos) {
+                    throw ValidationException::withMessages(['content' => 'Tambahkan isi, tautan video, foto, atau lampiran sebelum menerbitkan.']);
                 }
 
                 if (! $record->exists) {
@@ -333,17 +340,17 @@ class PortalApcaManage extends Page
         }
 
         $this->newPost();
-        Notification::make()->title('Konten Portal APCA tersimpan.')->success()->send();
+        Notification::make()->title('Konten Portal Apca Group tersimpan.')->success()->send();
     }
 
-    private function saveQmsDocuments(?string $category): void
+    private function saveDocuments(string $section, ?string $category): void
     {
         $types = PortalApcaPost::QMS_DOCUMENT_TYPES;
         $this->validate([
             'qmsDocuments' => ['required', 'array'],
             'qmsDocuments.*' => ['required', 'file', 'extensions:'.$types, 'mimes:'.$types, 'max:10240'],
-            'post.sub_section' => ['nullable', Rule::in(array_keys(PortalApcaPost::SUB_SECTIONS['qms']))],
-            'post.qms_group' => ['nullable', Rule::in(array_keys(PortalApcaPost::QMS_GROUPS))],
+            'post.sub_section' => ['nullable', Rule::in(array_keys(PortalApcaPost::SUB_SECTIONS[$section]))],
+            'post.qms_group' => [Rule::excludeIf($section !== 'qms'), 'nullable', Rule::in(array_keys(PortalApcaPost::QMS_GROUPS))],
             'post.is_published' => ['required', 'boolean'],
         ], [], ['qmsDocuments' => 'daftar dokumen', 'qmsDocuments.*' => 'dokumen', 'post.sub_section' => 'kategori', 'post.qms_group' => 'kelompok dokumen']);
 
@@ -352,10 +359,10 @@ class PortalApcaManage extends Page
         }
 
         $published = (bool) $this->post['is_published'];
-        $group = ($this->post['qms_group'] ?? '') ?: null;
+        $group = $section === 'qms' ? (($this->post['qms_group'] ?? '') ?: null) : null;
         $storedPaths = [];
         try {
-            DB::transaction(function () use ($category, $group, $published, &$storedPaths): void {
+            DB::transaction(function () use ($section, $category, $group, $published, &$storedPaths): void {
                 foreach ($this->qmsDocuments as $document) {
                     $title = $this->attachmentTitle($document->getClientOriginalName());
                     $path = $document->store('portal-apca-attachments', 'local');
@@ -365,7 +372,7 @@ class PortalApcaManage extends Page
                     $storedPaths[] = $path;
 
                     PortalApcaPost::create([
-                        'section' => 'qms', 'sub_section' => $category, 'qms_group' => $group, 'title' => $title, 'slug' => $this->nextSlug($title),
+                        'section' => $section, 'sub_section' => $category, 'qms_group' => $group, 'title' => $title, 'slug' => $this->nextSlug($title),
                         'content' => '', 'is_published' => $published, 'published_at' => $published ? now() : null,
                         'attachment_path' => $path, 'attachment_name' => Str::limit($title, 250, '').'.'.$document->getClientOriginalExtension(),
                         'created_by' => auth()->id(), 'updated_by' => auth()->id(),
@@ -378,7 +385,7 @@ class PortalApcaManage extends Page
         }
 
         $count = count($this->qmsDocuments);
-        $this->sectionFilter = 'qms';
+        $this->sectionFilter = $section;
         $this->subSectionFilter = $category ?? '';
         $this->search = '';
         $this->resetPage();
@@ -388,7 +395,7 @@ class PortalApcaManage extends Page
 
     private function attachmentTitle(string $filename): string
     {
-        return Str::limit(trim(pathinfo($filename, PATHINFO_FILENAME)), 251, '') ?: 'Dokumen QMS';
+        return Str::limit(trim(pathinfo($filename, PATHINFO_FILENAME)), 251, '') ?: 'Dokumen';
     }
 
     private function nextSlug(string $title): string
@@ -440,7 +447,7 @@ class PortalApcaManage extends Page
             $this->newPost();
         }
 
-        Notification::make()->title('Konten Portal APCA dihapus.')->success()->send();
+        Notification::make()->title('Konten Portal Apca Group dihapus.')->success()->send();
     }
 
     protected function getViewData(): array

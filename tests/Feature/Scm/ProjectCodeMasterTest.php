@@ -38,7 +38,7 @@ class ProjectCodeMasterTest extends TestCase
     public function test_standard_master_formats_previews_saves_and_reopens_the_components(): void
     {
         $page = Livewire::test(ScmRequestNumbers::class)->assertSet('master.format', 'standard')
-            ->assertSee('Lengkapi komponen kode Project.')->set('master.project_prefix', 'ubad')->set('master.awarded_year', 2023)
+            ->assertSee('Complete the project code fields.')->set('master.project_prefix', 'ubad')->set('master.awarded_year', 2023)
             ->set('master.work_code', 'SPC')->set('master.running_number', '001')->assertSee('UBAD/23/SPC/001')
             ->set('master.code', 'IGNORED-CLIENT-CODE')->set('master.name', 'Ubadari')->call('saveMaster')->assertHasNoErrors();
         $master = ProjectNumbering::where('code', 'UBAD/23/SPC/001')->sole();

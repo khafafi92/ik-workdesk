@@ -367,9 +367,7 @@ class Dashboard extends BaseDashboard
             ->when($this->scmNeedType !== '', fn (Builder $query) => $query->where('need_type', $this->scmNeedType))
             ->when($this->scmCompany !== '', fn (Builder $query) => $query->where('company', $this->scmCompany));
 
-        $statusCounts = (clone $visibleRequests)->selectRaw('status, count(*) as total')
-            ->groupBy('status')
-            ->pluck('total', 'status');
+        $statusCounts = Procurement::statusCounts($visibleRequests);
 
         $requestQuery = $visibleRequests
             ->where(fn (Builder $query) => $query->where('status', '!=', 'draft')->orWhere('approval_round', '>', 0))
@@ -478,7 +476,7 @@ class Dashboard extends BaseDashboard
     private function getScmTrackingRow(User $user, Procurement $request): array
     {
         $processingPage = $request->need_type === 'HO' ? PurchasingOfficer::class : ScmProcurement::class;
-        $processor = $processingPage::getNavigationLabel();
+        $processor = __($processingPage::getNavigationLabel());
         $status = $request->status;
         $approval = $request->approvals->firstWhere('round', $request->approval_round);
         $cbeApproval = $status === 'selected' && $request->cbe?->status === 'final'
@@ -486,23 +484,23 @@ class Dashboard extends BaseDashboard
             : null;
 
         [$position, $stage] = match (true) {
-            $status === 'draft' => [$request->department?->name ?? 'Pemohon', 'Dikembalikan untuk revisi'],
+            $status === 'draft' => [$request->department?->name ?? __('Pemohon'), $request->approval_outcome === 'rejected' ? __('Ditolak') : __('Dikembalikan untuk revisi')],
             $status === 'approval' => [
-                $approval?->user?->employee?->department?->name ?? 'Departemen belum tercatat',
+                $approval?->user?->employee?->department?->name ?? __('Departemen belum tercatat'),
                 match ($approval?->role) {
-                    'supervised' => 'Menunggu persetujuan SPV',
-                    'acknowledged', 'crosschecked', 'approved' => 'Menunggu tanda tangan ('.Approvals::ROLE_LABELS[$approval->role].')',
-                    default => Workflow::STATUSES['approval'],
+                    'supervised' => __('Menunggu persetujuan SPV'),
+                    'acknowledged', 'crosschecked', 'approved' => __('Menunggu tanda tangan (:role)', ['role' => __(Approvals::ROLE_LABELS[$approval->role])]),
+                    default => __(Workflow::STATUSES['approval']),
                 },
             ],
-            $status === 'submitted' => [$processor, 'Menunggu penerimaan'],
-            $status === 'sourcing' => [$processor, 'Diterima '.$processor],
+            $status === 'submitted' => [$processor, __('Menunggu penerimaan')],
+            $status === 'sourcing' => [$processor, __('Diterima :team', ['team' => $processor])],
             $cbeApproval !== null => [
-                $cbeApproval->user?->employee?->department?->name ?? 'Departemen belum tercatat',
-                'Menunggu persetujuan CBE ('.rtrim(CbeApprovals::LABELS[$cbeApproval->role] ?? $cbeApproval->role, ':').')',
+                $cbeApproval->user?->employee?->department?->name ?? __('Departemen belum tercatat'),
+                __('Menunggu persetujuan CBE (:role)', ['role' => rtrim(CbeApprovals::LABELS[$cbeApproval->role] ?? $cbeApproval->role, ':')]),
             ],
-            $status === 'completed' => ['Tidak ada proses aktif', Workflow::STATUSES['completed']],
-            default => [$processor, Workflow::STATUSES[$status] ?? 'Status belum tercatat'],
+            $status === 'completed' => [__('Tidak ada proses aktif'), __(Workflow::STATUSES['completed'])],
+            default => [$processor, __(Workflow::STATUSES[$status] ?? 'Status belum tercatat')],
         };
 
         $page = ! in_array($status, ['draft', 'approval'], true) && ScmAccess::manages($user, $request)

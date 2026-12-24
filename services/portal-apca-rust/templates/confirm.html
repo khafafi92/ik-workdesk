@@ -2,7 +2,7 @@
 {% block content %}
 <section class="pa-editor" aria-labelledby="pa-editor-title">
     <h1 id="pa-editor-title" class="pa-section-heading">Hapus konten</h1>
-    <p>Hapus <strong>{{ post.title }}</strong> beserta foto dan lampirannya dari Portal APCA?</p>
+    <p>Hapus <strong>{{ post.title }}</strong> beserta foto dan lampirannya dari Portal Apca Group?</p>
     <form action="{{ manage_url }}" method="post" class="pa-editor-actions">
         <input type="hidden" name="_token" value="{{ viewer.csrf }}">
         <input type="hidden" name="action" value="delete">

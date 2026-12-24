@@ -46,7 +46,7 @@
             <p>{{ __('Fill in the amount of physical received on this delivery, fill in zero for unreceived lines, Masters and Units should match the items on the purchase request.') }}</p>
             <div class="scm-grid">
                 <x-scm.select model="receiptForm.warehouse_id" label="{{ __('The warehouse of destination') }}" :options="$warehouseOptions" required />
-                <x-scm.field model="receiptForm.received_on" label="{{ __('Date received') }}" type="date" required />
+                <x-scm.field model="receiptForm.received_on" label="{{ __('Date received') }}" type="date" :min="$receiptRequest->purchaseOrder?->issued_at?->toDateString()" :max="today()->toDateString()" required />
                 <x-scm.field model="receiptForm.reference" label="{{ __('Street mail number/receivement evidence') }}" required />
             </div>
             @foreach($receiptLines as $index=>$line)

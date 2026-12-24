@@ -5,13 +5,13 @@ namespace App\Services\Finance;
 use App\Models\FinanceBudgetLine;
 use App\Models\FinancePoPayment;
 use App\Models\FinancePoPaymentFile;
-use App\Models\InventoryReceipt;
 use App\Models\Scm\PurchaseOrder;
 use App\Models\Scm\Vendor;
 use App\Models\User;
 use App\Services\Scm\Access;
 use App\Services\Scm\Decimal;
 use App\Services\Scm\PurchaseOrders;
+use App\Services\Scm\ServiceReceipts;
 use App\Services\Scm\Validation;
 use App\Services\Scm\Workflow;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +27,37 @@ class PoPayments
     public const KINDS = ['dp' => 'An advance / DP', 'progress' => 'Installment', 'settlement' => 'Pelunasan'];
 
     public const TIMINGS = ['before_delivery' => 'Before delivery', 'after_receipt' => 'After item reception (PR)', 'other' => 'As agreed'];
+
+    public static function serviceTiming(string $kind): string
+    {
+        return $kind === 'dp' ? 'before_delivery' : 'other';
+    }
+
+    private function requiredProgress(PurchaseOrder $order, array $data): ?int
+    {
+        $value = $data['required_progress'] ?? null;
+        if ($order->request->kind !== 'SR') {
+            $this->reject(filled($value), __('Work progress applies only to service orders.'));
+
+            return null;
+        }
+        $this->reject($data['timing'] === 'after_receipt', __('Only purchase requests (PR) can use the goods receipt payment condition.'));
+        $this->reject($data['timing'] !== self::serviceTiming($data['kind']), __('Select the payment condition for this service installment.'));
+        if ($data['kind'] === 'dp') {
+            $this->reject(filled($value), __('An advance does not require work progress.'));
+
+            return null;
+        }
+        if ($data['kind'] === 'settlement') {
+            $this->reject(filled($value) && Decimal::parse($value) !== 10000, __('Final payment requires 100% documented completion.'));
+
+            return 10000;
+        }
+        $threshold = filled($value) ? Decimal::parse($value) : 0;
+        $this->reject($threshold <= 0 || $threshold > 10000, __('Enter a percentage above 0 and up to 100, with at most two decimal places.'));
+
+        return $threshold;
+    }
 
     public function orders(User $user): Builder
     {
@@ -45,6 +76,7 @@ class PoPayments
     {
         $data = Validation::make($input, ['token' => 'required|uuid', 'kind' => ['required', Rule::in(array_keys(self::KINDS))],
             'description' => 'required|string|max:255', 'timing' => ['required', Rule::in(array_keys(self::TIMINGS))],
+            'required_progress' => 'nullable', 'payment_percent' => 'nullable',
             'due_on' => 'nullable|date', 'amount' => 'required', 'invoice_number' => 'nullable|string|max:255', 'notes' => 'nullable|string|max:2000'])->validate();
         $amount = Decimal::parse($data['amount']);
         $this->reject($amount <= 0, 'The terminal nomin must be more than zero.');
@@ -57,12 +89,14 @@ class PoPayments
                 $order = $this->orders($actor)->lockForUpdate()->findOrFail($orderId);
                 $order->load(['request', 'cbe']);
                 $this->reject($order->status === 'cancelled', 'You cannot add an installment to a cancelled PO.');
+                $threshold = $this->requiredProgress($order, $data);
                 $existing = FinancePoPayment::where('token', $data['token'])->first();
                 if ($existing) {
                     $existingInvoice = $existing->files()->where('type', 'invoice')->first();
                     $same = (int) $existing->purchase_order_id === (int) $order->id && (int) $existing->created_by === (int) $actor->id
                         && $existing->kind === $data['kind'] && $existing->description === $data['description']
                         && $existing->timing === $data['timing'] && $existing->amount_minor === $amount
+                        && $existing->required_progress_bps === $threshold
                         && $existing->due_on?->toDateString() === ($data['due_on'] ?? null)
                         && $existing->invoice_number === ($data['invoice_number'] ?? null) && $existing->notes === ($data['notes'] ?? null)
                         && (bool) $existingInvoice === (bool) $invoice;
@@ -85,15 +119,22 @@ class PoPayments
                 $total = $snapshot['evaluation']['total_minor'] ?? null;
                 $currency = $snapshot['currency'] ?? null;
                 $this->reject(! is_int($total) || $total <= 0 || ! is_string($currency), 'PO value is incomplete. Check PO before recording payment.');
+                if (filled($data['payment_percent'] ?? null)) {
+                    $share = Decimal::parse($data['payment_percent']);
+                    $this->reject($share <= 0 || $share > 10000 || Decimal::percentageOf($total, $share) !== $amount,
+                        __('The installment amount must match its percentage of the PO total.'));
+                }
                 $planned = (int) $order->payments()->whereIn('status', ['planned', 'paid'])->sum('amount_minor');
                 $this->reject($amount > $total - $planned, 'The installments cannot exceed the PO total.');
                 $payment = $order->payments()->create(['token' => $data['token'], 'kind' => $data['kind'], 'description' => $data['description'], 'timing' => $data['timing'],
+                    'required_progress_bps' => $threshold,
                     'due_on' => $data['due_on'] ?? null, 'amount_minor' => $amount, 'currency' => $currency, 'invoice_number' => $data['invoice_number'] ?? null,
                     'notes' => $data['notes'] ?? null, 'status' => 'planned', 'created_by' => $actor->id]);
                 if ($invoice) {
                     $this->store($actor, $payment, 'invoice', $invoice, $paths);
                 }
                 $this->audit($actor, $payment, 'rencana_pembayaran_po', ['order_id' => $order->id, 'amount_minor' => $amount,
+                    'required_progress_bps' => $threshold,
                     'currency' => $currency, 'kind' => $data['kind'], 'timing' => $data['timing'], 'due_on' => $data['due_on'] ?? null]);
 
                 return $payment;
@@ -108,7 +149,7 @@ class PoPayments
 
     public function recordPaid(User $actor, int $paymentId, array $input, UploadedFile $proof, ?UploadedFile $invoice, ?array $expectedBank = null): FinancePoPayment
     {
-        $data = Validation::make($input, ['paid_on' => 'required|date|before_or_equal:today', 'payment_reference' => 'required|string|max:255',
+        $data = Validation::make($input, ['paid_on' => 'required|date_format:Y-m-d|before_or_equal:today', 'payment_reference' => 'required|string|max:255',
             'invoice_number' => 'nullable|string|max:255'])->validate();
         $this->validateFile($proof);
         if ($invoice) {
@@ -123,16 +164,27 @@ class PoPayments
                 $this->reject($order->status === 'cancelled', 'PO has been canceled and can\'t be processed.');
                 $this->reject(! $order->isSigned(), 'Unggah scan PO bertanda tangan basah di modul Pengadaan sebelum mencatat pembayaran.');
                 $this->reject($payment->status !== 'planned', 'Termins are paid or canceled. Reload the data.');
-                $order->load('cbe');
+                $order->load(['cbe', 'request']);
                 $vendor = $order->cbe?->selected_vendor_id
                     ? Vendor::whereKey($order->cbe->selected_vendor_id)->lockForUpdate()->first()
                     : null;
                 $bank = $vendor ? $vendor->only(['bank_name', 'bank_account_number', 'bank_account_name']) : null;
                 $this->reject($expectedBank !== null && $expectedBank !== ($bank ?? []), 'The vendor bank details changed. Reopen the installment and verify the account before saving.');
-                if ($payment->timing === 'after_receipt') {
-                    $order->load('request');
-                    $this->reject($order->request->kind !== 'PR' || ! InventoryReceipt::where('purchase_order_id', $order->id)->exists(),
-                        'Record at least one receipt for this PO before paying a receipt-based installment.');
+                $report = null;
+                if ($order->request->kind === 'SR') {
+                    $this->reject($payment->timing === 'after_receipt',
+                        __('Cancel this old installment and create a new one with the agreed service progress requirement.'));
+                    $threshold = $payment->serviceProgressRequirement();
+                    if ($threshold !== null) {
+                        $report = app(ServiceReceipts::class)->paymentReport($order, $threshold, $data['paid_on']);
+                        $this->reject(! $report || ! Storage::disk('scm')->exists($report->evidence_path),
+                            __('A report showing at least :progress% completion is required on or before the payment date.', [
+                                'progress' => Decimal::percentInput($threshold),
+                            ]));
+                    }
+                } elseif ($payment->timing === 'after_receipt') {
+                    $this->reject(! $order->receipts()->whereDate('received_on', '<=', $data['paid_on'])->exists(),
+                        __('This PO needs a goods receipt dated on or before the payment date.'));
                 }
                 $this->reject($invoice && $payment->files()->where('type', 'invoice')->exists(), 'An invoice already exists for this installment.');
                 if ($invoice) {
@@ -141,8 +193,9 @@ class PoPayments
                 $this->store($actor, $payment, 'proof', $proof, $paths);
                 $payment->update(['status' => 'paid', 'paid_on' => $data['paid_on'], 'payment_reference' => $data['payment_reference'],
                     'invoice_number' => $data['invoice_number'] ?? $payment->invoice_number, 'paid_by' => $actor->id,
-                    'vendor_bank_snapshot' => $bank]);
+                    'service_receipt_id' => $report?->id, 'vendor_bank_snapshot' => $bank]);
                 $this->audit($actor, $payment, 'catat_pembayaran_po', ['order_id' => $order->id, 'amount_minor' => $payment->amount_minor,
+                    'service_receipt_id' => $report?->id, 'progress_bps' => $report?->progress_bps,
                     'currency' => $payment->currency, 'paid_on' => $data['paid_on'], 'payment_reference' => $data['payment_reference']]);
 
                 return $payment->fresh();
@@ -153,6 +206,30 @@ class PoPayments
             }
             throw $exception;
         }
+    }
+
+    public function checkInvoice(User $actor, int $orderId, int $paymentId, int $version, array $input): FinancePoPayment
+    {
+        return DB::transaction(function () use ($actor, $orderId, $paymentId, $version, $input) {
+            $order = $this->orders($actor)->with(['request', 'cbe'])->lockForUpdate()->findOrFail($orderId);
+            $payment = $order->payments()->lockForUpdate()->findOrFail($paymentId);
+            $matching = app(InvoiceMatching::class);
+            $this->reject(! $matching->applies($order, $payment), __('Only receipt-based goods installments can be checked.'));
+            $invoice = $payment->files()->where('type', 'invoice')->first();
+            $this->reject(! $invoice || ! Storage::disk('scm')->exists($invoice->path), __('Attach the invoice before checking its lines.'));
+            $this->reject(($payment->invoice_check['version'] ?? 0) !== $version, __('The invoice check changed. Reopen it to see the latest figures.'));
+            $lines = $matching->parseLines($order, $input);
+            $result = $matching->compare($order, $payment, $order->payments()->get(), $order->receipts()->with('movements')->get(), $lines);
+            $check = [
+                'version' => $version + 1, 'file_id' => $invoice->id, 'invoice_number' => $payment->invoice_number,
+                'checked_by' => $actor->id, 'name' => $actor->name, 'checked_at' => now()->toIso8601String(),
+                'input' => $lines, 'result' => $result,
+            ];
+            $payment->update(['invoice_check' => $check]);
+            $this->audit($actor, $payment, 'pencocokan_invoice_po', $check);
+
+            return $payment;
+        }, 3);
     }
 
     public function attachInvoice(User $actor, int $paymentId, string $number, UploadedFile $file): void

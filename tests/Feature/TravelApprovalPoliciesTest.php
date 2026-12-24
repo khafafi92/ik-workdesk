@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\MasterApproval;
 use App\Filament\Pages\ScmProcurement;
 use App\Filament\Pages\TravelApprovalRules;
 use App\Filament\Pages\TravelLpj;
@@ -378,6 +379,23 @@ class TravelApprovalPoliciesTest extends TestCase
         $this->assertFalse($workflow->eligibleSpds($outside)->whereKey($document->id)->exists());
     }
 
+    public function test_top_selector_controls_travel_document_scope_and_keeps_copied_reviewers(): void
+    {
+        $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class, ['embedded' => true, 'approvalDocument' => 'SPD'])
+            ->assertDontSee('travel-rule-kind')->assertSet('rule.document_kind', 'SPD')
+            ->set('rule', $this->rule())->call('saveRule')->assertHasNoErrors()->assertSet('approvalDocument', 'SPD');
+        $spd = TravelApprovalPolicy::sole();
+        $this->assertSame('SPD', $spd->document_kind);
+        $page->set('approvalDocument', 'travel')->call('copyRule', $spd->id)
+            ->assertSet('approvalDocument', 'SPD')->set('approvalDocument', 'LPJ')
+            ->assertSet('rule.finance_id', $this->finance->id)
+            ->call('saveRule')->assertHasNoErrors()->assertSet('rule.document_kind', 'LPJ')
+            ->call('editRule', $spd->id)->assertSet('approvalDocument', 'SPD')
+            ->call('newRule')->set('approvalDocument', 'travel')->assertSet('rule.document_kind', 'ALL')
+            ->set('approvalDocument', 'PR')->assertDispatched('switch-approval-document', document: 'PR');
+        $this->assertSame(['SPD', 'LPJ'], TravelApprovalPolicy::orderBy('id')->pluck('document_kind')->all());
+    }
+
     public function test_master_form_supports_create_edit_copy_and_delete_with_audit(): void
     {
         $page = Livewire::actingAs($this->admin)->test(TravelApprovalRules::class, ['embedded' => true])->assertSee('Add approval rules for each company')
@@ -585,7 +603,7 @@ class TravelApprovalPoliciesTest extends TestCase
     {
         $this->assertFalse(TravelApprovalRules::canAccess());
         $this->get(TravelApprovalRules::getUrl())->assertForbidden();
-        $this->get(ScmProcurement::travelApprovalUrl())->assertForbidden();
+        $this->get(MasterApproval::getUrl(['dokumen' => 'travel']))->assertForbidden();
         try {
             app(TravelApprovalPolicies::class)->save($this->author, $this->rule(), null, 0);
             $this->fail('Requester configured an approval rule.');
@@ -595,13 +613,33 @@ class TravelApprovalPoliciesTest extends TestCase
         $configurator = $this->actor('Pengatur Aturan QA', ['travel.configure']);
         Livewire::actingAs($configurator)->test(TravelApprovalRules::class, ['embedded' => true])
             ->set('rule', $this->rule())->call('saveRule')->assertHasNoErrors();
-        Livewire::actingAs($configurator)->test(ScmProcurement::class)
-            ->assertSee('travel-rule-signer-search')
-            ->call('switchSection', 'vendors')->assertForbidden();
+        Livewire::actingAs($configurator)->test(MasterApproval::class)
+            ->assertSee('travel-rule-signer-search')->assertDontSee('scm-approvalDocument');
+        $this->assertFalse(ScmProcurement::shouldRegisterNavigation());
+        $this->get(ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => 'travel']))
+            ->assertRedirect(MasterApproval::getUrl(['dokumen' => 'travel']));
         $this->actingAs($configurator);
         $this->assertFalse(TravelSpd::canAccess());
         $this->assertFalse($configurator->hasPermission('scm.configure'));
         $this->assertFalse($configurator->hasPermission('travel.approve'));
+    }
+
+    public function test_spd_and_lpj_use_the_named_requester_rule_only_while_active(): void
+    {
+        $general = $this->savePolicy();
+        $input = ['requester_id' => $this->author->id, 'finance_id' => $this->actor('Reviewer QA', ['travel.approve'])->id];
+        $specific = $this->savePolicy($input);
+        $service = app(TravelApprovalPolicies::class);
+        $employee = $this->document(false)->employee_snapshot;
+        foreach (['spd', 'lpj'] as $kind) {
+            $plan = $service->resolve('APCA', $this->department->id, $kind, $employee, $this->author->id);
+            $this->assertSame($input['finance_id'], $plan['ids']['finance']);
+            $this->assertSame($this->author->id, $plan['policy']['requester_id']);
+            $other = $service->resolve('APCA', $this->department->id, $kind, $employee, $this->admin->id);
+            $this->assertSame($general->id, $other['policy']['id']);
+        }
+        $service->save($this->admin, $this->rule([...$input, 'is_active' => false]), $specific->id, 1);
+        $this->assertSame($general->id, $service->resolve('APCA', $this->department->id, 'spd', $employee, $this->author->id)['policy']['id']);
     }
 
     public function test_specific_document_rule_wins_and_company_department_and_active_state_are_respected(): void

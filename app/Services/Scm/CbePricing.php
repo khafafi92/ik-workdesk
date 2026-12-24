@@ -27,9 +27,9 @@ class CbePricing
             throw ValidationException::withMessages(['scm' => 'Total CBE melebihi batas penyimpanan.']);
         }
         $net += $quote['extra_minor'];
-        $nonPkp = (bool) ($terms['non_pkp'] ?? false);
-        $rate = $nonPkp ? 0 : $vatPercent;
-        $tax = intdiv($net, 100) * $rate + intdiv(($net % 100) * $rate + 50, 100);
+        $nonPkp = (bool) ($terms['non_pkp'] ?? $quote['non_pkp'] ?? false);
+        $basisPoints = $quote['vat_basis_points'] ?? $vatPercent * 100;
+        $tax = $nonPkp ? 0 : Decimal::percentageOf($net, $basisPoints);
         if ($tax > PHP_INT_MAX - $net) {
             throw ValidationException::withMessages(['scm' => 'Total CBE melebihi batas penyimpanan.']);
         }
@@ -37,6 +37,6 @@ class CbePricing
         return ['subtotal_minor' => $subtotal, 'line_discount_minor' => $lineDiscount,
             'additional_discount_minor' => $additionalDiscount, 'discount_minor' => $lineDiscount + $additionalDiscount,
             'net_minor' => $net, 'tax_minor' => $tax, 'total_minor' => $net + $tax,
-            'vat_percent' => $vatPercent, 'non_pkp' => $nonPkp];
+            'vat_percent' => $basisPoints % 100 === 0 ? intdiv($basisPoints, 100) : $basisPoints / 100, 'non_pkp' => $nonPkp];
     }
 }

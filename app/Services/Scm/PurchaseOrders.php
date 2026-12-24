@@ -170,7 +170,7 @@ class PurchaseOrders
             }
             $gross = Decimal::gross((int) $line['quantity_milli'], (int) $line['price_minor']);
             $subtotal += $gross;
-            $lines[] = ['name' => $item['name'] ?? '', 'specification' => $item['specification'] ?? '',
+            $lines[] = ['request_item_id' => (int) $item['id'], 'name' => $item['name'] ?? '', 'specification' => $item['specification'] ?? '',
                 'quantity_milli' => (int) $line['quantity_milli'], 'unit' => $line['unit'],
                 'price_minor' => (int) $line['price_minor'], 'gross_minor' => $gross];
         }
@@ -226,7 +226,8 @@ class PurchaseOrders
                 if ($order->status === 'cancelled') {
                     throw ValidationException::withMessages(['scm' => 'PO yang sudah dibatalkan tidak dapat diubah.']);
                 }
-                if ($order->payments()->exists() || $order->receipts()->exists() || ($request->kind === 'SR' && $order->serviceReceipts()->exists())) {
+                $hasReceipts = $order->receipts()->exists() || ($request->kind === 'SR' && $order->serviceReceipts()->exists());
+                if (! $order->canUploadSignedScan($hasReceipts)) {
                     throw ValidationException::withMessages(['scm' => 'Scan PO bertanda tangan tidak dapat diganti setelah pembayaran atau penerimaan tercatat.']);
                 }
 
@@ -249,6 +250,7 @@ class PurchaseOrders
                     'number' => $order->number,
                     'signed_name' => $originalName,
                     'replaced' => filled($oldPath),
+                    'after_receipt' => $hasReceipts,
                 ], $request->id);
 
                 return $request->fresh();

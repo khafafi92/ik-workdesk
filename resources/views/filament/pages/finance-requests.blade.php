@@ -6,7 +6,7 @@
         $filterCompanies = array_combine(\App\Models\FinanceRequest::COMPANIES, \App\Models\FinanceRequest::COMPANIES);
         $statuses = \App\Models\FinanceRequest::STATUSES;
         $expenseReport = $kind === 'expense_report';
-        $financeApprovalTabs = ['expense_report' => 'payment', 'reimbursement' => 'reimbursement',
+        $financeApprovalTabs = ['expense_report' => 'expense_report', 'reimbursement' => 'reimbursement',
             'payment' => $fixedCompany === 'APCA' ? 'payment_request' : 'payment'];
     @endphp
     <div @class(['travel-workspace', 'finance-travel', 'travel-editor' => $editable])
@@ -96,7 +96,7 @@
                     <p class="travel-rule-notice" role="status">{{ $planError }}
                         <button type="button" class="travel-control" wire:click="$refresh" wire:loading.attr="disabled">Periksa kembali jalur approval</button>
                         @if(\App\Services\Finance\RequestApprovals::canConfigure(auth()->user()))
-                            <a class="travel-control" href="{{ \App\Filament\Pages\ScmProcurement::getUrl(['bagian' => 'settings', 'dokumen' => $financeApprovalTabs[$kind]]) }}">{{ $requiresInvoice || $expenseReport ? 'Buka Master Approval PV / ER' : 'Buka Master Approval SCM' }}</a>
+                            <a class="travel-control" href="{{ \App\Filament\Pages\MasterApproval::getUrl(['dokumen' => $financeApprovalTabs[$kind]]) }}">{{ __('Buka Master Approval') }}</a>
                         @endif
                     </p>
                 @endif
@@ -125,8 +125,10 @@
                             <a class="travel-control" href="{{ route('finance.requests.file', $file) }}">{{ $file->original_name }}</a>
                             @if($file->kind === 'invoice')<strong>Invoice</strong>@endif
                             @if($editable)
+                                @php($archived = $expenseReport && $record->round && $record->erSubmissions->contains(fn ($entry) => $entry->files->contains($file)))
                                 <x-filament::button color="danger" wire:click="removeAttachment({{ $file->id }})"
-                                    wire:confirm="Hapus lampiran ini?" aria-label="Hapus {{ $file->original_name }}">Hapus</x-filament::button>
+                                    wire:confirm="{{ $archived ? 'Lepas dari revisi ini? Bukti tetap tersedia pada pengajuan sebelumnya.' : 'Hapus lampiran ini?' }}"
+                                    aria-label="{{ $archived ? 'Lepas' : 'Hapus' }} {{ $file->original_name }}">{{ $archived ? 'Lepas' : 'Hapus' }}</x-filament::button>
                             @endif
                         </div>
                     @empty
@@ -167,6 +169,29 @@
                     @foreach($record->approvals->groupBy('round')->reverse() as $round => $approvals)
                         <div>
                             <h3>Pengajuan ke-{{ $round }}</h3>
+                            @if($expenseReport && ($submission = $record->erSubmissions->firstWhere('round', $round)))
+                                @php($snapshot = $submission->snapshot)
+                                <details wire:key="er-round-{{ $submission->id }}">
+                                    <summary class="travel-control">Rincian dan bukti · {{ \App\Services\Scm\Decimal::money($snapshot['total_minor']) }}</summary>
+                                    <p>Dikirim {{ $submission->submitted_at->format('d/m/Y H:i') }} · {{ $snapshot['data']['applicant'] ?? '' }} · {{ $snapshot['data']['department'] ?? '' }}</p>
+                                    @if($snapshot['voucher'])
+                                        <p>PV {{ $snapshot['voucher'] }} · Uang muka {{ \App\Services\Scm\Decimal::money($snapshot['data']['advance_minor']) }}
+                                            · Selisih {{ \App\Services\Scm\Decimal::money($snapshot['data']['balance_to_vendor_minor']) }}</p>
+                                    @endif
+                                    <ul>
+                                        @foreach($snapshot['data']['lines'] as $line)
+                                            <li>{{ $line['date'] ?? '' }} · {{ $line['description'] ?? '' }} · {{ \App\Services\Scm\Decimal::money($line['amount_minor']) }}</li>
+                                        @endforeach
+                                    </ul>
+                                    <div class="travel-toolbar">
+                                        @foreach($submission->files as $proof)
+                                            <a class="travel-control" href="{{ route('finance.requests.file', $proof) }}">{{ $proof->original_name }}</a>
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @elseif($expenseReport)
+                                <p>Arsip rincian belum tersedia untuk putaran ini.</p>
+                            @endif
                             <ol>
                                 @foreach($approvals as $approval)
                                     <li>
